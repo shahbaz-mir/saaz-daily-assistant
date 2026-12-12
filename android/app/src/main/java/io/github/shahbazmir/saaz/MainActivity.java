@@ -422,6 +422,8 @@ public class MainActivity extends Activity {
             try {
                 org.json.JSONObject o = new org.json.JSONObject();
                 o.put("mic", hasMic());
+                o.put("contacts", checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED);
+                o.put("call", checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED);
                 String enabled = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
                 o.put("notifread", enabled != null && enabled.contains(getPackageName()));
                 o.put("notifications", Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED);
@@ -448,6 +450,8 @@ public class MainActivity extends Activity {
                         case "alarms": if (Build.VERSION.SDK_INT >= 31) startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pkg)); break;
                         case "battery": startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)); break;
                         case "fullscreen": if (Build.VERSION.SDK_INT >= 34) startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkg)); break;
+                        case "contacts": requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 5); break;
+                        case "call": requestPermissions(new String[]{Manifest.permission.CALL_PHONE}, 6); break;
                         case "notifread": startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); break;
                         case "install": startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, pkg)); break;
                         case "app": startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)); break;
@@ -456,6 +460,24 @@ public class MainActivity extends Activity {
                     try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) {}
                 }
             });
+        }
+        // ---- contacts & calls ----
+        @JavascriptInterface public String findContacts(String q) {
+            if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return "NO_PERMISSION";
+            return Contacts.find(MainActivity.this, q);
+        }
+        @JavascriptInterface public String call(String number) {
+            String n = number.replaceAll("[^0-9+]", "");
+            boolean direct = checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED;
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(direct ? Intent.ACTION_CALL : Intent.ACTION_DIAL, Uri.parse("tel:" + n)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+                catch (Exception e) { toast("Could not start the call."); }
+            });
+            return direct ? "calling" : "dialer";
+        }
+        @JavascriptInterface public boolean whatsappCall(String number, boolean video) {
+            if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return false;
+            return Contacts.whatsappCall(MainActivity.this, number, video);
         }
         // ---- notifications (read / reply) ----
         @JavascriptInterface public String notifications(String app) { return NotifService.list(MainActivity.this, app); }

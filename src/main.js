@@ -147,11 +147,13 @@ const tools = [
     input_schema: { type: 'object', properties: { app: { type: 'string' } }, required: [], additionalProperties: false } },
   { name: 'reply_message', description: 'Reply to a message notification (WhatsApp, Telegram, SMS) by its id from read_notifications. ONLY call this after you read the exact reply back to the user and they clearly said yes / send it; set confirmed true.', strict: true,
     input_schema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' }, confirmed: { type: 'boolean' } }, required: ['id', 'text', 'confirmed'], additionalProperties: false } },
+  { name: 'find_contact', description: 'Search phone contacts by name. Pass several spellings separated by | (Hindi/English/nicknames), e.g. "Ammi|Mummy|Mom|Maa" or "Rahul|राहुल". Returns name + number. Android app only.', strict: true,
+    input_schema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'], additionalProperties: false } },
   { name: 'get_weather', description: "Current weather and 3-day forecast. Leave place empty for the user's current location.", strict: true,
     input_schema: { type: 'object', properties: { place: { type: 'string' } }, required: [], additionalProperties: false } },
-  { name: 'phone_action', description: 'Do something on the phone: play_music or play_youtube (query), call (phone number), whatsapp (optional phone with country code, optional text; with neither it just opens WhatsApp), open_app / close_app (query = app name, e.g. Instagram, Camera, YouTube), set_alarm (hour 0-23, minute, label, optional days like 2,3,4,5,6 where 1=Sunday) to set an alarm in the phone Clock app, show_alarms, navigate (query = destination), open_url (url), search_google (query), set_timer (seconds, label), stop_timer. Use this whenever the user asks to play, call, message, open, navigate, or set a timer.', strict: true,
+  { name: 'phone_action', description: 'Do something on the phone: play_music or play_youtube (query), call (phone number: places the call directly), whatsapp (optional phone, optional text: opens the chat with the message typed in), whatsapp_call / whatsapp_video_call (phone), open_app / close_app (query = app name, e.g. Instagram, Camera, YouTube), set_alarm (hour 0-23, minute, label, optional days like 2,3,4,5,6 where 1=Sunday) to set an alarm in the phone Clock app, show_alarms, navigate (query = destination), open_url (url), search_google (query), set_timer (seconds, label), stop_timer. Use this whenever the user asks to play, call, message, open, navigate, or set a timer.', strict: true,
     input_schema: { type: 'object', properties: {
-      action: { type: 'string', enum: ['play_music', 'play_youtube', 'call', 'whatsapp', 'open_app', 'close_app', 'set_alarm', 'show_alarms', 'navigate', 'open_url', 'search_google', 'set_timer', 'stop_timer'] },
+      action: { type: 'string', enum: ['play_music', 'play_youtube', 'call', 'whatsapp', 'whatsapp_call', 'whatsapp_video_call', 'open_app', 'close_app', 'set_alarm', 'show_alarms', 'navigate', 'open_url', 'search_google', 'set_timer', 'stop_timer'] },
       query: { type: 'string' }, phone: { type: 'string' }, text: { type: 'string' }, url: { type: 'string' },
       seconds: { type: 'number' }, label: { type: 'string' }, hour: { type: 'number' }, minute: { type: 'number' }, days: { type: 'string' } }, required: ['action'], additionalProperties: false } },
   { type: 'web_search_20260318', name: 'web_search', max_uses: 5 },
@@ -168,6 +170,13 @@ function runTool(name, input) {
     case 'delete_reminder': { const n = reminders.length; reminders = reminders.filter(x => x.id !== input.id); window.SaazNative?.cancelReminder?.(input.id); if (reminders.length === n) throw new Error('No reminder with that id'); save('reminders', reminders); return { ok: true }; }
     case 'phone_action': return phoneAction(input);
     case 'get_weather': return getWeather(input.place);
+    case 'find_contact': {
+      if (!window.SaazNative?.findContacts) throw new Error('Contacts only work in the Android app.');
+      const r = window.SaazNative.findContacts(input.name || '');
+      if (r === 'NO_PERMISSION') { window.SaazNative.requestPerm('contacts'); throw new Error('Contacts permission is off. I asked for it; tap Allow and try again.'); }
+      const list = JSON.parse(r);
+      return list.length ? { matches: list } : { matches: [], note: 'No contact found. Ask the user for the exact saved name or the number.' };
+    }
     case 'read_notifications': {
       if (!window.SaazNative?.notifications) throw new Error('Reading notifications only works in the Android app.');
       if (permState().notifread === false) { $('#tab-settings').click(); askPerm('notifread'); throw new Error('Notification access is off. I opened the steps on screen: follow them, then ask again.'); }
@@ -222,14 +231,25 @@ async function getWeather(place) {
 // ---------- phone actions (Alexa-style) ----------
 let pendingActions = [];
 const timers = [];
+function waNum(p) { let d = (p || '').replace(/[^\d]/g, ''); if (d.length === 10) d = '91' + d; if (d.length === 11 && d.startsWith('0')) d = '91' + d.slice(1); return d; }
 function phoneAction(a) {
   const enc = encodeURIComponent;
   let url, label;
   switch (a.action) {
     case 'play_music': url = 'https://music.youtube.com/search?q=' + enc(a.query || ''); label = '▶ Play ' + (a.query || 'music'); break;
     case 'play_youtube': url = 'https://www.youtube.com/results?search_query=' + enc(a.query || ''); label = '▶ ' + (a.query || 'YouTube'); break;
-    case 'call': if (!a.phone) throw new Error('Need a phone number. Ask the user for it.'); url = 'tel:' + a.phone.replace(/[^\d+]/g, ''); label = '📞 Call ' + a.phone; break;
-    case 'whatsapp': url = 'https://wa.me/' + (a.phone || '').replace(/[^\d]/g, '') + (a.text ? '?text=' + enc(a.text) : ''); label = '💬 Open WhatsApp'; break;
+    case 'call': {
+      if (!a.phone) throw new Error('Need a phone number. Use find_contact first.');
+      if (window.SaazNative?.call) { const r = window.SaazNative.call(a.phone); return { ok: true, status: r === 'calling' ? 'call started' : 'dialer opened (call permission is off)' }; }
+      url = 'tel:' + a.phone.replace(/[^\d+]/g, ''); label = '📞 Call ' + a.phone; break;
+    }
+    case 'whatsapp_call': case 'whatsapp_video_call': {
+      if (!a.phone) throw new Error('Need a phone number. Use find_contact first.');
+      if (!window.SaazNative?.whatsappCall) throw new Error('WhatsApp calls only work in the Android app.');
+      if (!window.SaazNative.whatsappCall(a.phone, a.action === 'whatsapp_video_call')) throw new Error('This contact is not on WhatsApp, or contacts permission is off.');
+      return { ok: true, status: 'WhatsApp call started' };
+    }
+    case 'whatsapp': url = 'https://wa.me/' + waNum(a.phone) + (a.text ? '?text=' + enc(a.text) : ''); label = '💬 Open WhatsApp'; break;
     case 'open_app': if (!window.SaazNative) throw new Error('Opening apps only works in the Android app.'); url = 'app:' + encodeURIComponent(a.query || ''); label = '📱 Open ' + (a.query || 'app'); break;
     case 'close_app': if (!window.SaazNative) throw new Error('Closing apps only works in the Android app.'); window.SaazNative.closeApp(a.query || ''); return { ok: true, note: 'Went to the home screen and stopped the app in the background. Android does not allow fully force-closing other apps.' };
     case 'set_alarm': {
@@ -315,6 +335,7 @@ function systemPrompt() {
 User: ${settings.name || 'unknown name'}. Location: ${locText()}. Time zone: ${tz}.
 You behave like Alexa or Siri: replies are spoken aloud, so answer in 1-3 short natural sentences, no markdown, no lists, no URLs, no emojis. ${langRule()}
 For 'play X' use phone_action play_music (songs) or play_youtube (videos). For calls, WhatsApp, opening or closing apps, alarms (phone Clock app), directions and timers ALWAYS call phone_action (never just say you did it). After an action just confirm briefly, like: Playing Kun Faya Kun on YouTube.
+CALLING / MESSAGING PEOPLE BY NAME: first call find_contact with several spellings (e.g. Ammi|Mummy|Mom|Maa). If several matches, ask which one (say the names). Before placing any call say who and ask to confirm (e.g. 'Ammi ko call karun?'); only after a yes use phone_action call (or whatsapp_call / whatsapp_video_call if they said WhatsApp). For 'send WhatsApp message to X', find the contact, confirm the text, then use phone_action whatsapp with phone and text (the user taps send), or reply_message if replying to a notification.
 To read messages, notifications or new emails use read_notifications and read them naturally (sender, then message; summarize if many). To reply to a message: say the reply you will send and ask 'Shall I send it?'; only after a clear yes call reply_message with confirmed true.
 Use the tools to manage to-dos and reminders (reminders ring as phone notifications even when Saaz is closed); for reminders compute the exact local datetime with the correct offset.
 For weather use get_weather (it knows the user's location). Use web search for news, prices, cricket scores, prayer times, nearby places and anything else current; include the user's city in local searches.
@@ -843,6 +864,8 @@ if (NATIVE) { document.body.classList.add('native'); $('#wake-label').innerHTML 
 // ---------- one-tap permission setup (Android app) ----------
 const PERMS = [
   ['mic', '🎙️', 'Microphone', 'Hear you and the wake word'],
+  ['contacts', '👥', 'Contacts', 'Call or message people by name'],
+  ['call', '📞', 'Phone calls', 'Place calls directly'],
   ['notifread', '📨', 'Read notifications', 'Read messages & new emails, reply to WhatsApp'],
   ['notifications', '🔔', 'Notifications', 'Reminders, timers and updates'],
   ['location', '📍', 'Location', 'Weather and nearby answers'],
