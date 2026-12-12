@@ -117,8 +117,21 @@
         <select id="set-voice-mode">
           <option value="natural">Natural human voice (English only, ~100/day)</option>
           <option value="phone">Phone voice (unlimited, all languages)</option>
+          <option value="gemini">Gemini voice: most natural Hindi (needs Gemini key, few per day free, then phone voice)</option>
         </select>
       </label>
+      <label id="gemini-voice-box">Gemini voice
+        <select id="set-gvoice">
+          <option value="Kore">Kore (female, clear)</option>
+          <option value="Aoede">Aoede (female, soft)</option>
+          <option value="Leda">Leda (female, young)</option>
+          <option value="Charon">Charon (male, calm)</option>
+          <option value="Puck">Puck (male, lively)</option>
+          <option value="Fenrir">Fenrir (male, energetic)</option>
+        </select>
+      </label>
+      <p class="hint" id="tts-engine"></p>
+      <button id="get-voices" class="secondary" type="button">🎙️ Get better Hindi phone voices (Google)</button>
       <label id="natural-box">Natural voice
         <select id="set-natural">
           <option value="hannah">Hannah (female)</option>
@@ -141,8 +154,9 @@
       <button id="perm-all" class="btn-grad" type="button">Allow everything</button>
     </div>
     <div class="card">
-      <h3>Contacts check</h3>
+      <h3>Contacts &amp; speech check</h3>
       <p class="hint" id="contact-diag" style="white-space:pre-line"></p>
+      <p class="hint" id="stop-log">Speech log: nothing yet</p>
       <div class="row"><input id="contact-q" placeholder="Type a name, e.g. Imran Akhtar or इमरान"><button id="contact-test" class="secondary" type="button">Test</button></div>
     </div>
         <div class="card">

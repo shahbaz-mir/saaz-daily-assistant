@@ -128,7 +128,8 @@ public class WakeService extends Service implements RecognitionListener {
         try {
             String text = new JSONObject(json).optString(key, "");
             // While Saaz is on screen and talking, "stop" interrupts it.
-            if (MainActivity.visible && STOP.matcher(text).find()) {
+            // Only a final, clear "stop" counts (partial guesses fire on Saaz's own voice).
+            if (MainActivity.visible && "text".equals(key) && text.trim().matches("(stop|cancel|enough|quiet)( (stop|cancel|enough|quiet))*")) {
                 long now = System.currentTimeMillis();
                 if (now - lastWake < 1500) return;
                 lastWake = now;
@@ -137,7 +138,9 @@ public class WakeService extends Service implements RecognitionListener {
                 try { startActivity(i); } catch (Exception ignored) {}
                 return;
             }
+            if (STOP.matcher(text).find() && MainActivity.visible) return;
             if (!WAKE.matcher(text).find()) return;
+            if (MainActivity.visible && MainActivity.speakingNow()) return; // Saaz's own voice, not the user
             long now = System.currentTimeMillis();
             if (now - lastWake < 3000) return;
             lastWake = now;

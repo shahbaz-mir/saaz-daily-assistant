@@ -51,7 +51,7 @@ function fillSettings() {
   $('#set-bindaas').checked = !!settings.bindaas;
   $('#set-bindaas').onchange = e => { settings.bindaas = e.target.checked; save('settings', settings); oHistory = []; gHistory = []; history = []; save('oHistory', oHistory); save('gHistory', gHistory); save('history', history); toast(settings.bindaas ? 'Bindaas mode ON 😎' : 'Bindaas mode OFF'); };
   $('#set-autoloc').checked = settings.autoLoc !== false; $('#loc-now').textContent = geo?.city ? '📍 ' + geo.city + (geo.region ? ', ' + geo.region : '') : '';
-  $('#set-voice-mode').value = settings.voiceMode; $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
+  $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Kore'; $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
   $('#set-provider').value = settings.provider; $('#set-gkey').value = settings.geminiKey; $('#set-qkey').value = settings.groqKey || ''; showProvider();
   $('#set-key').value = settings.key; $('#set-name').value = settings.name; $('#set-city').value = settings.city;
   $('#set-model').value = settings.model; $('#set-speak').checked = settings.speak; $('#set-lang').value = settings.lang;
@@ -67,16 +67,19 @@ function fillPhoneVoices() {
   sel.value = settings.phoneVoice || '';
 }
 function showVoiceMode() {
-  const nat = $('#set-voice-mode').value === 'natural';
-  $('#natural-box').style.display = nat ? '' : 'none';
+  const m = $('#set-voice-mode').value;
+  $('#natural-box').style.display = m === 'natural' ? '' : 'none';
+  $('#gemini-voice-box').style.display = m === 'gemini' ? '' : 'none';
+  try { $('#tts-engine').textContent = window.SaazNative?.ttsEngine ? 'Phone speech engine: ' + window.SaazNative.ttsEngine() + '. For the best phone voice pick an "(online, most natural)" voice below.' : ''; } catch {}
 }
+$('#get-voices').onclick = () => window.SaazNative?.installVoices ? window.SaazNative.installVoices() : window.SaazNative?.openUrl?.('market://details?id=com.google.android.tts');
 $('#set-voice-mode').onchange = showVoiceMode;
 $('#set-lang').onchange = () => { settings.lang = $('#set-lang').value; fillPhoneVoices(); };
 window.speechSynthesis && (speechSynthesis.onvoiceschanged = fillPhoneVoices);
 $('#test-voice').onclick = () => {
   const prev = { ...settings };
-  Object.assign(settings, { speak: true, lang: $('#set-lang').value, voiceMode: $('#set-voice-mode').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, groqKey: $('#set-qkey').value.trim() || settings.groqKey });
-  speak(settings.lang.startsWith('hi') ? 'नमस्ते! मैं साज़ हूँ, आपकी असिस्टेंट।' : `Hi${settings.name ? ' ' + settings.name : ''}! I'm Saaz, your personal assistant. How can I help you today?`, () => {});
+  Object.assign(settings, { speak: true, lang: $('#set-lang').value, voiceMode: $('#set-voice-mode').value, geminiVoice: $('#set-gvoice').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, groqKey: $('#set-qkey').value.trim() || settings.groqKey, geminiKey: $('#set-gkey').value.trim() || settings.geminiKey });
+  speak(settings.lang.startsWith('hi') ? 'नमस्ते बॉस! मैं साज़ हूँ। बताइए, आज मैं आपकी क्या मदद करूँ?' : `Hi${settings.name ? ' ' + settings.name : ''}! I'm Saaz, your personal assistant. How can I help you today?`, () => {});
   settings = prev;
 };
 function showProvider() {
@@ -88,7 +91,7 @@ function showProvider() {
 $('#set-provider').onchange = showProvider;
 $('#save-settings').onclick = async () => {
   const gk = $('#set-gkey').value.trim();
-  settings = { ...settings, bindaas: $('#set-bindaas').checked, autoLoc: $('#set-autoloc').checked, voiceMode: $('#set-voice-mode').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, provider: $('#set-provider').value, groqKey: $('#set-qkey').value.trim(), geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
+  settings = { ...settings, bindaas: $('#set-bindaas').checked, autoLoc: $('#set-autoloc').checked, voiceMode: $('#set-voice-mode').value, geminiVoice: $('#set-gvoice').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, provider: $('#set-provider').value, groqKey: $('#set-qkey').value.trim(), geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
     model: $('#set-model').value, speak: $('#set-speak').checked, lang: $('#set-lang').value };
   save('settings', settings); client = null; updateLocation(true);
   $('#settings-msg').textContent = 'Saved.';
@@ -843,6 +846,7 @@ async function speakNatural(text, onDone) {
     try { url = await next; } catch (e) {
       if (token !== speakToken) return;
       if (/429/.test(e.message)) naturalOffUntil = Date.now() + 10 * 60 * 1000;
+      logStop('natural voice failed (' + e.message + '), switched to phone voice');
       return speakPhone(parts.slice(i).join(' '), onDone);
     }
     if (token !== speakToken) return;
@@ -860,6 +864,39 @@ async function speakNatural(text, onDone) {
     if (token !== speakToken) return;
   }
   curAudio = null; onDone?.();
+}
+// Gemini speech: very natural Hindi, but the free daily limit is small; falls back to the phone voice.
+let geminiTtsOffUntil = 0;
+function pcmToWav(b64) {
+  const pcm = Uint8Array.from(atob(b64), c => c.charCodeAt(0)), h = new DataView(new ArrayBuffer(44));
+  const w = (o, t) => [...t].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); h.setUint32(4, 36 + pcm.length, true); w(8, 'WAVEfmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
+  h.setUint32(24, 24000, true); h.setUint32(28, 48000, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); w(36, 'data'); h.setUint32(40, pcm.length, true);
+  return URL.createObjectURL(new Blob([h.buffer, pcm], { type: 'audio/wav' }));
+}
+async function speakGemini(text, onDone) {
+  const token = ++speakToken;
+  try {
+    let url = null, lastErr;
+    for (const m of ['gemini-2.5-flash-preview-tts', 'gemini-2.5-flash-tts', 'gemini-2.5-pro-preview-tts']) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': settings.geminiKey },
+        body: JSON.stringify({ contents: [{ parts: [{ text: 'Say this naturally, warm and friendly, in a natural Indian accent: ' + text }] }],
+          generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: settings.geminiVoice || 'Kore' } } } } }) });
+      if (r.ok) { const d = await r.json(); const b = d.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData?.data; if (b) { url = pcmToWav(b); break; } lastErr = 'no audio'; continue; }
+      lastErr = 'gemini tts ' + r.status; if (r.status === 429) break;
+    }
+    if (!url) throw new Error(lastErr);
+    if (token !== speakToken) return;
+    await new Promise(res => { const a = curAudio = new Audio(url); a.onended = a.onerror = () => { URL.revokeObjectURL(url); res(); }; a.play().catch(res); });
+    if (token !== speakToken) return;
+    curAudio = null; onDone?.();
+  } catch (e) {
+    if (token !== speakToken) return;
+    if (/429/.test(e.message)) { geminiTtsOffUntil = Date.now() + 3 * 3600 * 1000; toast('Gemini voice limit reached, using phone voice'); }
+    logStop('Gemini voice failed (' + e.message + '), used phone voice');
+    speakPhone(text, onDone);
+  }
 }
 function speakPhone(text, onDone) {
   if (NATIVE) {
@@ -891,6 +928,7 @@ function speak(text, onDone) {
   stopSpeaking();
   if (!settings.speak || !text) { onDone?.(); return; }
   const latin = !/[^\u0000-ɏ -⁯₹°]/.test(text);
+  if (settings.voiceMode === 'gemini' && settings.geminiKey && Date.now() > geminiTtsOffUntil) return speakGemini(text, onDone);
   if (settings.voiceMode === 'natural' && settings.groqKey && latin && text.length <= 900 && Date.now() > naturalOffUntil) return speakNatural(text, onDone);
   speakPhone(text, onDone);
 }
@@ -909,7 +947,11 @@ window.saazNativeEnd = () => {
   inConversation = false; backToIdle();
 };
 window.saazNativeToast = t => ($('#v-status').textContent = t);
-window.saazWake = () => { $('#tab-voice').click(); if (mode !== 'thinking') { beep(); listenCommand(); } };
+// Why speech last stopped (shown in Settings > Contacts check box area as a debug line).
+let stopLog = [];
+function logStop(why) { stopLog.unshift(new Date().toLocaleTimeString() + ' ' + why); stopLog = stopLog.slice(0, 5); const el = document.getElementById('stop-log'); if (el) el.textContent = 'Speech log: ' + stopLog.join(' | '); }
+// While Saaz is talking, the wake-word engine can mistake Saaz's own Hindi voice ("sa", "saath"...) for "Saaz". Ignore it then.
+window.saazWake = () => { if (mode === 'speaking') { logStop('ignored a wake word heard while speaking'); return; } $('#tab-voice').click(); if (mode !== 'thinking') { beep(); listenCommand(); } };
 let listenWatch = null, inConversation = false;
 function listenCommand(followUp = false) {
   if (NATIVE) {
@@ -959,7 +1001,7 @@ function startWake() {
 }
 
 const STOP_WORDS = /^\s*(stop|ok|okay|ok thanks|thanks|thank you|bas|bas karo|ruk|ruko|ruk jao|chup|chup karo|band karo|cancel|enough|no thanks|nothing|kuch nahi|rehne do|shukriya|धन्यवाद|शुक्रिया|बस|रुको|रुक जाओ|चुप|चुप करो|बंद करो|ओके|कुछ नहीं|रहने दो)[\s.!,]*$/i;
-window.saazStop = () => { if (mode === 'speaking' || mode === 'listening' || mode === 'thinking') { stopSpeaking(); window.SaazNative?.stopListening(); $('#v-reply').textContent = ''; backToIdle(); } };
+window.saazStop = src => { if (mode === 'speaking' && src !== 'final') { logStop('ignored an unclear "stop" heard while speaking'); return; } if (mode === 'speaking' || mode === 'listening' || mode === 'thinking') { logStop('stopped by voice: ' + (src || 'stop')); stopSpeaking(); window.SaazNative?.stopListening(); $('#v-reply').textContent = ''; backToIdle(); } };
 async function voiceAsk(text) {
   stopRec();
   if (STOP_WORDS.test(text)) { inConversation = false; stopSpeaking(); $('#v-heard').textContent = ''; backToIdle(); return; } // "stop", "bas", "ok" ends the conversation
@@ -1039,7 +1081,7 @@ function drawOrb(ts) {
 requestAnimationFrame(drawOrb);
 
 orb.onclick = () => {
-  if (mode === 'speaking') { stopSpeaking(); backToIdle(); return; }
+  if (mode === 'speaking') { logStop('stopped by tap'); stopSpeaking(); backToIdle(); return; }
   if (mode === 'listening') { NATIVE ? NATIVE.stopListening() : stopRec(); backToIdle(); return; }
   if (mode === 'thinking') return;
   beep(); listenCommand();

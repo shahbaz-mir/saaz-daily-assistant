@@ -34,6 +34,8 @@ public class MainActivity extends Activity {
     static final String APP_HOST = "shahbaz-mir.github.io";
 
     static boolean visible = false;
+    static volatile TextToSpeech ttsRef;
+    static boolean speakingNow() { TextToSpeech t = ttsRef; return t != null && t.isSpeaking(); }
     private WebView web;
     private TextToSpeech tts;
     private boolean ttsReady = false;
@@ -86,7 +88,11 @@ public class MainActivity extends Activity {
             }
         });
 
-        tts = new TextToSpeech(this, status -> ttsReady = status == TextToSpeech.SUCCESS);
+        // Google's speech engine has far better Hindi voices than most phone makers' own engines.
+        String engine = null;
+        try { getPackageManager().getPackageInfo("com.google.android.tts", 0); engine = "com.google.android.tts"; } catch (Exception ignored) {}
+        tts = new TextToSpeech(this, status -> ttsReady = status == TextToSpeech.SUCCESS, engine);
+        ttsRef = tts;
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
             @Override public void onStart(String id) {}
             @Override public void onDone(String id) { js("window.saazNativeSpoken && window.saazNativeSpoken()"); }
@@ -146,7 +152,7 @@ public class MainActivity extends Activity {
 
     private void handleIntent(Intent intent) {
         if (intent == null) return;
-        if (intent.getBooleanExtra(WakeService.EXTRA_STOP, false)) { js("window.saazStop && window.saazStop()"); return; }
+        if (intent.getBooleanExtra(WakeService.EXTRA_STOP, false)) { js("window.saazStop && window.saazStop('final')"); return; }
         boolean wake = intent.getBooleanExtra(WakeService.EXTRA_WAKE, false) || Intent.ACTION_ASSIST.equals(intent.getAction());
         if (!wake) return;
         if (pageReady) js("window.saazWake && window.saazWake()"); else wakePending = true;
@@ -325,6 +331,8 @@ public class MainActivity extends Activity {
         return list.isEmpty() ? null : list.get(0);
     }
 
+    boolean getPackageManagerSafe(String pkg) { try { getPackageManager().getPackageInfo(pkg, 0); return true; } catch (Exception e) { return false; } }
+
     /** Methods the web app can call as window.SaazNative.*  */
     class Bridge {
         @JavascriptInterface public boolean isApp() { return true; }
@@ -364,6 +372,15 @@ public class MainActivity extends Activity {
                 }
             } catch (Exception ignored) {}
             return out.toString();
+        }
+        @JavascriptInterface public String ttsEngine() { return tts == null ? "" : String.valueOf(tts.getDefaultEngine()) + (ttsReady ? "" : " (starting)") + " | using " + (getPackageManagerSafe("com.google.android.tts") ? "Google" : "phone default"); }
+        @JavascriptInterface public void installVoices() {
+            runOnUiThread(() -> {
+                Intent i = new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).setPackage("com.google.android.tts").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try { startActivity(i); } catch (Exception e) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.tts")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) {}
+                }
+            });
         }
         @JavascriptInterface public void stopSpeaking() { runOnUiThread(() -> { if (tts != null) tts.stop(); }); }
         @JavascriptInterface public void openUrl(String url) { openExternal(url); }
