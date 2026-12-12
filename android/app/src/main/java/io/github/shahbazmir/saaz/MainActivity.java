@@ -61,7 +61,15 @@ public class MainActivity extends Activity {
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);
         web.addJavascriptInterface(new Bridge(), "SaazNative");
-        web.setWebChromeClient(new WebChromeClient());
+        s.setGeolocationEnabled(true);
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, android.webkit.GeolocationPermissions.Callback cb) {
+                boolean ok = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+                cb.invoke(origin, ok, false);
+                if (!ok) askPermissions();
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
@@ -115,6 +123,7 @@ public class MainActivity extends Activity {
     private void askPermissions() {
         ArrayList<String> need = new ArrayList<>();
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.RECORD_AUDIO);
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) { need.add(Manifest.permission.ACCESS_FINE_LOCATION); need.add(Manifest.permission.ACCESS_COARSE_LOCATION); }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) need.add(Manifest.permission.POST_NOTIFICATIONS);
         if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), 1);
     }
@@ -233,7 +242,12 @@ public class MainActivity extends Activity {
                 boolean done = false;
                 @Override public void onReadyForSpeech(Bundle b) {}
                 @Override public void onBeginningOfSpeech() {}
-                @Override public void onRmsChanged(float v) {}
+                long lastRms = 0;
+                @Override public void onRmsChanged(float v) {
+                    long now = System.currentTimeMillis();
+                    if (now - lastRms < 70) return; lastRms = now;
+                    js("window.saazNativeRms && window.saazNativeRms(" + v + ")");
+                }
                 @Override public void onBufferReceived(byte[] b) {}
                 @Override public void onEndOfSpeech() {}
                 @Override public void onEvent(int t, Bundle b) {}

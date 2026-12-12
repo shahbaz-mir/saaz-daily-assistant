@@ -17,7 +17,7 @@
   <section id="view-voice" class="view active">
     <div class="topbar"><span class="brand">Saaz</span><span id="v-badge" class="badge"></span></div>
     <div class="voice-center">
-      <div id="orb-wrap"><button id="orb" aria-label="Talk to Saaz"><span></span><i></i></button></div>
+      <div id="orb-wrap"><button id="orb" aria-label="Talk to Saaz"></button></div>
       <p id="v-status">Tap the circle and speak</p>
       <p id="v-heard"></p>
     </div>
@@ -65,7 +65,8 @@
     <div class="card">
       <h3>You</h3>
       <label>Your name <input id="set-name"></label>
-      <label>City (for weather) <input id="set-city" placeholder="e.g. Srinagar"></label>
+      <label class="row"><input id="set-autoloc" type="checkbox" checked> Use my location automatically <small id="loc-now"></small></label>
+      <label>City (used if location is off) <input id="set-city" placeholder="e.g. Srinagar"></label>
     </div>
     <div class="card">
       <h3>AI brain</h3>

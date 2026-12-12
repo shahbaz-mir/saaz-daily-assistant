@@ -28,6 +28,7 @@ for (const name of ['voice', 'chat', 'tasks', 'settings']) {
 
 // ---------- settings ----------
 function fillSettings() {
+  $('#set-autoloc').checked = settings.autoLoc !== false; $('#loc-now').textContent = geo?.city ? '📍 ' + geo.city + (geo.region ? ', ' + geo.region : '') : '';
   $('#set-voice-mode').value = settings.voiceMode; $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
   $('#set-provider').value = settings.provider; $('#set-gkey').value = settings.geminiKey; $('#set-qkey').value = settings.groqKey || ''; showProvider();
   $('#set-key').value = settings.key; $('#set-name').value = settings.name; $('#set-city').value = settings.city;
@@ -65,9 +66,9 @@ function showProvider() {
 $('#set-provider').onchange = showProvider;
 $('#save-settings').onclick = async () => {
   const gk = $('#set-gkey').value.trim();
-  settings = { ...settings, voiceMode: $('#set-voice-mode').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, provider: $('#set-provider').value, groqKey: $('#set-qkey').value.trim(), geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
+  settings = { ...settings, autoLoc: $('#set-autoloc').checked, voiceMode: $('#set-voice-mode').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, provider: $('#set-provider').value, groqKey: $('#set-qkey').value.trim(), geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
     model: $('#set-model').value, speak: $('#set-speak').checked, lang: $('#set-lang').value };
-  save('settings', settings); client = null;
+  save('settings', settings); client = null; updateLocation(true);
   $('#settings-msg').textContent = 'Saved.';
   if (settings.provider === 'groq') $('#settings-msg').textContent = settings.groqKey ? 'Saved. Using Groq (free, fast).' + (settings.geminiKey ? ' Gemini is the backup.' : '') : 'Saved. Paste your free Groq key to start.';
   if (settings.geminiKey && (settings.provider === 'gemini' || !settings.geminiModels?.length)) {
@@ -140,6 +141,8 @@ const tools = [
     input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false } },
   { name: 'delete_reminder', description: 'Delete a reminder by id.', strict: true,
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false } },
+  { name: 'get_weather', description: "Current weather and 3-day forecast. Leave place empty for the user's current location.", strict: true,
+    input_schema: { type: 'object', properties: { place: { type: 'string' } }, required: [], additionalProperties: false } },
   { name: 'phone_action', description: 'Do something on the phone: play_music or play_youtube (query), call (phone number), whatsapp (optional phone with country code, optional text; with neither it just opens WhatsApp), open_app (query = app name, e.g. Instagram, Camera, Settings), navigate (query = destination), open_url (url), search_google (query), set_timer (seconds, label), stop_timer. Use this whenever the user asks to play, call, message, open, navigate, or set a timer.', strict: true,
     input_schema: { type: 'object', properties: {
       action: { type: 'string', enum: ['play_music', 'play_youtube', 'call', 'whatsapp', 'open_app', 'navigate', 'open_url', 'search_google', 'set_timer', 'stop_timer'] },
@@ -158,9 +161,46 @@ function runTool(name, input) {
     case 'list_reminders': return { reminders: reminders.filter(r => !r.fired).map(r => ({ ...r, local: new Date(r.at).toString() })) };
     case 'delete_reminder': { const n = reminders.length; reminders = reminders.filter(x => x.id !== input.id); if (reminders.length === n) throw new Error('No reminder with that id'); save('reminders', reminders); return { ok: true }; }
     case 'phone_action': return phoneAction(input);
+    case 'get_weather': return getWeather(input.place);
     default: throw new Error('Unknown tool ' + name);
   }
 }
+// ---------- location (automatic) ----------
+let geo = load('geo', null); // {lat, lon, city, region, country, at}
+function locText() {
+  if (geo?.city) return `${geo.city}${geo.region ? ', ' + geo.region : ''}${geo.country ? ', ' + geo.country : ''} (GPS ${geo.lat.toFixed(3)}, ${geo.lon.toFixed(3)})`;
+  return settings.city || 'unknown (ask if needed)';
+}
+function updateLocation(force) {
+  if (settings.autoLoc === false || !navigator.geolocation) return;
+  if (!force && geo && Date.now() - geo.at < 20 * 60 * 1000) return;
+  navigator.geolocation.getCurrentPosition(async pos => {
+    const { latitude: lat, longitude: lon } = pos.coords;
+    let place = {};
+    try {
+      const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`);
+      const j = await r.json();
+      place = { city: j.city || j.locality || '', region: j.principalSubdivision || '', country: j.countryName || '' };
+    } catch {}
+    geo = { lat, lon, ...place, at: Date.now() }; save('geo', geo);
+    const el = document.querySelector('#loc-now'); if (el) el.textContent = geo.city ? '📍 ' + geo.city + (geo.region ? ', ' + geo.region : '') : '📍 Location found';
+  }, () => {}, { enableHighAccuracy: false, timeout: 15000, maximumAge: 10 * 60 * 1000 });
+}
+const WMO = { 0: 'clear sky', 1: 'mostly clear', 2: 'partly cloudy', 3: 'overcast', 45: 'fog', 48: 'fog', 51: 'light drizzle', 53: 'drizzle', 55: 'heavy drizzle', 61: 'light rain', 63: 'rain', 65: 'heavy rain', 71: 'light snow', 73: 'snow', 75: 'heavy snow', 77: 'snow grains', 80: 'rain showers', 81: 'rain showers', 82: 'heavy showers', 85: 'snow showers', 86: 'heavy snow showers', 95: 'thunderstorm', 96: 'thunderstorm with hail', 99: 'thunderstorm with hail' };
+async function getWeather(place) {
+  let lat = geo?.lat, lon = geo?.lon, name = geo?.city;
+  if (place || lat == null) {
+    const q = place || settings.city; if (!q) throw new Error('Location unknown. Ask the user for their city.');
+    const g = await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&name=' + encodeURIComponent(q))).json();
+    if (!g.results?.length) throw new Error('Place not found: ' + q);
+    ({ latitude: lat, longitude: lon, name } = g.results[0]);
+  }
+  const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&forecast_days=3&timezone=auto`)).json();
+  const d = w.daily;
+  return { place: name, now: { temp_c: w.current.temperature_2m, feels_like_c: w.current.apparent_temperature, humidity: w.current.relative_humidity_2m, wind_kmh: w.current.wind_speed_10m, sky: WMO[w.current.weather_code] },
+    days: d.time.map((t, i) => ({ date: t, min_c: d.temperature_2m_min[i], max_c: d.temperature_2m_max[i], rain_chance: d.precipitation_probability_max[i], sky: WMO[d.weather_code[i]] })) };
+}
+
 // ---------- phone actions (Alexa-style) ----------
 let pendingActions = [];
 const timers = [];
@@ -238,11 +278,11 @@ function getClient() {
 function systemPrompt() {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return `You are Saaz, a friendly personal voice assistant on the user's phone, like Alexa.
-User: ${settings.name || 'unknown name'}. City: ${settings.city || 'unknown (ask if needed for weather)'}. Time zone: ${tz}.
+User: ${settings.name || 'unknown name'}. Location: ${locText()}. Time zone: ${tz}.
 You behave like Alexa or Siri: replies are spoken aloud, so answer in 1-3 short natural sentences, no markdown, no lists, no URLs, no emojis. Reply in the language the user speaks (English, Hindi, Urdu, Hinglish).
 For 'play X' use phone_action play_music (songs) or play_youtube (videos). For calls, WhatsApp, opening apps, directions and timers ALWAYS call phone_action (never just say you did it). After an action just confirm briefly, like: Playing Kun Faya Kun on YouTube.
 Use the tools to manage to-dos and reminders; for reminders compute the exact local datetime with the correct offset.
-Use web search for weather, news, prices, cricket scores, prayer times, and anything current.
+For weather use get_weather (it knows the user's location). Use web search for news, prices, cricket scores, prayer times, nearby places and anything else current; include the user's city in local searches.
 A "morning brief" = greeting, today's weather in their city, 3 top headlines (India + world), and their open to-dos and today's reminders.`;
 }
 
@@ -270,7 +310,7 @@ async function ask(text) {
       const results = [];
       for (const b of res.content) {
         if (b.type !== 'tool_use') continue;
-        try { results.push({ type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(runTool(b.name, b.input)) }); }
+        try { results.push({ type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(await runTool(b.name, b.input)) }); }
         catch (e) { results.push({ type: 'tool_result', tool_use_id: b.id, content: String(e.message), is_error: true }); }
       }
       history.push({ role: 'user', content: results });
@@ -378,7 +418,7 @@ async function askGemini(text, onStatus) {
     const responses = [];
     for (const { functionCall: fc } of calls) {
       let response;
-      try { response = fc.name === 'web_search' ? await geminiSearch(fc.args?.query || '') : runTool(fc.name, fc.args || {}); }
+      try { response = fc.name === 'web_search' ? await geminiSearch(fc.args?.query || '') : await runTool(fc.name, fc.args || {}); }
       catch (e) { response = { error: String(e.message) }; }
       responses.push({ functionResponse: { ...(fc.id ? { id: fc.id } : {}), name: fc.name, response } });
     }
@@ -454,7 +494,7 @@ async function askGroq(text, onStatus) {
       let out;
       try {
         const args = JSON.parse(c.function.arguments || '{}');
-        out = c.function.name === 'web_search' ? await webSearch(args.query || '', onStatus) : runTool(c.function.name, args);
+        out = c.function.name === 'web_search' ? await webSearch(args.query || '', onStatus) : await runTool(c.function.name, args);
       } catch (e) { out = { error: String(e.message) }; }
       oHistory.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(out) });
     }
@@ -568,7 +608,8 @@ let naturalOffUntil = 0;
 // Natural human voice (Groq Orpheus). Falls back to the phone voice if it fails or the free limit is reached.
 async function speakNatural(text, onDone) {
   const token = ++speakToken;
-  const parts = chunks(text);
+  const first = (text.match(/^[^.!?।]{8,120}[.!?।]/) || [])[0];
+  const parts = first ? [first.trim(), ...chunks(text.slice(first.length).trim())].filter(Boolean) : chunks(text);
   let next = ttsClip(parts[0]);
   for (let i = 0; i < parts.length; i++) {
     let url;
@@ -581,7 +622,12 @@ async function speakNatural(text, onDone) {
     if (i + 1 < parts.length) next = ttsClip(parts[i + 1]);
     await new Promise(res => {
       const a = curAudio = new Audio(url);
-      a.onended = a.onerror = () => { URL.revokeObjectURL(url); res(); };
+      try {
+        audioCtx ??= new (window.AudioContext || window.webkitAudioContext)();
+        const src = audioCtx.createMediaElementSource(a); const an = audioCtx.createAnalyser(); an.fftSize = 64;
+        src.connect(an); an.connect(audioCtx.destination); analyser = an; anaData = new Uint8Array(an.frequencyBinCount);
+      } catch {}
+      a.onended = a.onerror = () => { URL.revokeObjectURL(url); analyser = null; res(); };
       a.play().catch(res);
     });
     if (token !== speakToken) return;
@@ -688,6 +734,65 @@ async function voiceAsk(text) {
   });
 }
 
+
+// ---------- fluid voice orb (canvas) ----------
+const orbCanvas = document.createElement('canvas');
+orb.prepend(orbCanvas);
+const octx = orbCanvas.getContext('2d');
+let level = 0, levelTarget = 0, analyser = null, anaData = null;
+window.saazNativeRms = v => { levelTarget = Math.max(0, Math.min(1, (v + 2) / 10)); };
+const PALETTES = {
+  idle: ['#38bdf8', '#6366f1', '#22d3ee'], wake: ['#a78bfa', '#6366f1', '#38bdf8'],
+  listening: ['#22d3ee', '#38bdf8', '#34d399'], thinking: ['#a78bfa', '#f472b6', '#38bdf8'], speaking: ['#38bdf8', '#f472b6', '#a78bfa'],
+};
+function sizeOrb() {
+  const w = orb.offsetWidth, dpr = Math.min(2, devicePixelRatio || 1);
+  if (!w) return;
+  const css = w * 1.5;
+  Object.assign(orbCanvas.style, { width: css + 'px', height: css + 'px', left: (w - css) / 2 + 'px', top: (w - css) / 2 + 'px' });
+  orbCanvas.width = orbCanvas.height = Math.round(css * dpr);
+}
+addEventListener('resize', sizeOrb);
+function blob(cx, cy, R, t, seed, amp, color) {
+  octx.beginPath();
+  const N = 64;
+  for (let i = 0; i <= N; i++) {
+    const a = (i / N) * Math.PI * 2;
+    const d = 1 + amp * (0.55 * Math.sin(3 * a + t * 1.3 + seed) + 0.3 * Math.sin(5 * a - t * 1.7 + seed * 2) + 0.15 * Math.sin(7 * a + t * 2.3));
+    const x = cx + Math.cos(a) * R * d, y = cy + Math.sin(a) * R * d;
+    i ? octx.lineTo(x, y) : octx.moveTo(x, y);
+  }
+  const g = octx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.1, cx, cy, R * 1.2);
+  g.addColorStop(0, '#ffffff77'); g.addColorStop(0.25, color + 'ee'); g.addColorStop(1, color + '00');
+  octx.fillStyle = g; octx.fill();
+}
+let lastFrame = 0;
+function drawOrb(ts) {
+  requestAnimationFrame(drawOrb);
+  if (document.hidden || !$('#view-voice').classList.contains('active')) return; // save battery
+  if (ts - lastFrame < 16) return; lastFrame = ts;
+  if (!orbCanvas.style.width) sizeOrb();
+  if (analyser) { analyser.getByteFrequencyData(anaData); let sum = 0; for (const v of anaData) sum += v; levelTarget = Math.min(1, sum / anaData.length / 90); }
+  else if (mode === 'speaking') levelTarget = 0.35 + 0.25 * Math.abs(Math.sin(ts / 170)) * Math.abs(Math.sin(ts / 290));
+  else if (mode !== 'listening') levelTarget = 0;
+  level += (levelTarget - level) * 0.18;
+  const t = ts / 1000, W = orbCanvas.width, c = W / 2, R = W / 3.4;
+  const calm = { idle: 0.035, wake: 0.05, listening: 0.07, thinking: 0.09, speaking: 0.06 }[mode] ?? 0.04;
+  const amp = calm + level * 0.22, speed = mode === 'thinking' ? 2.2 : 1;
+  const pal = PALETTES[mode] || PALETTES.idle;
+  octx.clearRect(0, 0, W, W);
+  // soft glow
+  const glow = octx.createRadialGradient(c, c, R * 0.5, c, c, R * 1.7);
+  glow.addColorStop(0, pal[0] + '55'); glow.addColorStop(1, pal[0] + '00');
+  octx.fillStyle = glow; octx.fillRect(0, 0, W, W);
+  octx.globalCompositeOperation = 'lighter';
+  blob(c, c, R * (1 + level * 0.12), t * speed, 0, amp, pal[1]);
+  blob(c, c, R * 0.92 * (1 + level * 0.18), t * speed * 1.2, 2.1, amp * 1.2, pal[0]);
+  blob(c, c, R * 0.8 * (1 + level * 0.25), t * speed * 0.9, 4.2, amp * 1.4, pal[2]);
+  octx.globalCompositeOperation = 'source-over';
+}
+requestAnimationFrame(drawOrb);
+
 orb.onclick = () => {
   if (mode === 'speaking') { stopSpeaking(); backToIdle(); return; }
   if (mode === 'listening') { NATIVE ? NATIVE.stopListening() : stopRec(); backToIdle(); return; }
@@ -701,6 +806,8 @@ if (!NATIVE && 'speechSynthesis' in window) speechSynthesis.getVoices();
 if (NATIVE) { document.body.classList.add('native'); $('#wake-label').innerHTML = 'Wake word: say <b>"Saaz"</b> anytime, even with the screen off'; }
 
 // ---------- start ----------
+updateLocation(); setInterval(() => updateLocation(), 20 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) updateLocation(); });
 $('#v-badge').textContent = { groq: 'Groq · free', gemini: 'Gemini · free', claude: 'Claude' }[settings.provider] || '';
 fillSettings(); $('#wake').checked = window.SaazNative ? window.SaazNative.wakeOn() : settings.wake !== false; renderHistory(); renderLists(); checkReminders();
 if (!({ groq: settings.groqKey, gemini: settings.geminiKey, claude: settings.key })[settings.provider]) { addMsg('note', 'Welcome! Open Settings and paste your free Groq key to get started.'); $('#v-reply').textContent = 'Welcome! First open Settings and paste your free Groq key.'; }
