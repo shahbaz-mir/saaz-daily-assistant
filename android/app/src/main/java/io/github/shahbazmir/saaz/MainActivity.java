@@ -156,7 +156,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         visible = true;
-        if (pageReady) js("window.saazPermsChanged && window.saazPermsChanged()");
+        if (pageReady) js("window.saazPermsChanged && window.saazPermsChanged(); window.saazResume && window.saazResume()");
         if (Prefs.wakeOn(this) && hasMic()) WakeService.start(this);
     }
 

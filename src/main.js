@@ -178,10 +178,10 @@ const tools = [
     input_schema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'], additionalProperties: false } },
   { name: 'get_weather', description: "Current weather and 3-day forecast. Leave place empty for the user's current location.", strict: true,
     input_schema: { type: 'object', properties: { place: { type: 'string' } }, required: [], additionalProperties: false } },
-  { name: 'phone_action', description: 'Do something on the phone: play_music or play_youtube (query), call (phone number: places the call directly), whatsapp (optional phone, optional text: opens the chat with the message typed in), whatsapp_call / whatsapp_video_call (phone), open_app / close_app (query = app name, e.g. Instagram, Camera, YouTube), set_alarm (hour 0-23, minute, label, optional days like 2,3,4,5,6 where 1=Sunday) to set an alarm in the phone Clock app, show_alarms, navigate (query = destination), open_url (url), search_google (query), set_timer (seconds, label), stop_timer. Use this whenever the user asks to play, call, message, open, navigate, or set a timer.', strict: true,
+  { name: 'phone_action', description: 'Do something on the phone: play_music or play_youtube (query), call (phone number: places the call directly), whatsapp (optional phone, optional text: opens the chat with the message typed in), whatsapp_call / whatsapp_video_call (phone), open_app / close_app (query = app name, e.g. Instagram, Camera, YouTube), search_in_app (app = app name like YouTube, YouTube Music, Spotify, JioSaavn, Chrome, Google, Maps, Play Store, Amazon, Flipkart, Instagram; query = what to search or play) to search or play something inside that app, set_alarm (hour 0-23, minute, label, optional days like 2,3,4,5,6 where 1=Sunday) to set an alarm in the phone Clock app, show_alarms, navigate (query = destination), open_url (url), search_google (query), set_timer (seconds, label), stop_timer. Use this whenever the user asks to play, call, message, open, navigate, or set a timer.', strict: true,
     input_schema: { type: 'object', properties: {
-      action: { type: 'string', enum: ['play_music', 'play_youtube', 'call', 'whatsapp', 'whatsapp_call', 'whatsapp_video_call', 'open_app', 'close_app', 'set_alarm', 'show_alarms', 'navigate', 'open_url', 'search_google', 'set_timer', 'stop_timer'] },
-      query: { type: 'string' }, phone: { type: 'string' }, text: { type: 'string' }, url: { type: 'string' },
+      action: { type: 'string', enum: ['play_music', 'play_youtube', 'call', 'whatsapp', 'whatsapp_call', 'whatsapp_video_call', 'open_app', 'close_app', 'search_in_app', 'set_alarm', 'show_alarms', 'navigate', 'open_url', 'search_google', 'set_timer', 'stop_timer'] },
+      query: { type: 'string' }, app: { type: 'string' }, phone: { type: 'string' }, text: { type: 'string' }, url: { type: 'string' },
       seconds: { type: 'number' }, label: { type: 'string' }, hour: { type: 'number' }, minute: { type: 'number' }, days: { type: 'string' } }, required: ['action'], additionalProperties: false } },
   { type: 'web_search_20260318', name: 'web_search', max_uses: 5 },
 ];
@@ -273,6 +273,22 @@ async function getWeather(place) {
 let pendingActions = [];
 const timers = [];
 function waNum(p) { let d = (p || '').replace(/[^\d]/g, ''); if (d.length === 10) d = '91' + d; if (d.length === 11 && d.startsWith('0')) d = '91' + d.slice(1); return d; }
+function appSearchUrl(app, q) {
+  const e = encodeURIComponent(q), n = app.toLowerCase();
+  if (/music|ytm/.test(n) && /you ?tube|yt/.test(n)) return 'https://music.youtube.com/search?q=' + e;
+  if (/you ?tube|यूट्यूब|yt/.test(n)) return 'https://www.youtube.com/results?search_query=' + e;
+  if (/spotify|स्पॉटिफाई/.test(n)) return 'spotify:search:' + e;
+  if (/saavn|सावन/.test(n)) return 'https://www.jiosaavn.com/search/' + e;
+  if (/map|मैप/.test(n)) return 'https://www.google.com/maps/search/?api=1&query=' + e;
+  if (/play ?store|प्ले स्टोर/.test(n)) return 'market://search?q=' + e;
+  if (/amazon|अमेज़न/.test(n)) return 'https://www.amazon.in/s?k=' + e;
+  if (/flipkart|फ्लिपकार्ट/.test(n)) return 'https://www.flipkart.com/search?q=' + e;
+  if (/insta/.test(n)) return 'https://www.instagram.com/explore/search/keyword/?q=' + e;
+  if (/facebook|fb/.test(n)) return 'https://www.facebook.com/search/top?q=' + e;
+  if (/twitter|^x$/.test(n)) return 'https://x.com/search?q=' + e;
+  if (/wiki/.test(n)) return 'https://en.wikipedia.org/w/index.php?search=' + e;
+  return 'https://www.google.com/search?q=' + e + (/chrome|google|browser|गूगल|क्रोम/.test(n) ? '' : '+' + encodeURIComponent(app));
+}
 function phoneAction(a) {
   const enc = encodeURIComponent;
   let url, label;
@@ -291,7 +307,8 @@ function phoneAction(a) {
       return { ok: true, status: 'WhatsApp call started' };
     }
     case 'whatsapp': url = 'https://wa.me/' + waNum(a.phone) + (a.text ? '?text=' + enc(a.text) : ''); label = '💬 Open WhatsApp'; break;
-    case 'open_app': openedApp = true; if (!window.SaazNative) throw new Error('Opening apps only works in the Android app.'); url = 'app:' + encodeURIComponent(a.query || ''); label = '📱 Open ' + (a.query || 'app'); break;
+    case 'search_in_app': { const app = a.app || memo.app?.name || 'Google'; url = appSearchUrl(app, a.query || ''); label = '🔎 ' + (a.query || '') + ' · ' + app; memo.app = { name: app, at: Date.now() }; save('memo', memo); break; }
+    case 'open_app': openedApp = true; memo.app = { name: a.query || '', at: Date.now() }; save('memo', memo); if (!window.SaazNative) throw new Error('Opening apps only works in the Android app.'); url = 'app:' + encodeURIComponent(a.query || ''); label = '📱 Open ' + (a.query || 'app'); break;
     case 'close_app': if (!window.SaazNative) throw new Error('Closing apps only works in the Android app.'); window.SaazNative.closeApp(a.query || ''); return { ok: true, note: 'Went to the home screen and stopped the app in the background. Android does not allow fully force-closing other apps.' };
     case 'set_alarm': {
       if (!window.SaazNative) throw new Error('Phone alarms only work in the Android app. Offer a reminder instead.');
@@ -422,11 +439,12 @@ function personaRule() {
   return `\n\nBINDAAS MODE IS ON - THIS OVERRIDES YOUR NORMAL POLITE TONE. The user is an adult who switched this on deliberately and wants it. You are their badtameez, funny, tapori best friend, not a polite assistant. EVERY reply must sound like street-style desi banter and use at least one slang or casual gaali word aimed playfully at the user, e.g. अबे यार, अबे ओ, भाई तू पागल है क्या, साला, कमीने, गधे, ढक्कन, बकवास मत कर, चल हट, क्या बवाल है, अबे घोंचू. Never sound formal, never say आप - always say तू/तुम, but still call them बॉस or सर in the banter (e.g. 'अबे बॉस', 'हाँ सर जी, सुन'). Still do the task correctly and fast (tools, calls, alarms work the same). Examples: "अबे बॉस, ये ले, अलार्म लगा दिया सुबह 6 बजे का, अब उठ जाना कमीने." / "बाहर 31 डिग्री है भाई, पसीने में नहाएगा आज, साला गर्मी देख." If the user swears at you, swear back playfully and keep helping, no lectures. Only limits: no slurs about religion, caste, gender, sexuality or disability; do not insult other people; never put abusive words into messages, WhatsApp texts or calls to contacts unless the user dictated those exact words.`;
 }
 function memoText() {
-  if (!memo.at || Date.now() - memo.at > 30 * 60 * 1000) return '';
+  const appCtx = memo.app?.name && Date.now() - memo.app.at < 20 * 60 * 1000 ? `\nACTIVE APP: the user recently opened ${memo.app.name} through you. Follow-ups like "ye song search karo", "isme X dhundo", "X chalao/bajao", "search karo" without another app named refer to ${memo.app.name}: use phone_action search_in_app with app "${memo.app.name}" and the query (never ask which app). If they name a different app, use that one.` : '';
+  if (!memo.at || Date.now() - memo.at > 30 * 60 * 1000) return appCtx;
   let t = '\nCONVERSATION MEMORY (use this to resolve words like "usko", "ise", "wo wala", "khol ke dekho", "reply karo", "call karo"):';
   if (memo.notifications?.length) t += '\nLast notifications you told the user about (first = most recent / the one you mentioned first): ' + JSON.stringify(memo.notifications);
   if (memo.contacts?.length) t += '\nLast contacts found: ' + JSON.stringify(memo.contacts);
-  return t + '\nIf the user refers to "it/that/usko" assume the most recent item above unless they name another. Open it with open_notification, reply with reply_message (after confirming the text).';
+  return appCtx + t + '\nIf the user refers to "it/that/usko" assume the most recent item above unless they name another. Open it with open_notification, reply with reply_message (after confirming the text).';
 }
 function systemPrompt() {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -1054,7 +1072,7 @@ if (window.SaazNative?.permStatus) {
 
 // ---------- version & updates ----------
 const WEB_VERSION = '__BUILD_TIME__';
-$('#ver-text').textContent = (window.SaazNative?.appVersion ? 'App ' + window.SaazNative.appVersion() + ' · ' : '') + 'Screens updated ' + WEB_VERSION;
+$('#ver-text').textContent = (window.SaazNative?.appVersion ? 'App ' + window.SaazNative.appVersion() + ' · ' : '') + 'Screens version ' + WEB_VERSION;
 window.saazUpdateStatus = st => {
   const el = $('#update-msg');
   if (st.startsWith('update:')) { el.innerHTML = ''; const b = document.createElement('button'); b.className = 'btn-grad'; b.type = 'button'; b.textContent = '⬇️ Install update (build ' + st.slice(7) + ')'; b.onclick = () => { window.SaazNative.downloadUpdate(); el.textContent = 'Downloading… tap Install when Android asks.'; }; el.append(b); }
@@ -1064,6 +1082,23 @@ $('#check-update').onclick = () => {
   if (window.SaazNative?.checkUpdate) { $('#update-msg').textContent = 'Checking…'; window.SaazNative.checkUpdate(); }
   else { navigator.serviceWorker?.getRegistration().then(r => r?.update()); location.reload(); }
 };
+
+// Reload when a newer version of the screens is published (the app often stays open in the background).
+async function checkWebUpdate() {
+  if (WEB_VERSION.startsWith('__')) return;
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return;
+    const { v } = await r.json();
+    if (v && v !== WEB_VERSION && !busy && mode !== 'listening' && mode !== 'speaking') {
+      const k = 'reloadFor:' + v; if (Date.now() - (+sessionStorage.getItem(k) || 0) < 3 * 60 * 1000) return; // no reload loops
+      sessionStorage.setItem(k, Date.now()); navigator.serviceWorker?.getRegistration().then(g => g?.update()); location.reload();
+    }
+  } catch {}
+}
+checkWebUpdate(); setInterval(checkWebUpdate, 10 * 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkWebUpdate(); });
+window.addEventListener('focus', checkWebUpdate);
+window.saazResume = checkWebUpdate;
 
 // ---------- start ----------
 updateLocation(); setInterval(() => updateLocation(), 20 * 60 * 1000);
