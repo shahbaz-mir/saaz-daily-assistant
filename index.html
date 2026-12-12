@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Saaz – Daily Assistant</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Saaz</h1>
+  <nav>
+    <button id="tab-chat" class="tab active">Chat</button>
+    <button id="tab-tasks" class="tab">Tasks</button>
+    <button id="tab-settings" class="tab">Settings</button>
+  </nav>
+</header>
+
+<main>
+  <section id="view-chat" class="view active">
+    <div id="messages"></div>
+    <div id="quick">
+      <button data-q="Give me my morning brief">Morning brief</button>
+      <button data-q="What's on my to-do list?">My tasks</button>
+      <button data-q="What's the weather today?">Weather</button>
+    </div>
+    <form id="composer">
+      <input id="input" autocomplete="off" placeholder="Type or tap the mic…">
+      <button type="button" id="mic" aria-label="Speak">🎤</button>
+      <button type="submit" id="send" aria-label="Send">➤</button>
+    </form>
+  </section>
+
+  <section id="view-tasks" class="view">
+    <h2>To-dos</h2>
+    <ul id="task-list"></ul>
+    <h2>Reminders</h2>
+    <ul id="reminder-list"></ul>
+  </section>
+
+  <section id="view-settings" class="view">
+    <label>Claude API key
+      <input id="set-key" type="password" placeholder="sk-ant-…">
+    </label>
+    <p class="hint">Stored only on this phone. Get one at console.anthropic.com → API Keys.</p>
+    <label>Your name <input id="set-name"></label>
+    <label>City (for weather) <input id="set-city" placeholder="e.g. Srinagar"></label>
+    <label>Model
+      <select id="set-model">
+        <option value="claude-opus-5-5">Claude Opus 5.5 (smartest)</option>
+        <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (balanced)</option>
+        <option value="claude-haiku-5-5">Claude Haiku 5.5 (cheapest, fastest)</option>
+      </select>
+    </label>
+    <label class="row"><input id="set-speak" type="checkbox" checked> Speak replies out loud</label>
+    <label>Voice language
+      <select id="set-lang">
+        <option value="en-IN">English (India)</option>
+        <option value="hi-IN">Hindi</option>
+        <option value="ur-IN">Urdu</option>
+        <option value="en-US">English (US)</option>
+      </select>
+    </label>
+    <button id="save-settings">Save</button>
+    <button id="notif-btn" class="secondary">Allow reminder notifications</button>
+    <button id="clear-chat" class="secondary">Clear chat history</button>
+    <p id="settings-msg" class="hint"></p>
+  </section>
+</main>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
