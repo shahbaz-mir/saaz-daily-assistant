@@ -38,7 +38,7 @@ function showProvider() {
 $('#set-provider').onchange = showProvider;
 $('#save-settings').onclick = async () => {
   const gk = $('#set-gkey').value.trim();
-  settings = { ...settings, provider: $('#set-provider').value, geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
+  settings = { ...settings, provider: $('#set-provider').value, geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
     model: $('#set-model').value, speak: $('#set-speak').checked, lang: $('#set-lang').value };
   save('settings', settings); client = null;
   $('#settings-msg').textContent = 'Saved.';
@@ -197,22 +197,53 @@ async function gFetch(path, body) {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
     const msg = j.error?.message || ('HTTP ' + r.status);
-    if (r.status === 429) throw new Error('Free limit reached for now. Wait a minute (or until tomorrow) and try again.');
-    if (r.status === 400 && /API key/i.test(msg)) throw new Error('Your Gemini key looks wrong. Check Settings.');
-    throw new Error(msg);
+    const err = new Error(r.status === 400 && /API key/i.test(msg) ? 'Your Gemini key looks wrong. Check Settings.' : msg);
+    err.status = r.status; throw err;
   }
   return j;
 }
-// Google changes model names often, so pick the newest free "Flash" model this key can use.
+const sleep = ms => new Promise(res => setTimeout(res, ms));
+const busyErr = e => [429, 500, 502, 503, 504].includes(e.status) || /high demand|overloaded|unavailable|try again/i.test(e.message);
+
+// Google changes model names often, so list the free "Flash" models this key can use, best first.
 async function pickGeminiModel() {
   const j = await gFetch('/models?pageSize=200');
   const ok = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
     .map(m => m.name.replace('models/', ''))
-    .filter(n => /flash/.test(n) && !/(lite|image|tts|live|audio|thinking|exp|embedding|8b)/.test(n));
+    .filter(n => /flash/.test(n) && !/(image|tts|live|audio|thinking|exp|embedding|8b|native)/.test(n));
   const ver = n => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]);
-  ok.sort((a, b) => ver(b) - ver(a) || (a.includes('preview') - b.includes('preview')) || a.length - b.length);
-  settings.geminiModel = ok[0] || 'gemini-flash-latest'; save('settings', settings);
+  const rank = n => (n.includes('lite') ? 1 : 0) + (n.includes('preview') ? 0.5 : 0);
+  ok.sort((a, b) => ver(b) - ver(a) || rank(a) - rank(b) || a.length - b.length);
+  const list = [...new Set([...ok, 'gemini-flash-latest', 'gemini-flash-lite-latest'])];
+  settings.geminiModels = list;
+  settings.geminiModel = list[0]; save('settings', settings);
   return settings.geminiModel;
+}
+
+// Call generateContent; if a model is busy or out of free quota, wait and retry, then try the next free model.
+async function gGenerate(body, onStatus) {
+  if (!settings.geminiModels?.length) await pickGeminiModel();
+  const models = [settings.geminiModel, ...settings.geminiModels.filter(m => m !== settings.geminiModel)].slice(0, 6);
+  let last;
+  for (const m of models) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const j = await gFetch(`/models/${m}:generateContent`, body);
+        if (m !== settings.geminiModel) { settings.geminiModel = m; save('settings', settings); }
+        return j;
+      } catch (e) {
+        last = e;
+        if (e.status === 404) break;               // model gone: try the next one
+        if (!busyErr(e)) throw e;                  // real error: stop
+        if (e.status === 429) break;               // this model's free quota is used up: next model
+        onStatus?.(`Gemini is busy, retrying${attempt ? ' with another model' : ''}…`);
+        await sleep(attempt ? 0 : 2000);
+      }
+    }
+  }
+  throw new Error(last?.status === 429
+    ? "You've used today's free Gemini limit on every model. It resets daily, so try again later."
+    : 'Gemini is very busy right now. Please try again in a few minutes.');
 }
 const gTools = [{ functionDeclarations: [
   ...tools.filter(t => t.input_schema).map(t => {
@@ -225,19 +256,19 @@ const gTools = [{ functionDeclarations: [
     parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
 ] }];
 async function geminiSearch(query) {
-  const j = await gFetch(`/models/${settings.geminiModel}:generateContent`, {
+  const j = await gGenerate({
     contents: [{ role: 'user', parts: [{ text: `Today is ${new Date().toString()}. Answer concisely with facts: ${query}` }] }],
     tools: [{ google_search: {} }] });
   return { answer: (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim() || 'No result.' };
 }
-async function askGemini(text) {
+async function askGemini(text, onStatus) {
   if (!settings.geminiKey) throw new Error('Add your free Gemini key in Settings first.');
-  if (!settings.geminiModel) await pickGeminiModel();
+  if (!settings.geminiModels?.length) await pickGeminiModel();
   gHistory.push({ role: 'user', parts: [{ text }] });
   for (let i = 0; i < 10; i++) {
-    const j = await gFetch(`/models/${settings.geminiModel}:generateContent`, {
+    const j = await gGenerate({
       systemInstruction: { parts: [{ text: systemPrompt() + `\nCurrent local time: ${new Date().toString()}` }] },
-      contents: gHistory, tools: gTools });
+      contents: gHistory, tools: gTools }, onStatus);
     const content = j.candidates?.[0]?.content;
     if (!content?.parts?.length) return "Sorry, I couldn't answer that. Try asking another way.";
     gHistory.push({ role: 'model', parts: content.parts }); // keep parts as-is (thought signatures)
@@ -289,7 +320,7 @@ async function submit(text) {
   const gem = settings.provider === 'gemini';
   const before = history.length, gBefore = gHistory.length;
   try {
-    const reply = gem ? await askGemini(text) : await ask(text);
+    const reply = gem ? await askGemini(text, t => (thinking.textContent = '… ' + t)) : await ask(text);
     thinking.textContent = reply; speak(reply);
   } catch (e) {
     history = history.slice(0, before); gHistory = gHistory.slice(0, gBefore); // drop the failed turn so history stays valid
