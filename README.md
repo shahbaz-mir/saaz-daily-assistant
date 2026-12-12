@@ -1,7 +1,7 @@
 # Saaz – Daily Assistant
 
 A personal, Alexa-style assistant that runs on your phone. Talk to it (or type), and it answers out loud.
-Powered by Claude.
+Runs free on Google Gemini's free API tier, or on Claude if you have API credits.
 
 ## What it can do
 - **Voice**: tap 🎤 and speak; replies are read aloud (English, Hindi, Urdu).
@@ -12,7 +12,9 @@ Powered by Claude.
 
 ## Use it on your phone
 1. Open the app link (GitHub Pages) in Chrome (Android) or Safari (iPhone).
-2. Settings → paste your Claude API key (from console.anthropic.com → API Keys), your name and city → Save.
+2. Get a free Gemini key: go to https://aistudio.google.com/apikey, sign in with Google, tap *Create API key*, copy it.
+   Settings → AI brain: *Google Gemini (free)* → paste the key, your name and city → Save.
+   (Optional: switch AI brain to *Claude* and paste a Claude API key if you have paid credits.)
 3. Settings → *Allow reminder notifications*.
 4. Add to home screen: Chrome menu ⋮ → *Install app* / Safari Share → *Add to Home Screen*.
 
@@ -30,4 +32,4 @@ Commit the rebuilt `app.js`; GitHub Pages serves the repo root.
 
 ## Limits
 - Reminders fire only while the app is open (or recently open) on the phone. Phones stop web apps in the background.
-- API usage is billed to your Claude API account.
+- The free Gemini tier has daily limits; if you hit one, wait and try again. Claude usage is billed to your Claude API account.

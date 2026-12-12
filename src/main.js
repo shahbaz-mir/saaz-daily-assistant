@@ -4,10 +4,12 @@ import Anthropic from '@anthropic-ai/sdk';
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
-let settings = load('settings', { key: '', name: '', city: '', model: 'claude-opus-5-5', speak: true, lang: 'en-IN' });
+let settings = { provider: 'gemini', geminiKey: '', geminiModel: '', key: '', name: '', city: '', model: 'claude-opus-5-5', speak: true, lang: 'en-IN', ...load('settings', {}) };
+if (!load('settings', null)?.provider) settings.provider = 'gemini';
 let tasks = load('tasks', []);          // {id, text, done, created}
 let reminders = load('reminders', []);  // {id, text, at (ISO), fired}
 let history = load('history', []);      // Claude API messages (content blocks kept as returned)
+let gHistory = load('gHistory', []);    // Gemini contents (parts kept as returned, incl. thought signatures)
 
 const $ = s => document.querySelector(s);
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -25,21 +27,32 @@ for (const name of ['chat', 'tasks', 'settings']) {
 
 // ---------- settings ----------
 function fillSettings() {
+  $('#set-provider').value = settings.provider; $('#set-gkey').value = settings.geminiKey; showProvider();
   $('#set-key').value = settings.key; $('#set-name').value = settings.name; $('#set-city').value = settings.city;
   $('#set-model').value = settings.model; $('#set-speak').checked = settings.speak; $('#set-lang').value = settings.lang;
 }
-$('#save-settings').onclick = () => {
-  settings = { key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
+function showProvider() {
+  const g = $('#set-provider').value === 'gemini';
+  $('#gemini-box').style.display = g ? '' : 'none'; $('#claude-box').style.display = g ? 'none' : '';
+}
+$('#set-provider').onchange = showProvider;
+$('#save-settings').onclick = async () => {
+  const gk = $('#set-gkey').value.trim();
+  settings = { ...settings, provider: $('#set-provider').value, geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
     model: $('#set-model').value, speak: $('#set-speak').checked, lang: $('#set-lang').value };
   save('settings', settings); client = null;
   $('#settings-msg').textContent = 'Saved.';
+  if (settings.provider === 'gemini' && settings.geminiKey) {
+    try { await pickGeminiModel(); $('#settings-msg').textContent = 'Saved. Using ' + settings.geminiModel + ' (free).'; }
+    catch (e) { $('#settings-msg').textContent = 'Saved, but the Gemini key did not work: ' + e.message; }
+  }
 };
 $('#notif-btn').onclick = async () => {
   if (!('Notification' in window)) return ($('#settings-msg').textContent = 'This browser does not support notifications.');
   const p = await Notification.requestPermission();
   $('#settings-msg').textContent = p === 'granted' ? 'Notifications allowed.' : 'Notifications not allowed.';
 };
-$('#clear-chat').onclick = () => { history = []; save('history', history); $('#messages').innerHTML = ''; $('#settings-msg').textContent = 'Chat cleared.'; };
+$('#clear-chat').onclick = () => { history = []; gHistory = []; save('history', history); save('gHistory', gHistory); $('#messages').innerHTML = ''; $('#settings-msg').textContent = 'Chat cleared.'; };
 
 // ---------- tasks & reminders UI ----------
 function renderLists() {
@@ -176,12 +189,92 @@ function trimHistory() {
   history = history.slice(start);
 }
 
+// ---------- Gemini (free) ----------
+const GBASE = 'https://generativelanguage.googleapis.com/v1beta';
+async function gFetch(path, body) {
+  const r = await fetch(GBASE + path, { method: body ? 'POST' : 'GET',
+    headers: { 'x-goog-api-key': settings.geminiKey, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const msg = j.error?.message || ('HTTP ' + r.status);
+    if (r.status === 429) throw new Error('Free limit reached for now. Wait a minute (or until tomorrow) and try again.');
+    if (r.status === 400 && /API key/i.test(msg)) throw new Error('Your Gemini key looks wrong. Check Settings.');
+    throw new Error(msg);
+  }
+  return j;
+}
+// Google changes model names often, so pick the newest free "Flash" model this key can use.
+async function pickGeminiModel() {
+  const j = await gFetch('/models?pageSize=200');
+  const ok = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+    .map(m => m.name.replace('models/', ''))
+    .filter(n => /flash/.test(n) && !/(lite|image|tts|live|audio|thinking|exp|embedding|8b)/.test(n));
+  const ver = n => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]);
+  ok.sort((a, b) => ver(b) - ver(a) || (a.includes('preview') - b.includes('preview')) || a.length - b.length);
+  settings.geminiModel = ok[0] || 'gemini-flash-latest'; save('settings', settings);
+  return settings.geminiModel;
+}
+const gTools = [{ functionDeclarations: [
+  ...tools.filter(t => t.input_schema).map(t => {
+    const props = t.input_schema.properties;
+    const d = { name: t.name, description: t.description };
+    if (Object.keys(props).length) d.parameters = { type: 'object', properties: props, required: t.input_schema.required };
+    return d;
+  }),
+  { name: 'web_search', description: 'Search the web (Google) for anything current: weather, news, scores, prices, prayer times. Returns a short answer.',
+    parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
+] }];
+async function geminiSearch(query) {
+  const j = await gFetch(`/models/${settings.geminiModel}:generateContent`, {
+    contents: [{ role: 'user', parts: [{ text: `Today is ${new Date().toString()}. Answer concisely with facts: ${query}` }] }],
+    tools: [{ google_search: {} }] });
+  return { answer: (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim() || 'No result.' };
+}
+async function askGemini(text) {
+  if (!settings.geminiKey) throw new Error('Add your free Gemini key in Settings first.');
+  if (!settings.geminiModel) await pickGeminiModel();
+  gHistory.push({ role: 'user', parts: [{ text }] });
+  for (let i = 0; i < 10; i++) {
+    const j = await gFetch(`/models/${settings.geminiModel}:generateContent`, {
+      systemInstruction: { parts: [{ text: systemPrompt() + `\nCurrent local time: ${new Date().toString()}` }] },
+      contents: gHistory, tools: gTools });
+    const content = j.candidates?.[0]?.content;
+    if (!content?.parts?.length) return "Sorry, I couldn't answer that. Try asking another way.";
+    gHistory.push({ role: 'model', parts: content.parts }); // keep parts as-is (thought signatures)
+    const calls = content.parts.filter(p => p.functionCall);
+    if (!calls.length) return content.parts.filter(p => p.text && !p.thought).map(p => p.text).join('').trim() || 'Done.';
+    const responses = [];
+    for (const { functionCall: fc } of calls) {
+      let response;
+      try { response = fc.name === 'web_search' ? await geminiSearch(fc.args?.query || '') : runTool(fc.name, fc.args || {}); }
+      catch (e) { response = { error: String(e.message) }; }
+      responses.push({ functionResponse: { ...(fc.id ? { id: fc.id } : {}), name: fc.name, response } });
+    }
+    gHistory.push({ role: 'user', parts: responses });
+    renderLists();
+  }
+  return 'That took too many steps. Please try again.';
+}
+function trimGHistory() {
+  if (gHistory.length <= 40) return;
+  let start = gHistory.length - 30;
+  while (start < gHistory.length && !(gHistory[start].role === 'user' && gHistory[start].parts?.[0]?.text)) start++;
+  gHistory = gHistory.slice(start);
+}
+
 // ---------- chat UI ----------
 function addMsg(kind, text) {
   const d = document.createElement('div'); d.className = 'msg ' + kind; d.textContent = text;
   $('#messages').append(d); $('#messages').scrollTop = 1e9; return d;
 }
 function renderHistory() {
+  if (settings.provider === 'gemini') {
+    for (const m of gHistory) {
+      const t = (m.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
+      if (t) addMsg(m.role === 'user' ? 'user' : 'bot', t);
+    }
+    return;
+  }
   for (const m of history) {
     if (m.role === 'user' && typeof m.content === 'string') addMsg('user', m.content);
     if (m.role === 'assistant') { const t = m.content.filter(b => b.type === 'text').map(b => b.text).join('').trim(); if (t) addMsg('bot', t); }
@@ -193,15 +286,16 @@ async function submit(text) {
   text = text.trim(); if (!text || busy) return;
   busy = true; $('#input').value = '';
   addMsg('user', text); const thinking = addMsg('bot', '…');
-  const before = history.length;
+  const gem = settings.provider === 'gemini';
+  const before = history.length, gBefore = gHistory.length;
   try {
-    const reply = await ask(text);
+    const reply = gem ? await askGemini(text) : await ask(text);
     thinking.textContent = reply; speak(reply);
   } catch (e) {
-    history = history.slice(0, before); // drop the failed turn so history stays valid
+    history = history.slice(0, before); gHistory = gHistory.slice(0, gBefore); // drop the failed turn so history stays valid
     thinking.textContent = '⚠️ ' + (e.status === 401 ? 'Your API key looks wrong. Check Settings.' : e.message);
   } finally {
-    trimHistory(); save('history', history); busy = false;
+    trimHistory(); trimGHistory(); save('history', history); save('gHistory', gHistory); busy = false;
   }
 }
 $('#composer').onsubmit = e => { e.preventDefault(); submit($('#input').value); };
@@ -228,5 +322,5 @@ $('#mic').onclick = () => {
 
 // ---------- start ----------
 fillSettings(); renderHistory(); renderLists(); checkReminders();
-if (!settings.key) { addMsg('note', 'Welcome! Open Settings and paste your Claude API key to get started.'); }
+if (settings.provider === 'gemini' ? !settings.geminiKey : !settings.key) addMsg('note', 'Welcome! Open Settings and paste your free Gemini key to get started.');
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

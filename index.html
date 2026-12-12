@@ -44,12 +44,25 @@
   </section>
 
   <section id="view-settings" class="view">
-    <label>Claude API key
-      <input id="set-key" type="password" placeholder="sk-ant-…">
-    </label>
-    <p class="hint">Stored only on this phone. Get one at console.anthropic.com → API Keys.</p>
     <label>Your name <input id="set-name"></label>
     <label>City (for weather) <input id="set-city" placeholder="e.g. Srinagar"></label>
+    <label>AI brain
+      <select id="set-provider">
+        <option value="gemini">Google Gemini (free)</option>
+        <option value="claude">Claude (paid API credits)</option>
+      </select>
+    </label>
+    <div id="gemini-box">
+      <label>Gemini API key
+        <input id="set-gkey" type="password" placeholder="AIza…">
+      </label>
+      <p class="hint">Free. Get it at aistudio.google.com/apikey (sign in with Google → Create API key). Stored only on this phone.</p>
+    </div>
+    <div id="claude-box">
+      <label>Claude API key
+        <input id="set-key" type="password" placeholder="sk-ant-…">
+      </label>
+      <p class="hint">Needs paid credits. Get one at console.anthropic.com → API Keys. Stored only on this phone.</p>
     <label>Model
       <select id="set-model">
         <option value="claude-opus-5-5">Claude Opus 5.5 (smartest)</option>
@@ -57,6 +70,7 @@
         <option value="claude-haiku-5-5">Claude Haiku 5.5 (cheapest, fastest)</option>
       </select>
     </label>
+    </div>
     <label class="row"><input id="set-speak" type="checkbox" checked> Speak replies out loud</label>
     <label>Voice language
       <select id="set-lang">
