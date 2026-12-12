@@ -162,6 +162,7 @@ function showActions(container) {
     container.append(a);
   }
   // Try to open the first one automatically; if the phone blocks it, the button stays.
+  if (acts[0] && window.SaazNative) { window.SaazNative.openUrl(acts[0].url); return acts.length; }
   if (acts[0]) { try { const w = window.open(acts[0].url, acts[0].url.startsWith('http') ? '_blank' : '_self'); if (!w && !acts[0].url.startsWith('http')) location.href = acts[0].url; } catch {} }
   return acts.length;
 }
@@ -407,16 +408,20 @@ $('#composer').onsubmit = e => { e.preventDefault(); submit($('#input').value); 
 document.querySelectorAll('#quick button').forEach(b => b.onclick = () => submit(b.dataset.q));
 
 // ---------- voice (Siri/Alexa-style) ----------
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const NATIVE = window.SaazNative; // present inside the Android app
+const SR = NATIVE ? null : (window.SpeechRecognition || window.webkitSpeechRecognition);
 const orb = $('#orb');
 let mode = 'idle'; // idle | wake | listening | thinking | speaking
-const wakeOn = () => $('#wake').checked && !!SR;
+const wakeOn = () => $('#wake').checked && (!!SR || !!NATIVE);
 function setMode(m, status) {
   mode = m; orb.className = m === 'idle' ? '' : m;
   $('#v-status').textContent = status ?? ({ idle: 'Tap the circle and speak', wake: 'Say "Saaz"…', listening: 'Listening…', thinking: 'Thinking…', speaking: 'Speaking… (tap to stop)' })[m];
 }
 
+let nativeSpoken = null;
+window.saazNativeSpoken = () => { const f = nativeSpoken; nativeSpoken = null; f?.(); };
 function speak(text, onDone) {
+  if (NATIVE && settings.speak && text) { nativeSpoken = onDone; NATIVE.speak(text.replace(/[*#_`]/g, ''), settings.lang); return; }
   if (!settings.speak || !('speechSynthesis' in window) || !text) { onDone?.(); return; }
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text.replace(/[*#_`]/g, ''));
@@ -431,9 +436,19 @@ let rec = null;
 function stopRec() { if (rec) { rec.onend = null; rec.onresult = null; try { rec.abort(); } catch {} rec = null; } }
 
 // Listen for one command, then answer it.
+window.saazNativePartial = t => ($('#v-heard').textContent = '“' + t + '”');
+window.saazNativeResult = t => { if (mode === 'listening') voiceAsk(t); };
+window.saazNativeEnd = () => { if (mode === 'listening') backToIdle(); };
+window.saazNativeToast = t => ($('#v-status').textContent = t);
+window.saazWake = () => { $('#tab-voice').click(); if (mode !== 'thinking') { beep(); listenCommand(); } };
 function listenCommand(followUp = false) {
+  if (NATIVE) {
+    NATIVE.stopSpeaking(); nativeSpoken = null;
+    setMode('listening', followUp ? 'Anything else?' : 'Listening…');
+    NATIVE.listen(settings.lang); return;
+  }
   if (!SR) { setMode('idle', 'Voice needs Chrome on Android or Safari on iPhone. You can type in the Chat tab.'); return; }
-  stopRec(); speechSynthesis?.cancel();
+  stopRec(); window.speechSynthesis?.cancel();
   const r = rec = new SR(); r.lang = settings.lang; r.interimResults = true; r.continuous = false;
   let finalText = '';
   setMode('listening', followUp ? 'Anything else?' : 'Listening…');
@@ -447,12 +462,13 @@ function listenCommand(followUp = false) {
   try { r.start(); } catch { backToIdle(); }
 }
 
-function backToIdle() { if (wakeOn()) startWake(); else setMode('idle'); }
+function backToIdle() { if (wakeOn()) startWake(); else setMode('idle'); NATIVE?.idle(); }
 
 // Wake word: listen continuously while the app is open, and wake up on "Saaz" (or "Hey Saaz").
 const WAKE = /(?:\b(?:hey|hi|ok|okay|hello)\s+)?\b(saaz|saz|saaj|saj|sauce|saas|sas|says|sars|soz|sons|alexa)\b|साज़|साज|ساز/i;
 function startWake() {
   if (!wakeOn()) return setMode('idle');
+  if (NATIVE) { setMode('wake', 'Say "Saaz"… (works with the screen off too)'); NATIVE.idle(); return; }
   stopRec();
   const r = rec = new SR(); r.lang = settings.lang; r.interimResults = true; r.continuous = true;
   setMode('wake');
@@ -484,18 +500,19 @@ async function voiceAsk(text) {
 }
 
 orb.onclick = () => {
-  if (mode === 'speaking') { speechSynthesis.cancel(); backToIdle(); return; }
-  if (mode === 'listening') { stopRec(); backToIdle(); return; }
+  if (mode === 'speaking') { NATIVE ? NATIVE.stopSpeaking() : speechSynthesis.cancel(); nativeSpoken = null; backToIdle(); return; }
+  if (mode === 'listening') { NATIVE ? NATIVE.stopListening() : stopRec(); backToIdle(); return; }
   if (mode === 'thinking') return;
   beep(); listenCommand();
 };
-$('#wake').onchange = () => { settings.wake = $('#wake').checked; save('settings', settings); wakeOn() ? startWake() : (stopRec(), setMode('idle')); };
-document.addEventListener('visibilitychange', () => { if (document.hidden) { stopRec(); if (mode === 'wake' || mode === 'listening') setMode('idle'); } else if (mode === 'idle') backToIdle(); });
+$('#wake').onchange = () => { settings.wake = $('#wake').checked; save('settings', settings); NATIVE?.setWake(settings.wake); wakeOn() ? startWake() : (stopRec(), setMode('idle')); };
+document.addEventListener('visibilitychange', () => { if (NATIVE) return; if (document.hidden) { stopRec(); if (mode === 'wake' || mode === 'listening') setMode('idle'); } else if (mode === 'idle') backToIdle(); });
 $('#mic').onclick = () => { $('#tab-voice').click(); orb.click(); };
-if ('speechSynthesis' in window) speechSynthesis.getVoices();
+if (!NATIVE && 'speechSynthesis' in window) speechSynthesis.getVoices();
+if (NATIVE) { document.body.classList.add('native'); }
 
 // ---------- start ----------
-fillSettings(); $('#wake').checked = settings.wake !== false; renderHistory(); renderLists(); checkReminders();
+fillSettings(); $('#wake').checked = window.SaazNative ? window.SaazNative.wakeOn() : settings.wake !== false; renderHistory(); renderLists(); checkReminders();
 if (settings.provider === 'gemini' ? !settings.geminiKey : !settings.key) { addMsg('note', 'Welcome! Open Settings and paste your free Gemini key to get started.'); $('#v-reply').textContent = 'Welcome! First open Settings and paste your free Gemini key.'; }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 setMode('idle');
