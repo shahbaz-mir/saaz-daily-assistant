@@ -18,14 +18,31 @@ const uid = () => Math.random().toString(36).slice(2, 9);
 
 // ---------- tabs ----------
 $('#tab-alarm').onclick = () => { if (window.SaazNative?.showAlarms) window.SaazNative.showAlarms(); else $('#tab-tasks').click(); };
+let curTab = 'voice';
+function showTab(name) {
+  curTab = name;
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  $('#tab-' + name).classList.add('active');
+  $('#view-' + name).classList.add('active');
+  if (name === 'tasks') renderLists();
+}
+// Phone back button: go back to the Voice screen (and close pop-up sheets) instead of leaving the app.
 for (const name of ['voice', 'chat', 'tasks', 'settings']) {
   $('#tab-' + name).onclick = () => {
-    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
-    $('#tab-' + name).classList.add('active');
-    $('#view-' + name).classList.add('active');
-    if (name === 'tasks') renderLists();
+    if (name === curTab) return;
+    if (name === 'voice') { if (window.history.state?.tab) window.history.back(); else showTab('voice'); return; }
+    if (window.history.state?.tab) window.history.replaceState({ tab: name }, ''); else window.history.pushState({ tab: name }, '');
+    showTab(name);
   };
+}
+addEventListener('popstate', e => {
+  for (const id of ['#guide', '#setup']) { const el = $(id); if (el?.classList.contains('show')) { el.classList.remove('show'); if (e.state?.tab) return; } }
+  showTab(e.state?.tab || 'voice');
+});
+function toast(t) {
+  let el = $('#toast'); if (!el) { el = document.createElement('div'); el.id = 'toast'; document.body.append(el); }
+  el.textContent = t; el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 2200);
 }
 
 // ---------- settings ----------
@@ -75,8 +92,13 @@ $('#save-settings').onclick = async () => {
   if (settings.provider === 'groq') $('#settings-msg').textContent = settings.groqKey ? 'Saved. Using Groq (free, fast).' + (settings.geminiKey ? ' Gemini is the backup.' : '') : 'Saved. Paste your free Groq key to start.';
   if (settings.geminiKey && (settings.provider === 'gemini' || !settings.geminiModels?.length)) {
     try { await pickGeminiModel(); if (settings.provider === 'gemini') $('#settings-msg').textContent = 'Saved. Using ' + settings.geminiModel + ' (free).'; }
-    catch (e) { $('#settings-msg').textContent = 'Saved, but the Gemini key did not work: ' + e.message; }
+    catch (e) { $('#settings-msg').textContent = 'Saved, but the Gemini key did not work: ' + e.message; toast('⚠️ Gemini key did not work'); return; }
   }
+  $('#v-badge').textContent = { groq: 'Groq · free', gemini: 'Gemini · free', claude: 'Claude' }[settings.provider] || '';
+  const need = ({ groq: settings.groqKey, gemini: settings.geminiKey, claude: settings.key })[settings.provider];
+  if (!need) { toast('Saved. Add your key to start.'); return; }
+  toast('✓ Settings saved');
+  $('#tab-voice').click(); // back to the main screen
 };
 $('#notif-btn').onclick = async () => {
   if (!('Notification' in window)) return ($('#settings-msg').textContent = 'This browser does not support notifications.');

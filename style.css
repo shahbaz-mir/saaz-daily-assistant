@@ -146,3 +146,7 @@ body.native #notif-btn{display:none!important}
 #guide h2{color:var(--fg);text-transform:none;letter-spacing:0;font-size:21px;margin:4px 0 6px}
 .steps{margin:6px 0 10px;padding-left:22px;line-height:1.6}
 .steps li{display:list-item;background:none;box-shadow:none;padding:3px 0;margin:0;border-radius:0}
+
+#toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translate(-50%,20px);opacity:0;pointer-events:none;z-index:70;
+  background:#1e293bf2;color:var(--fg);padding:11px 18px;border-radius:999px;font-weight:600;font-size:14px;box-shadow:0 10px 30px #000a,inset 0 0 0 1px #818cf855;transition:all .3s cubic-bezier(.2,.8,.2,1)}
+#toast.show{opacity:1;transform:translate(-50%,0)}
