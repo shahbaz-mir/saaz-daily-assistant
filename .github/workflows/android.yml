@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths: ['android/**', '.github/workflows/android.yml']
   workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1' # weekly, keeps the signing key from expiring in the cache
 
 permissions:
   contents: write
@@ -24,14 +26,29 @@ jobs:
         with:
           gradle-version: '8.14.3'
 
-      # Keep the same signing key between builds so updates install over the old app.
+      # One fixed signing key, created once and kept in the Actions cache (not in the repo).
       - name: Restore signing key
+        id: key
         uses: actions/cache@v4
         with:
-          path: ~/.android/debug.keystore
-          key: saaz-debug-keystore-v1
+          path: ~/saaz-signing
+          key: saaz-signing-key-v2
+
+      - name: Create signing key (first run only)
+        if: steps.key.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/saaz-signing
+          PASS=$(openssl rand -hex 16)
+          echo "$PASS" > ~/saaz-signing/pass
+          keytool -genkeypair -keystore ~/saaz-signing/saaz.keystore -alias saaz -keyalg RSA -keysize 2048 \
+            -validity 36500 -storepass "$PASS" -keypass "$PASS" -dname "CN=Saaz"
+
+      - name: Stop here on the weekly keep-alive run
+        if: github.event_name == 'schedule'
+        run: echo "Signing key cache refreshed." && exit 0
 
       - name: Download free offline wake-word model (Vosk, Indian English)
+        if: github.event_name != 'schedule'
         run: |
           mkdir -p android/app/src/main/assets
           curl -fsSL -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-en-in-0.4.zip
@@ -40,18 +57,25 @@ jobs:
           uuidgen > android/app/src/main/assets/model-en-in/uuid
 
       - name: Build APK
+        if: github.event_name != 'schedule'
         working-directory: android
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: |
+          export SAAZ_KEYSTORE=~/saaz-signing/saaz.keystore
+          export SAAZ_KEYSTORE_PASS=$(cat ~/saaz-signing/pass)
+          gradle assembleRelease --no-daemon --stacktrace
 
       - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk Saaz.apk
+        if: github.event_name != 'schedule'
+        run: cp android/app/build/outputs/apk/release/app-release.apk Saaz.apk
 
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'schedule'
         with:
           name: Saaz-apk
           path: Saaz.apk
 
       - name: Publish download (latest release)
+        if: github.event_name != 'schedule'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-latest

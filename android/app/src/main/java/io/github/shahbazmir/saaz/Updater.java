@@ -27,9 +27,14 @@ final class Updater {
     }
 
     /** From an activity shows a dialog; from the background service posts a notification. */
-    static void check(Context c, boolean dialog) {
+    interface Result { void done(String status); }
+
+    static void check(Context c, boolean dialog) { check(c, dialog, null); }
+
+    /** status: "update:<build>", "latest", or "error" */
+    static void check(Context c, boolean dialog, Result cb) {
         long now = System.currentTimeMillis();
-        if (!dialog && now - lastCheck < 6 * 3600_000L) return;
+        if (!dialog && cb == null && now - lastCheck < 6 * 3600_000L) return;
         lastCheck = now;
         new Thread(() -> {
             try {
@@ -39,9 +44,10 @@ final class Updater {
                 StringBuilder sb = new StringBuilder();
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(con.getInputStream()))) { String l; while ((l = r.readLine()) != null) sb.append(l); }
                 Matcher m = Pattern.compile("Build (\\d+)").matcher(sb);
-                if (!m.find()) return;
+                if (!m.find()) { if (cb != null) cb.done("error"); return; }
                 long latest = Long.parseLong(m.group(1));
-                if (latest <= myBuild(c)) return;
+                if (latest <= myBuild(c)) { if (cb != null) cb.done("latest"); return; }
+                if (cb != null) cb.done("update:" + latest);
                 if (dialog && c instanceof Activity) {
                     Activity a = (Activity) c;
                     a.runOnUiThread(() -> {
@@ -49,13 +55,40 @@ final class Updater {
                         new AlertDialog.Builder(a)
                             .setTitle("Saaz update available")
                             .setMessage("A new version of Saaz is ready. Download it now? After it downloads, tap it and choose Install.")
-                            .setPositiveButton("Update", (d, w) -> open(a))
+                            .setPositiveButton("Update", (d, w) -> download(a))
                             .setNegativeButton("Later", null)
                             .show();
                     });
                 } else notifyUpdate(c);
-            } catch (Exception ignored) {}
+            } catch (Exception e) { if (cb != null) cb.done("error"); }
         }).start();
+    }
+
+    /** Download inside Saaz, then open Android's installer directly (one tap on Install). */
+    static void download(Context c) {
+        try {
+            android.app.DownloadManager dm = c.getSystemService(android.app.DownloadManager.class);
+            android.app.DownloadManager.Request r = new android.app.DownloadManager.Request(Uri.parse(APK))
+                    .setTitle("Saaz update")
+                    .setMimeType("application/vnd.android.package-archive")
+                    .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    .setDestinationInExternalFilesDir(c, android.os.Environment.DIRECTORY_DOWNLOADS, "Saaz-" + System.currentTimeMillis() + ".apk");
+            long id = dm.enqueue(r);
+            android.content.BroadcastReceiver done = new android.content.BroadcastReceiver() {
+                @Override public void onReceive(Context ctx, Intent i) {
+                    if (i.getLongExtra(android.app.DownloadManager.EXTRA_DOWNLOAD_ID, -1) != id) return;
+                    try { ctx.getApplicationContext().unregisterReceiver(this); } catch (Exception ignored) {}
+                    Uri file = dm.getUriForDownloadedFile(id);
+                    if (file == null) { open(ctx); return; }
+                    Intent install = new Intent(Intent.ACTION_VIEW).setDataAndType(file, "application/vnd.android.package-archive")
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                    try { ctx.startActivity(install); } catch (Exception e) { open(ctx); }
+                }
+            };
+            android.content.IntentFilter f = new android.content.IntentFilter(android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+            if (android.os.Build.VERSION.SDK_INT >= 33) c.getApplicationContext().registerReceiver(done, f, Context.RECEIVER_EXPORTED);
+            else c.getApplicationContext().registerReceiver(done, f);
+        } catch (Exception e) { open(c); }
     }
 
     static void open(Context c) {

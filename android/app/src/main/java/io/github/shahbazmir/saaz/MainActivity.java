@@ -431,6 +431,7 @@ public class MainActivity extends Activity {
                 o.put("alarms", Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms());
                 o.put("battery", ((android.os.PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName()));
                 android.app.NotificationManager nm = getSystemService(android.app.NotificationManager.class);
+                o.put("install", Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls());
                 o.put("fullscreen", Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent());
                 return o.toString();
             } catch (Exception e) { return "{}"; }
@@ -448,6 +449,7 @@ public class MainActivity extends Activity {
                         case "battery": startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)); break;
                         case "fullscreen": if (Build.VERSION.SDK_INT >= 34) startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkg)); break;
                         case "notifread": startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); break;
+                        case "install": startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, pkg)); break;
                         case "app": startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)); break;
                     }
                 } catch (Exception e) {
@@ -458,6 +460,15 @@ public class MainActivity extends Activity {
         // ---- notifications (read / reply) ----
         @JavascriptInterface public String notifications(String app) { return NotifService.list(MainActivity.this, app); }
         @JavascriptInterface public String replyNotification(String id, String text) { return NotifService.reply(MainActivity.this, id, text); }
+        // ---- updates ----
+        @JavascriptInterface public String appVersion() {
+            try { android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0); return pi.versionName + " (build " + pi.getLongVersionCode() + ")"; }
+            catch (Exception e) { return "?"; }
+        }
+        @JavascriptInterface public void checkUpdate() {
+            Updater.check(MainActivity.this, true, status -> js("window.saazUpdateStatus && window.saazUpdateStatus(" + q(status) + ")"));
+        }
+        @JavascriptInterface public void downloadUpdate() { runOnUiThread(() -> Updater.download(MainActivity.this)); }
         @JavascriptInterface public boolean canPopUp() { return Settings.canDrawOverlays(MainActivity.this); }
     }
 }

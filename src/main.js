@@ -842,6 +842,7 @@ const PERMS = [
   ['fullscreen', '📲', 'Full-screen alerts', 'Wake the screen when called'],
   ['alarms', '⏰', 'Alarms & reminders', 'Ring reminders on time'],
   ['battery', '🔋', 'No battery limits', 'Keep listening in the background'],
+  ['install', '⬇️', 'Install updates', 'Update Saaz with one tap'],
 ];
 function permState() { try { return JSON.parse(window.SaazNative.permStatus()); } catch { return {}; } }
 function renderPerms() {
@@ -880,6 +881,19 @@ if (window.SaazNative?.permStatus) {
     $('#setup').classList.add('show');
   }
 }
+
+// ---------- version & updates ----------
+const WEB_VERSION = '__BUILD_TIME__';
+$('#ver-text').textContent = (window.SaazNative?.appVersion ? 'App ' + window.SaazNative.appVersion() + ' · ' : '') + 'Screens updated ' + WEB_VERSION;
+window.saazUpdateStatus = st => {
+  const el = $('#update-msg');
+  if (st.startsWith('update:')) { el.innerHTML = ''; const b = document.createElement('button'); b.className = 'btn-grad'; b.type = 'button'; b.textContent = '⬇️ Install update (build ' + st.slice(7) + ')'; b.onclick = () => { window.SaazNative.downloadUpdate(); el.textContent = 'Downloading… tap Install when Android asks.'; }; el.append(b); }
+  else el.textContent = st === 'latest' ? "✓ You're on the latest version." : "Couldn't check right now. Try again later.";
+};
+$('#check-update').onclick = () => {
+  if (window.SaazNative?.checkUpdate) { $('#update-msg').textContent = 'Checking…'; window.SaazNative.checkUpdate(); }
+  else { navigator.serviceWorker?.getRegistration().then(r => r?.update()); location.reload(); }
+};
 
 // ---------- start ----------
 updateLocation(); setInterval(() => updateLocation(), 20 * 60 * 1000);

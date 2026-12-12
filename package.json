@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Alexa-style personal daily assistant (PWA) powered by Claude",
   "scripts": {
-    "build": "esbuild src/main.js --bundle --format=esm --minify --target=es2020 --outfile=app.js"
+    "build": "esbuild src/main.js --bundle --format=esm --minify --target=es2020 --outfile=app.js && node -e \"const f=require('fs');f.writeFileSync('app.js',f.readFileSync('app.js','utf8').replace('__BUILD_TIME__',new Date().toISOString().slice(0,16).replace('T',' ')+' UTC'))\""
   },
   "keywords": [],
   "author": "",
