@@ -468,6 +468,10 @@ public class MainActivity extends Activity {
             });
         }
         // ---- contacts & calls ----
+        @JavascriptInterface public String contactCount() {
+            if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return "no permission";
+            return String.valueOf(Contacts.count(MainActivity.this));
+        }
         @JavascriptInterface public String findContacts(String q) {
             if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return "NO_PERMISSION";
             return Contacts.find(MainActivity.this, q);

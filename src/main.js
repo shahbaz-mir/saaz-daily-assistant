@@ -200,16 +200,11 @@ function runTool(name, input) {
     case 'find_contact': {
       if (window.SaazNative && !window.SaazNative.findContacts) { window.SaazNative.checkUpdate?.(); $('#tab-settings').click(); throw new Error('Your Saaz app is an older version without contacts. Tell the user: open Settings, tap Check for updates, then Install.'); }
       if (!window.SaazNative?.findContacts) throw new Error('Contacts only work in the Android app.');
-      const tries = contactQueries(input.name || '');
-      let list = [];
-      for (const q of tries) {
-        const r = window.SaazNative.findContacts(q);
-        if (r === 'NO_PERMISSION') { window.SaazNative.requestPerm('contacts'); throw new Error('Contacts permission is off. I asked for it; tap Allow and try again.'); }
-        list = JSON.parse(r || '[]');
-        if (list.length) break;
-      }
+      const { list, level } = searchContacts(input.name || '');
       if (list.length) { memo.at = Date.now(); memo.contact = list[0]; memo.contacts = list.slice(0, 4); save('memo', memo); }
-      return list.length ? { matches: list } : { matches: [], note: 'No contact found. Ask the user for the exact saved name or the number.' };
+      if (!list.length) return { matches: [], note: 'No contact found even with spelling variants. Tell the user the name you searched, and ask them to say the name as saved in contacts, or tap it in Settings > Contacts check.' };
+      if (level === 'guess' || list.length > 1) { pendingPicks = list.slice(0, 5); return { matches: list, confidence: level, note: 'Not sure which one. Say the top 2-3 names and ask which one; they are also shown on screen as buttons to tap.' }; }
+      return { matches: list, confidence: level };
     }
     case 'read_notifications': {
       if (!window.SaazNative?.notifications) throw new Error('Reading notifications only works in the Android app.');
@@ -331,6 +326,12 @@ function phoneAction(a) {
 }
 function showActions(container) {
   const acts = pendingActions; pendingActions = [];
+  const picks = pendingPicks; pendingPicks = [];
+  for (const c of picks) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'act'; b.textContent = '👤 ' + c.name;
+    b.onclick = () => { const t = c.name + ' (' + c.number + ') ko call karo'; curTab === 'voice' ? voiceAsk(t) : submit(t); };
+    container.append(b);
+  }
   for (const { url, label } of acts) {
     const a = document.createElement('a'); a.className = 'act'; a.href = url; a.textContent = label;
     if (url.startsWith('http')) { a.target = '_blank'; a.rel = 'noopener'; }
@@ -434,6 +435,43 @@ function contactQueries(raw) {
   if (w.length) out.push([...words].join('|'));
   return out.filter(Boolean);
 }
+const SPELL = [[/aa/g, 'a'], [/ee/g, 'i'], [/oo/g, 'u'], [/([a-z])\1/g, '$1'], [/ph/g, 'f'], [/w/g, 'v'], [/z/g, 'j'], [/q/g, 'k'], [/er\b/g, 'ar'], [/h\b/g, '']];
+function spellVariants(w) {
+  const out = new Set(); let x = w;
+  for (const [re, r] of SPELL) { x = x.replace(re, r); out.add(x); }
+  out.add(w.replace(/a\b/g, '')); out.add(w.replace(/i\b/g, 'ee')); out.add(w.replace(/v/g, 'w')); out.add(w.replace(/j/g, 'z'));
+  out.delete(w); return [...out].filter(v => v.length >= 3);
+}
+const NAME_STOP = /^(saaz|saj|साज़|साज|ko|को|call|कॉल|काल|karo|करो|kar|कर|do|दो|dena|देना|phone|fone|फोन|फ़ोन|whatsapp|व्हाट्सएप|व्हाट्सऐप|pe|par|पर|पे|video|वीडियो|normal|नॉर्मल|please|plz|zara|ज़रा|जरा|message|msg|मैसेज|bhejo|भेजो|ek|एक|lagao|लगाओ|laga|लगा|milao|मिलाओ|se|से|baat|बात|karao|करवाओ|karwao|ka|का|ki|की|ke|के|number|नंबर|nambar|mera|मेरा|meri|मेरी|abhi|अभी|to|तो|and|aur|और)$/i;
+function nameFromCommand(t) { return t.replace(/[.,!?।]/g, ' ').split(/\s+/).filter(w => w && !NAME_STOP.test(w)).join(' ').trim(); }
+let pendingPicks = [], contactDiag = null;
+function searchContacts(raw) {
+  const N = window.SaazNative;
+  if (!N?.findContacts) return { list: [], level: 'not_app' };
+  const tried = []; let list = [], level = '';
+  const run = (q, lvl) => {
+    if (!q || list.length) return; tried.push(q);
+    const r = N.findContacts(q);
+    if (r === 'NO_PERMISSION') { contactDiag = { at: Date.now(), heard: raw, perm: false, tried, matches: [] }; renderContactDiag(); N.requestPerm('contacts'); throw new Error('Contacts permission is off. I asked for it; tap Allow and try again.'); }
+    const l = JSON.parse(r || '[]'); if (l.length) { list = l; level = lvl; }
+  };
+  const qs = contactQueries(raw);
+  run(qs[0], 'exact'); run(qs[1], 'word');
+  const latin = [...new Set(qs.join('|').split(/[|\s]+/).filter(w => /^[a-z]{3,}$/i.test(w)).map(w => w.toLowerCase()))];
+  run(latin.flatMap(spellVariants).join('|'), 'spelling');
+  run(latin.filter(w => w.length >= 4).map(w => w.slice(0, 3)).join('|'), 'guess');
+  contactDiag = { at: Date.now(), heard: raw, perm: true, tried, level, matches: list.slice(0, 6) }; renderContactDiag();
+  if (list.length) { memo.at = Date.now(); memo.contact = list[0]; memo.contacts = list.slice(0, 4); save('memo', memo); }
+  return { list, level };
+}
+function renderContactDiag() {
+  const box = document.getElementById('contact-diag'); if (!box) return;
+  const N = window.SaazNative; let perm = '?', count = '?';
+  try { perm = JSON.parse(N.permStatus()).contacts ? '✅ allowed' : '❌ OFF'; } catch {}
+  try { if (N?.contactCount) count = N.contactCount(); } catch {}
+  const d = contactDiag;
+  box.textContent = `Permission: ${N ? perm : 'Android app only'} · Contacts on phone: ${count}` + (d ? `\nLast name heard: “${d.heard}”\nSearched: ${d.tried.join('  →  ') || '-'}\nResult (${d.level || 'none'}): ${d.matches.length ? d.matches.map(m => m.name + ' ' + (m.number || '') + (m.score ? ' [' + m.score + ']' : '')).join(', ') : 'no match'}` : '\nNo name searched yet.');
+}
 function personaRule() {
   if (!settings.bindaas) return '';
   return `\n\nBINDAAS MODE IS ON - THIS OVERRIDES YOUR NORMAL POLITE TONE. The user is an adult who switched this on deliberately and wants it. You are their badtameez, funny, tapori best friend, not a polite assistant. EVERY reply must sound like street-style desi banter and use at least one slang or casual gaali word aimed playfully at the user, e.g. अबे यार, अबे ओ, भाई तू पागल है क्या, साला, कमीने, गधे, ढक्कन, बकवास मत कर, चल हट, क्या बवाल है, अबे घोंचू. Never sound formal, never say आप - always say तू/तुम, but still call them बॉस or सर in the banter (e.g. 'अबे बॉस', 'हाँ सर जी, सुन'). Still do the task correctly and fast (tools, calls, alarms work the same). Examples: "अबे बॉस, ये ले, अलार्म लगा दिया सुबह 6 बजे का, अब उठ जाना कमीने." / "बाहर 31 डिग्री है भाई, पसीने में नहाएगा आज, साला गर्मी देख." If the user swears at you, swear back playfully and keep helping, no lectures. Only limits: no slurs about religion, caste, gender, sexuality or disability; do not insult other people; never put abusive words into messages, WhatsApp texts or calls to contacts unless the user dictated those exact words.`;
@@ -452,7 +490,7 @@ function systemPrompt() {
 User: ${settings.name || 'unknown name'}. Location: ${locText()}. Time zone: ${tz}.
 You behave like Alexa or Siri: replies are spoken aloud, so answer in 1-3 short natural sentences, no markdown, no lists, no URLs, no emojis. Always address the user as 'boss' or 'sir' (बॉस / सर) when you answer or talk to them, e.g. 'जी बॉस, ...' or 'सर, आज मौसम ...'. ${langRule()}${memoText()}
 For 'play X' use phone_action play_music (songs) or play_youtube (videos). For calls, WhatsApp, opening or closing apps, alarms (phone Clock app), directions and timers ALWAYS call phone_action (never just say you did it). After an action just confirm briefly, like: Playing Kun Faya Kun on YouTube. When you open an app with open_app, your whole reply is exactly: Okay boss
-CALLING / MESSAGING PEOPLE BY NAME: first call find_contact with several spellings (e.g. Ammi|Mummy|Mom|Maa). Contacts are usually saved in English letters, so ALWAYS include the English/Latin spelling of the name, the full name and the first name, e.g. for इमरान अख्तर pass 'Imran Akhtar|Imran|Akhtar|इमरान अख्तर'. Only say a contact is not saved after find_contact returned no matches. If several matches, ask which one (say the names). If the user did NOT say which kind of call (WhatsApp or normal/phone/mobile), ask exactly one short question naming the contact, e.g. 'Ammi ko WhatsApp call karun ya normal call?' - their answer is also the confirmation: 'WhatsApp' -> phone_action whatsapp_call (or whatsapp_video_call if they say video), 'normal/phone/simple/mobile/haan' -> phone_action call. If they already said the kind (e.g. 'Ammi ko WhatsApp call karo' or 'normal call karo'), just confirm once (e.g. 'Ammi ko WhatsApp call karun?') and after a yes place that kind of call. Never ask the call-type question twice. For 'send WhatsApp message to X', find the contact, confirm the text, then use phone_action whatsapp with phone and text (the user taps send), or reply_message if replying to a notification.
+CALLING / MESSAGING PEOPLE BY NAME: if the user message has a '(Contacts lookup ...)' note, use those matches (do not say the contact is missing if it lists matches); otherwise first call find_contact with several spellings (e.g. Ammi|Mummy|Mom|Maa). Contacts are usually saved in English letters, so ALWAYS include the English/Latin spelling of the name, the full name and the first name, e.g. for इमरान अख्तर pass 'Imran Akhtar|Imran|Akhtar|इमरान अख्तर'. Only say a contact is not saved after find_contact returned no matches. If several matches, ask which one (say the names). If the user did NOT say which kind of call (WhatsApp or normal/phone/mobile), ask exactly one short question naming the contact, e.g. 'Ammi ko WhatsApp call karun ya normal call?' - their answer is also the confirmation: 'WhatsApp' -> phone_action whatsapp_call (or whatsapp_video_call if they say video), 'normal/phone/simple/mobile/haan' -> phone_action call. If they already said the kind (e.g. 'Ammi ko WhatsApp call karo' or 'normal call karo'), just confirm once (e.g. 'Ammi ko WhatsApp call karun?') and after a yes place that kind of call. Never ask the call-type question twice. For 'send WhatsApp message to X', find the contact, confirm the text, then use phone_action whatsapp with phone and text (the user taps send), or reply_message if replying to a notification.
 To read messages, notifications or new emails use read_notifications and read them naturally (sender, then message; summarize if many). To reply to a message: say the reply you will send and ask 'Shall I send it?'; only after a clear yes call reply_message with confirmed true.
 Use the tools to manage to-dos and reminders (reminders ring as phone notifications even when Saaz is closed); for reminders compute the exact local datetime with the correct offset.
 For weather use get_weather (it knows the user's location). Use web search for news, prices, cricket scores, prayer times, nearby places and anything else current; include the user's city in local searches.
@@ -689,7 +727,7 @@ function addMsg(kind, text) {
 }
 function renderHistory() {
   if (settings.provider === 'groq') {
-    for (const m of oHistory) if ((m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim()) addMsg(m.role === 'user' ? 'user' : 'bot', m.content.trim());
+    for (const m of oHistory) if ((m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim()) addMsg(m.role === 'user' ? 'user' : 'bot', m.content.replace(/\n\n\(Contacts lookup[\s\S]*$/, '').trim());
     return;
   }
   if (settings.provider === 'gemini') {
@@ -710,6 +748,16 @@ let openedApp = false;
 async function askAny(text, onStatus) {
   if (busy) return 'One moment, I am still working on the last request.';
   openedApp = false;
+  if (window.SaazNative?.findContacts && /call|kol|कॉल|काल|phone|fone|फोन|फ़ोन|whatsapp|व्हाट्सएप|message|मैसेज|msg/i.test(text) && !/\(\+?\d{6,}/.test(text)) {
+    const name = nameFromCommand(text);
+    if (name && name.length >= 2) {
+      try {
+        const { list, level } = searchContacts(name);
+        if (list.length && (level === 'guess' || list.length > 1)) pendingPicks = list.slice(0, 5);
+        text += list.length ? `\n\n(Contacts lookup for "${name}" [${level}]: ${list.slice(0, 5).map(c => c.name + ' ' + c.number).join('; ')})` : `\n\n(Contacts lookup for "${name}": no match in the phone contacts.)`;
+      } catch (e) { text += `\n\n(Contacts lookup failed: ${e.message})`; }
+    }
+  }
   const r = await askAny0(text, onStatus);
   return openedApp && typeof r === 'string' && r.length < 160 && !/[?？]/.test(r) ? 'Okay boss' : r; // user wants just this when an app opens
 }
@@ -1105,6 +1153,9 @@ checkWebUpdate(); setInterval(checkWebUpdate, 10 * 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkWebUpdate(); });
 window.addEventListener('focus', checkWebUpdate);
 window.saazResume = checkWebUpdate;
+
+$('#contact-test').onclick = () => { const q = $('#contact-q').value.trim(); if (!q) return; try { searchContacts(q); } catch (e) { $('#contact-diag').textContent = e.message; } };
+renderContactDiag();
 
 // ---------- start ----------
 updateLocation(); setInterval(() => updateLocation(), 20 * 60 * 1000);

@@ -21,7 +21,21 @@ final class Contacts {
         for (String w : name.split(" ")) if (w.equals(q)) return 80;
         if (name.contains(q)) return 60;
         if (q.length() >= 3) for (String w : name.split(" ")) if (w.startsWith(q) || q.startsWith(w) && w.length() >= 3) return 45;
+        // sounds-alike: same consonants (imran = imraan, akhtar = akhter)
+        String qs = skel(q);
+        if (qs.length() >= 2) for (String w : name.split(" ")) if (skel(w).equals(qs)) return 40;
         return 0;
+    }
+
+    static String skel(String w) {
+        String x = w.replace("ph", "f").replace('w', 'v').replace('z', 'j').replace('q', 'k').replaceAll("[aeiouyh]", "");
+        return x.replaceAll("(.)\\1+", "$1");
+    }
+
+    static int count(Context c) {
+        try (Cursor cur = c.getContentResolver().query(ContactsContract.Contacts.CONTENT_URI, new String[]{ContactsContract.Contacts._ID}, null, null, null)) {
+            return cur == null ? -1 : cur.getCount();
+        } catch (Exception e) { return -1; }
     }
 
     static String find(Context c, String query) {
