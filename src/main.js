@@ -4,11 +4,12 @@ import Anthropic from '@anthropic-ai/sdk';
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
-let settings = { provider: 'gemini', geminiKey: '', geminiModel: '', key: '', name: '', city: '', model: 'claude-opus-5-5', speak: true, lang: 'en-IN', ...load('settings', {}) };
-if (!load('settings', null)?.provider) settings.provider = 'gemini';
+let settings = { provider: 'groq', groqKey: '', geminiKey: '', geminiModel: '', key: '', name: '', city: '', model: 'claude-opus-5-5', speak: true, lang: 'en-IN', ...load('settings', {}) };
+if (!load('settings', null)?.provider) settings.provider = 'groq';
 let tasks = load('tasks', []);          // {id, text, done, created}
 let reminders = load('reminders', []);  // {id, text, at (ISO), fired}
 let history = load('history', []);      // Claude API messages (content blocks kept as returned)
+let oHistory = load('oHistory', []);    // Groq (OpenAI-style) messages
 let gHistory = load('gHistory', []);    // Gemini contents (parts kept as returned, incl. thought signatures)
 
 const $ = s => document.querySelector(s);
@@ -27,23 +28,26 @@ for (const name of ['voice', 'chat', 'tasks', 'settings']) {
 
 // ---------- settings ----------
 function fillSettings() {
-  $('#set-provider').value = settings.provider; $('#set-gkey').value = settings.geminiKey; showProvider();
+  $('#set-provider').value = settings.provider; $('#set-gkey').value = settings.geminiKey; $('#set-qkey').value = settings.groqKey || ''; showProvider();
   $('#set-key').value = settings.key; $('#set-name').value = settings.name; $('#set-city').value = settings.city;
   $('#set-model').value = settings.model; $('#set-speak').checked = settings.speak; $('#set-lang').value = settings.lang;
 }
 function showProvider() {
-  const g = $('#set-provider').value === 'gemini';
-  $('#gemini-box').style.display = g ? '' : 'none'; $('#claude-box').style.display = g ? 'none' : '';
+  const v = $('#set-provider').value;
+  $('#groq-box').style.display = v === 'groq' ? '' : 'none';
+  $('#gemini-box').style.display = v === 'gemini' || v === 'groq' ? '' : 'none';
+  $('#claude-box').style.display = v === 'claude' ? '' : 'none';
 }
 $('#set-provider').onchange = showProvider;
 $('#save-settings').onclick = async () => {
   const gk = $('#set-gkey').value.trim();
-  settings = { ...settings, provider: $('#set-provider').value, geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
+  settings = { ...settings, provider: $('#set-provider').value, groqKey: $('#set-qkey').value.trim(), geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
     model: $('#set-model').value, speak: $('#set-speak').checked, lang: $('#set-lang').value };
   save('settings', settings); client = null;
   $('#settings-msg').textContent = 'Saved.';
-  if (settings.provider === 'gemini' && settings.geminiKey) {
-    try { await pickGeminiModel(); $('#settings-msg').textContent = 'Saved. Using ' + settings.geminiModel + ' (free).'; }
+  if (settings.provider === 'groq') $('#settings-msg').textContent = settings.groqKey ? 'Saved. Using Groq (free, fast).' + (settings.geminiKey ? ' Gemini is the backup.' : '') : 'Saved. Paste your free Groq key to start.';
+  if (settings.geminiKey && (settings.provider === 'gemini' || !settings.geminiModels?.length)) {
+    try { await pickGeminiModel(); if (settings.provider === 'gemini') $('#settings-msg').textContent = 'Saved. Using ' + settings.geminiModel + ' (free).'; }
     catch (e) { $('#settings-msg').textContent = 'Saved, but the Gemini key did not work: ' + e.message; }
   }
 };
@@ -52,7 +56,7 @@ $('#notif-btn').onclick = async () => {
   const p = await Notification.requestPermission();
   $('#settings-msg').textContent = p === 'granted' ? 'Notifications allowed.' : 'Notifications not allowed.';
 };
-$('#clear-chat').onclick = () => { history = []; gHistory = []; save('history', history); save('gHistory', gHistory); $('#messages').innerHTML = ''; $('#settings-msg').textContent = 'Chat cleared.'; };
+$('#clear-chat').onclick = () => { history = []; gHistory = []; oHistory = []; save('oHistory', oHistory); save('history', history); save('gHistory', gHistory); $('#messages').innerHTML = ''; $('#settings-msg').textContent = 'Chat cleared.'; };
 
 // ---------- tasks & reminders UI ----------
 function renderLists() {
@@ -365,12 +369,91 @@ function trimGHistory() {
   gHistory = gHistory.slice(start);
 }
 
+// ---------- Groq (free, very fast) ----------
+const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
+const oTools = [
+  ...tools.filter(t => t.input_schema).map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })),
+  { type: 'function', function: { name: 'web_search', description: 'Search the web for anything current: weather, news, scores, prices, prayer times. Returns a short answer.',
+    parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false } } },
+];
+async function groqFetch(body) {
+  const r = await fetch(GROQ_URL, { method: 'POST', headers: { Authorization: 'Bearer ' + settings.groqKey, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const err = new Error(r.status === 401 ? 'Your Groq key looks wrong. Check Settings.' : (j.error?.message || 'HTTP ' + r.status));
+    err.status = r.status; throw err;
+  }
+  return j;
+}
+// Try the fast free models in turn when one is busy or out of free quota.
+async function groqChat(body, onStatus) {
+  let last;
+  for (const model of GROQ_MODELS) {
+    try { return await groqFetch({ ...body, model }); }
+    catch (e) {
+      last = e;
+      if (e.status === 401) throw e;
+      if (![404, 413, 429, 500, 502, 503, 504].includes(e.status) && !(e.status === 400 && /model|tool/i.test(e.message))) throw e;
+      onStatus?.('Busy, trying another free model…');
+    }
+  }
+  throw last;
+}
+async function webSearch(query, onStatus) {
+  if (settings.geminiKey) { try { return await geminiSearch(query); } catch {} }
+  for (const model of ['openai/gpt-oss-20b', 'openai/gpt-oss-120b']) {
+    try {
+      const j = await groqFetch({ model, reasoning_effort: 'low', max_completion_tokens: 1500, tool_choice: 'required', tools: [{ type: 'browser_search' }],
+        messages: [{ role: 'user', content: `Today is ${new Date().toString()}. Search the web and answer concisely with facts: ${query}` }] });
+      const a = j.choices?.[0]?.message?.content?.trim();
+      if (a) return { answer: a };
+    } catch (e) { if (e.status === 401) throw e; }
+  }
+  return { error: 'Web search is unavailable right now.' };
+}
+async function askGroq(text, onStatus) {
+  if (!settings.groqKey) throw new Error('Add your free Groq key in Settings first.');
+  oHistory.push({ role: 'user', content: text });
+  for (let i = 0; i < 10; i++) {
+    const j = await groqChat({
+      messages: [{ role: 'system', content: systemPrompt() + `\nCurrent local time: ${new Date().toString()}` }, ...oHistory],
+      tools: oTools, tool_choice: 'auto', reasoning_effort: 'low', max_completion_tokens: 2000 }, onStatus);
+    const m = j.choices?.[0]?.message;
+    if (!m) return "Sorry, I couldn't answer that. Try asking another way.";
+    const msg = { role: 'assistant', content: m.content || '' };
+    if (m.tool_calls?.length) msg.tool_calls = m.tool_calls.map(c => ({ id: c.id, type: 'function', function: { name: c.function.name, arguments: c.function.arguments } }));
+    oHistory.push(msg);
+    if (!msg.tool_calls) return (m.content || '').trim() || 'Done.';
+    for (const c of msg.tool_calls) {
+      let out;
+      try {
+        const args = JSON.parse(c.function.arguments || '{}');
+        out = c.function.name === 'web_search' ? await webSearch(args.query || '', onStatus) : runTool(c.function.name, args);
+      } catch (e) { out = { error: String(e.message) }; }
+      oHistory.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(out) });
+    }
+    renderLists();
+  }
+  return 'That took too many steps. Please try again.';
+}
+function trimOHistory() {
+  if (oHistory.length <= 40) return;
+  let start = oHistory.length - 30;
+  while (start < oHistory.length && oHistory[start].role !== 'user') start++;
+  oHistory = oHistory.slice(start);
+}
+
 // ---------- chat UI ----------
 function addMsg(kind, text) {
   const d = document.createElement('div'); d.className = 'msg ' + kind; d.textContent = text;
   $('#messages').append(d); $('#messages').scrollTop = 1e9; return d;
 }
 function renderHistory() {
+  if (settings.provider === 'groq') {
+    for (const m of oHistory) if ((m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim()) addMsg(m.role === 'user' ? 'user' : 'bot', m.content.trim());
+    return;
+  }
   if (settings.provider === 'gemini') {
     for (const m of gHistory) {
       const t = (m.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
@@ -388,14 +471,25 @@ let busy = false;
 async function askAny(text, onStatus) {
   if (busy) return 'One moment, I am still working on the last request.';
   busy = true;
-  const gem = settings.provider === 'gemini';
-  const before = history.length, gBefore = gHistory.length;
-  try { return gem ? await askGemini(text, onStatus) : await ask(text); }
+  const pv = settings.provider;
+  const before = history.length, gBefore = gHistory.length, oBefore = oHistory.length;
+  try {
+    if (pv === 'groq') {
+      try { return await askGroq(text, onStatus); }
+      catch (e) {
+        oHistory = oHistory.slice(0, oBefore);
+        if (!settings.geminiKey || e.status === 401 || !e.status) throw e;
+        onStatus?.('Groq is busy, using Gemini…');
+        return await askGemini(text, onStatus); // free backup
+      }
+    }
+    return pv === 'gemini' ? await askGemini(text, onStatus) : await ask(text);
+  }
   catch (e) {
-    history = history.slice(0, before); gHistory = gHistory.slice(0, gBefore);
+    history = history.slice(0, before); gHistory = gHistory.slice(0, gBefore); oHistory = oHistory.slice(0, oBefore);
     pendingActions = [];
     return e.status === 401 ? 'Your API key looks wrong. Please check Settings.' : /Settings first/.test(e.message) ? e.message.replace('Add', 'Please add') : 'Sorry, ' + e.message.charAt(0).toLowerCase() + e.message.slice(1);
-  } finally { trimHistory(); trimGHistory(); save('history', history); save('gHistory', gHistory); busy = false; }
+  } finally { trimHistory(); trimGHistory(); trimOHistory(); save('history', history); save('gHistory', gHistory); save('oHistory', oHistory); busy = false; }
 }
 async function submit(text) {
   text = text.trim(); if (!text || busy) return;
@@ -516,7 +610,7 @@ if (NATIVE) { document.body.classList.add('native'); $('#wake-label').innerHTML 
 
 // ---------- start ----------
 fillSettings(); $('#wake').checked = window.SaazNative ? window.SaazNative.wakeOn() : settings.wake !== false; renderHistory(); renderLists(); checkReminders();
-if (settings.provider === 'gemini' ? !settings.geminiKey : !settings.key) { addMsg('note', 'Welcome! Open Settings and paste your free Gemini key to get started.'); $('#v-reply').textContent = 'Welcome! First open Settings and paste your free Gemini key.'; }
+if (!({ groq: settings.groqKey, gemini: settings.geminiKey, claude: settings.key })[settings.provider]) { addMsg('note', 'Welcome! Open Settings and paste your free Groq key to get started.'); $('#v-reply').textContent = 'Welcome! First open Settings and paste your free Groq key.'; }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 setMode('idle');
 // Opened from a Siri Shortcut / home-screen shortcut with ?listen=1: start listening right away.

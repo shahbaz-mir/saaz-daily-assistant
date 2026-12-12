@@ -1,7 +1,7 @@
 # Saaz – Daily Assistant
 
 A personal, Alexa-style assistant that runs on your phone. Talk to it (or type), and it answers out loud.
-Runs free on Google Gemini's free API tier, or on Claude if you have API credits.
+Runs free on Groq (fastest) or Google Gemini's free API tier, or on Claude if you have API credits.
 
 ## What it can do
 - **Voice**: tap 🎤 and speak; replies are read aloud (English, Hindi, Urdu).
@@ -12,7 +12,9 @@ Runs free on Google Gemini's free API tier, or on Claude if you have API credits
 
 ## Use it on your phone
 1. Open the app link (GitHub Pages) in Chrome (Android) or Safari (iPhone).
-2. Get a free Gemini key: go to https://aistudio.google.com/apikey, sign in with Google, tap *Create API key*, copy it.
+2. Get a free Groq key: go to https://console.groq.com/keys, sign in with Google, tap *Create API Key*, copy it.
+   Settings → AI brain: *Groq (free, fastest)* → paste the key → Save. (Optional: also add a Gemini key below as a backup.)
+   Or use a free Gemini key instead: go to https://aistudio.google.com/apikey, sign in with Google, tap *Create API key*, copy it.
    Settings → AI brain: *Google Gemini (free)* → paste the key, your name and city → Save.
    (Optional: switch AI brain to *Claude* and paste a Claude API key if you have paid credits.)
 3. Settings → *Allow reminder notifications*.

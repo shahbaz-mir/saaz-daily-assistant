@@ -59,12 +59,19 @@
     <label>City (for weather) <input id="set-city" placeholder="e.g. Srinagar"></label>
     <label>AI brain
       <select id="set-provider">
+        <option value="groq">Groq (free, fastest)</option>
         <option value="gemini">Google Gemini (free)</option>
         <option value="claude">Claude (paid API credits)</option>
       </select>
     </label>
+    <div id="groq-box">
+      <label>Groq API key
+        <input id="set-qkey" type="password" placeholder="gsk_…">
+      </label>
+      <p class="hint">Free and very fast. Get it at console.groq.com/keys (sign in with Google → Create API Key). Stored only on this phone.</p>
+    </div>
     <div id="gemini-box">
-      <label>Gemini API key
+      <label>Gemini API key <small>(optional backup if you use Groq)</small>
         <input id="set-gkey" type="password" placeholder="AIza…">
       </label>
       <p class="hint">Free. Get it at aistudio.google.com/apikey (sign in with Google → Create API key). Stored only on this phone.</p>
