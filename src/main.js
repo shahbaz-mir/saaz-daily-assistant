@@ -4,8 +4,9 @@ import Anthropic from '@anthropic-ai/sdk';
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
-let settings = { voiceMode: 'natural', naturalVoice: 'hannah', phoneVoice: '', provider: 'groq', groqKey: '', geminiKey: '', geminiModel: '', key: '', name: '', city: '', model: 'claude-opus-5-5', speak: true, lang: 'en-IN', ...load('settings', {}) };
+let settings = { voiceMode: 'natural', naturalVoice: 'hannah', phoneVoice: '', provider: 'groq', groqKey: '', geminiKey: '', geminiModel: '', key: '', name: '', city: '', model: 'claude-opus-5-5', speak: true, lang: 'hi-IN', ...load('settings', {}) };
 if (!load('settings', null)?.provider) settings.provider = 'groq';
+if (!load('hindiDefault', false)) { settings.lang = 'hi-IN'; save('settings', settings); save('hindiDefault', true); } // speak Hindi by default
 let tasks = load('tasks', []);          // {id, text, done, created}
 let reminders = load('reminders', []);  // {id, text, at (ISO), fired}
 let history = load('history', []);      // Claude API messages (content blocks kept as returned)
@@ -302,11 +303,17 @@ function getClient() {
   return client ??= new Anthropic({ apiKey: settings.key, dangerouslyAllowBrowser: true });
 }
 
+function langRule() {
+  const l = settings.lang || 'hi-IN';
+  if (l.startsWith('hi')) return 'ALWAYS reply in simple, warm spoken Hindi written in Devanagari script (like a friendly Indian assistant). Common English words (phone, alarm, WhatsApp, weather) can stay in English. Understand Hindi, Urdu, Hinglish and English input. Numbers and times in Hindi style, e.g. शाम 6 बजे.';
+  if (l.startsWith('ur')) return 'ALWAYS reply in simple spoken Urdu (Urdu script). Understand Hindi, Urdu, Hinglish and English.';
+  return 'Reply in English (Indian English). Understand Hindi, Urdu and Hinglish too.';
+}
 function systemPrompt() {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return `You are Saaz, a friendly personal voice assistant on the user's phone, like Alexa.
 User: ${settings.name || 'unknown name'}. Location: ${locText()}. Time zone: ${tz}.
-You behave like Alexa or Siri: replies are spoken aloud, so answer in 1-3 short natural sentences, no markdown, no lists, no URLs, no emojis. Reply in the language the user speaks (English, Hindi, Urdu, Hinglish).
+You behave like Alexa or Siri: replies are spoken aloud, so answer in 1-3 short natural sentences, no markdown, no lists, no URLs, no emojis. ${langRule()}
 For 'play X' use phone_action play_music (songs) or play_youtube (videos). For calls, WhatsApp, opening or closing apps, alarms (phone Clock app), directions and timers ALWAYS call phone_action (never just say you did it). After an action just confirm briefly, like: Playing Kun Faya Kun on YouTube.
 To read messages, notifications or new emails use read_notifications and read them naturally (sender, then message; summarize if many). To reply to a message: say the reply you will send and ask 'Shall I send it?'; only after a clear yes call reply_message with confirmed true.
 Use the tools to manage to-dos and reminders (reminders ring as phone notifications even when Saaz is closed); for reminders compute the exact local datetime with the correct offset.
