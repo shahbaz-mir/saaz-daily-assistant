@@ -103,7 +103,7 @@ function renderLists() {
     li.innerHTML = `<span class="t"></span><small></small><button>✕</button>`;
     li.querySelector('.t').textContent = r.text;
     li.querySelector('small').textContent = new Date(r.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-    li.querySelector('button').onclick = () => { reminders = reminders.filter(x => x !== r); save('reminders', reminders); renderLists(); };
+    li.querySelector('button').onclick = () => { window.SaazNative?.cancelReminder?.(r.id); reminders = reminders.filter(x => x !== r); save('reminders', reminders); renderLists(); };
     rl.append(li);
   }
 }
@@ -115,7 +115,7 @@ async function checkReminders() {
     if (!r.fired && new Date(r.at).getTime() <= now) {
       r.fired = true; changed = true;
       addMsg('note', '⏰ Reminder: ' + r.text); speak('Reminder: ' + r.text);
-      if ('Notification' in window && Notification.permission === 'granted') {
+      if (!window.SaazNative && 'Notification' in window && Notification.permission === 'granted') {
         const reg = await navigator.serviceWorker?.getRegistration();
         reg ? reg.showNotification('Saaz reminder', { body: r.text, icon: 'icon.svg' }) : new Notification('Saaz reminder', { body: r.text });
       }
@@ -141,13 +141,17 @@ const tools = [
     input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false } },
   { name: 'delete_reminder', description: 'Delete a reminder by id.', strict: true,
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false } },
+  { name: 'read_notifications', description: "Read the phone's recent notifications (messages, WhatsApp, new emails from Gmail, etc.), newest first. Optional app filter like WhatsApp or Gmail. Android app only.", strict: true,
+    input_schema: { type: 'object', properties: { app: { type: 'string' } }, required: [], additionalProperties: false } },
+  { name: 'reply_message', description: 'Reply to a message notification (WhatsApp, Telegram, SMS) by its id from read_notifications. ONLY call this after you read the exact reply back to the user and they clearly said yes / send it; set confirmed true.', strict: true,
+    input_schema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' }, confirmed: { type: 'boolean' } }, required: ['id', 'text', 'confirmed'], additionalProperties: false } },
   { name: 'get_weather', description: "Current weather and 3-day forecast. Leave place empty for the user's current location.", strict: true,
     input_schema: { type: 'object', properties: { place: { type: 'string' } }, required: [], additionalProperties: false } },
-  { name: 'phone_action', description: 'Do something on the phone: play_music or play_youtube (query), call (phone number), whatsapp (optional phone with country code, optional text; with neither it just opens WhatsApp), open_app (query = app name, e.g. Instagram, Camera, Settings), navigate (query = destination), open_url (url), search_google (query), set_timer (seconds, label), stop_timer. Use this whenever the user asks to play, call, message, open, navigate, or set a timer.', strict: true,
+  { name: 'phone_action', description: 'Do something on the phone: play_music or play_youtube (query), call (phone number), whatsapp (optional phone with country code, optional text; with neither it just opens WhatsApp), open_app / close_app (query = app name, e.g. Instagram, Camera, YouTube), set_alarm (hour 0-23, minute, label, optional days like 2,3,4,5,6 where 1=Sunday) to set an alarm in the phone Clock app, show_alarms, navigate (query = destination), open_url (url), search_google (query), set_timer (seconds, label), stop_timer. Use this whenever the user asks to play, call, message, open, navigate, or set a timer.', strict: true,
     input_schema: { type: 'object', properties: {
-      action: { type: 'string', enum: ['play_music', 'play_youtube', 'call', 'whatsapp', 'open_app', 'navigate', 'open_url', 'search_google', 'set_timer', 'stop_timer'] },
+      action: { type: 'string', enum: ['play_music', 'play_youtube', 'call', 'whatsapp', 'open_app', 'close_app', 'set_alarm', 'show_alarms', 'navigate', 'open_url', 'search_google', 'set_timer', 'stop_timer'] },
       query: { type: 'string' }, phone: { type: 'string' }, text: { type: 'string' }, url: { type: 'string' },
-      seconds: { type: 'number' }, label: { type: 'string' } }, required: ['action'], additionalProperties: false } },
+      seconds: { type: 'number' }, label: { type: 'string' }, hour: { type: 'number' }, minute: { type: 'number' }, days: { type: 'string' } }, required: ['action'], additionalProperties: false } },
   { type: 'web_search_20260318', name: 'web_search', max_uses: 5 },
 ];
 
@@ -157,11 +161,23 @@ function runTool(name, input) {
     case 'list_tasks': return { tasks };
     case 'complete_task': { const t = tasks.find(x => x.id === input.id); if (!t) throw new Error('No task with that id'); t.done = true; save('tasks', tasks); return { ok: true }; }
     case 'delete_task': { const n = tasks.length; tasks = tasks.filter(x => x.id !== input.id); if (tasks.length === n) throw new Error('No task with that id'); save('tasks', tasks); return { ok: true }; }
-    case 'set_reminder': { const d = new Date(input.at); if (isNaN(d)) throw new Error('Invalid date'); const r = { id: uid(), text: input.text, at: d.toISOString(), fired: false }; reminders.push(r); save('reminders', reminders); return { ok: true, reminder: { ...r, local: d.toString() } }; }
+    case 'set_reminder': { const d = new Date(input.at); if (isNaN(d)) throw new Error('Invalid date'); const r = { id: uid(), text: input.text, at: d.toISOString(), fired: false }; reminders.push(r); save('reminders', reminders); window.SaazNative?.scheduleReminder?.(r.id, d.getTime(), r.text); return { ok: true, reminder: { ...r, local: d.toString() } }; }
     case 'list_reminders': return { reminders: reminders.filter(r => !r.fired).map(r => ({ ...r, local: new Date(r.at).toString() })) };
-    case 'delete_reminder': { const n = reminders.length; reminders = reminders.filter(x => x.id !== input.id); if (reminders.length === n) throw new Error('No reminder with that id'); save('reminders', reminders); return { ok: true }; }
+    case 'delete_reminder': { const n = reminders.length; reminders = reminders.filter(x => x.id !== input.id); window.SaazNative?.cancelReminder?.(input.id); if (reminders.length === n) throw new Error('No reminder with that id'); save('reminders', reminders); return { ok: true }; }
     case 'phone_action': return phoneAction(input);
     case 'get_weather': return getWeather(input.place);
+    case 'read_notifications': {
+      if (!window.SaazNative?.notifications) throw new Error('Reading notifications only works in the Android app.');
+      if (permState().notifread === false) { window.SaazNative.requestPerm('notifread'); throw new Error('Notification access is off. I opened the setting: turn on Saaz, then ask again.'); }
+      const list = JSON.parse(window.SaazNative.notifications(input.app || ''));
+      return { count: list.length, notifications: list.map(n => ({ ...n, time: new Date(n.time).toLocaleString() })) };
+    }
+    case 'reply_message': {
+      if (!input.confirmed) throw new Error('Read the reply to the user and ask them to confirm first.');
+      const r = window.SaazNative?.replyNotification?.(input.id, input.text);
+      if (r !== 'ok') throw new Error(r || 'Replying only works in the Android app.');
+      return { ok: true, sent: input.text };
+    }
     default: throw new Error('Unknown tool ' + name);
   }
 }
@@ -213,10 +229,20 @@ function phoneAction(a) {
     case 'call': if (!a.phone) throw new Error('Need a phone number. Ask the user for it.'); url = 'tel:' + a.phone.replace(/[^\d+]/g, ''); label = '📞 Call ' + a.phone; break;
     case 'whatsapp': url = 'https://wa.me/' + (a.phone || '').replace(/[^\d]/g, '') + (a.text ? '?text=' + enc(a.text) : ''); label = '💬 Open WhatsApp'; break;
     case 'open_app': if (!window.SaazNative) throw new Error('Opening apps only works in the Android app.'); url = 'app:' + encodeURIComponent(a.query || ''); label = '📱 Open ' + (a.query || 'app'); break;
+    case 'close_app': if (!window.SaazNative) throw new Error('Closing apps only works in the Android app.'); window.SaazNative.closeApp(a.query || ''); return { ok: true, note: 'Went to the home screen and stopped the app in the background. Android does not allow fully force-closing other apps.' };
+    case 'set_alarm': {
+      if (!window.SaazNative) throw new Error('Phone alarms only work in the Android app. Offer a reminder instead.');
+      const ok = window.SaazNative.setAlarm(Math.round(a.hour ?? 7), Math.round(a.minute ?? 0), a.label || '', a.days || '');
+      if (!ok) throw new Error('Could not set the alarm in the Clock app.');
+      return { ok: true, alarm: `${a.hour}:${String(a.minute ?? 0).padStart(2, '0')}` };
+    }
+    case 'show_alarms': if (window.SaazNative) window.SaazNative.showAlarms(); return { ok: true };
     case 'navigate': url = 'https://www.google.com/maps/dir/?api=1&destination=' + enc(a.query || ''); label = '🧭 Directions to ' + (a.query || ''); break;
     case 'open_url': if (!/^https?:\/\//.test(a.url || '')) throw new Error('Need a full https URL'); url = a.url; label = '🔗 Open link'; break;
     case 'search_google': url = 'https://www.google.com/search?q=' + enc(a.query || ''); label = '🔎 ' + (a.query || 'Search'); break;
-    case 'set_timer': { const sec = Math.max(1, Math.round(a.seconds || 0)); addTimer(sec, a.label || 'Timer'); return { ok: true, timer_seconds: sec }; }
+    case 'set_timer': { const sec = Math.max(1, Math.round(a.seconds || 0));
+      if (window.SaazNative?.setTimer && window.SaazNative.setTimer(sec, a.label || '')) return { ok: true, timer_seconds: sec, where: 'phone Clock app' };
+      addTimer(sec, a.label || 'Timer'); return { ok: true, timer_seconds: sec }; }
     case 'stop_timer': stopTimers(); return { ok: true };
     default: throw new Error('Unknown action');
   }
@@ -280,8 +306,9 @@ function systemPrompt() {
   return `You are Saaz, a friendly personal voice assistant on the user's phone, like Alexa.
 User: ${settings.name || 'unknown name'}. Location: ${locText()}. Time zone: ${tz}.
 You behave like Alexa or Siri: replies are spoken aloud, so answer in 1-3 short natural sentences, no markdown, no lists, no URLs, no emojis. Reply in the language the user speaks (English, Hindi, Urdu, Hinglish).
-For 'play X' use phone_action play_music (songs) or play_youtube (videos). For calls, WhatsApp, opening apps, directions and timers ALWAYS call phone_action (never just say you did it). After an action just confirm briefly, like: Playing Kun Faya Kun on YouTube.
-Use the tools to manage to-dos and reminders; for reminders compute the exact local datetime with the correct offset.
+For 'play X' use phone_action play_music (songs) or play_youtube (videos). For calls, WhatsApp, opening or closing apps, alarms (phone Clock app), directions and timers ALWAYS call phone_action (never just say you did it). After an action just confirm briefly, like: Playing Kun Faya Kun on YouTube.
+To read messages, notifications or new emails use read_notifications and read them naturally (sender, then message; summarize if many). To reply to a message: say the reply you will send and ask 'Shall I send it?'; only after a clear yes call reply_message with confirmed true.
+Use the tools to manage to-dos and reminders (reminders ring as phone notifications even when Saaz is closed); for reminders compute the exact local datetime with the correct offset.
 For weather use get_weather (it knows the user's location). Use web search for news, prices, cricket scores, prayer times, nearby places and anything else current; include the user's city in local searches.
 A "morning brief" = greeting, today's weather in their city, 3 top headlines (India + world), and their open to-dos and today's reminders.`;
 }
@@ -804,6 +831,55 @@ document.addEventListener('visibilitychange', () => { if (NATIVE) return; if (do
 $('#mic').onclick = () => { $('#tab-voice').click(); orb.click(); };
 if (!NATIVE && 'speechSynthesis' in window) speechSynthesis.getVoices();
 if (NATIVE) { document.body.classList.add('native'); $('#wake-label').innerHTML = 'Wake word: say <b>"Saaz"</b> anytime, even with the screen off'; }
+
+// ---------- one-tap permission setup (Android app) ----------
+const PERMS = [
+  ['mic', '🎙️', 'Microphone', 'Hear you and the wake word'],
+  ['notifread', '📨', 'Read notifications', 'Read messages & new emails, reply to WhatsApp'],
+  ['notifications', '🔔', 'Notifications', 'Reminders, timers and updates'],
+  ['location', '📍', 'Location', 'Weather and nearby answers'],
+  ['popup', '🪟', 'Display over other apps', 'Pop up when you say "Saaz"'],
+  ['fullscreen', '📲', 'Full-screen alerts', 'Wake the screen when called'],
+  ['alarms', '⏰', 'Alarms & reminders', 'Ring reminders on time'],
+  ['battery', '🔋', 'No battery limits', 'Keep listening in the background'],
+];
+function permState() { try { return JSON.parse(window.SaazNative.permStatus()); } catch { return {}; } }
+function renderPerms() {
+  const box = $('#perm-list'); if (!box || !window.SaazNative?.permStatus) return;
+  const st = permState(); box.innerHTML = '';
+  let missing = 0;
+  for (const [k, icon, title, why] of PERMS) {
+    const ok = st[k] !== false; if (!ok) missing++;
+    const row = document.createElement('div'); row.className = 'perm' + (ok ? ' ok' : '');
+    row.innerHTML = `<span class="pi">${icon}</span><span class="pt"><b>${title}</b><small>${why}</small></span>`;
+    const b = document.createElement('button'); b.className = 'pill' + (ok ? ' done' : ''); b.textContent = ok ? '✓' : 'Allow';
+    b.onclick = () => window.SaazNative.requestPerm(k);
+    row.append(b); box.append(row);
+  }
+  $('#perm-all').style.display = missing ? '' : 'none';
+  $('#perm-summary').textContent = missing ? `${missing} permission${missing > 1 ? 's' : ''} still needed` : 'All set! Saaz has everything it needs.';
+  return missing;
+}
+let permQueue = [];
+window.saazPermsChanged = () => {
+  const missing = renderPerms();
+  if (permQueue.length) { const st = permState(); while (permQueue.length && st[permQueue[0]] !== false) permQueue.shift(); if (permQueue.length) setTimeout(() => window.SaazNative.requestPerm(permQueue.shift()), 400); }
+  if (missing === 0) $('#setup')?.classList.remove('show');
+};
+function allowAll() { const st = permState(); permQueue = PERMS.map(p => p[0]).filter(k => st[k] === false); if (permQueue.length) window.SaazNative.requestPerm(permQueue.shift()); }
+if (window.SaazNative?.permStatus) {
+  document.body.classList.add('native');
+  $('#perm-card').style.display = '';
+  $('#perm-all').onclick = allowAll;
+  $('#setup-all').onclick = allowAll;
+  $('#setup-skip').onclick = () => { $('#setup').classList.remove('show'); save('setupSeen', true); };
+  const missing = renderPerms();
+  if (missing && !load('setupSeen', false)) {
+    const list = $('#setup-list'); list.innerHTML = '';
+    for (const [, icon, title, why] of PERMS) list.insertAdjacentHTML('beforeend', `<div class="perm"><span class="pi">${icon}</span><span class="pt"><b>${title}</b><small>${why}</small></span></div>`);
+    $('#setup').classList.add('show');
+  }
+}
 
 // ---------- start ----------
 updateLocation(); setInterval(() => updateLocation(), 20 * 60 * 1000);

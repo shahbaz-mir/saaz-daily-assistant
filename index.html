@@ -25,10 +25,13 @@
       <div id="v-card"><p id="v-reply"></p><div id="v-actions"></div></div>
       <div id="v-timers"></div>
       <div class="suggest">
-        <button data-q="Give me my morning brief">☀️ Morning brief</button>
-        <button data-q="What's the weather today?">🌤 Weather</button>
-        <button data-q="Play some Bollywood music">🎵 Music</button>
-        <button data-q="Open WhatsApp">💬 WhatsApp</button>
+        <button data-q="Give me my morning brief"><i>☀️</i>Morning brief</button>
+        <button data-q="What's the weather today?"><i>🌤️</i>Weather</button>
+        <button data-q="Play some Bollywood music"><i>🎵</i>Music</button>
+        <button data-q="Set an alarm for 6 AM tomorrow"><i>⏰</i>Alarm</button>
+        <button data-q="Open WhatsApp"><i>💬</i>WhatsApp</button>
+        <button data-q="Read my new messages"><i>📨</i>Messages</button>
+        <button data-q="What are my reminders?"><i>📝</i>Reminders</button>
       </div>
       <label class="wake"><input id="wake" type="checkbox"><span id="wake-label">Wake word: say <b>"Saaz"</b> (while the app is open)</span></label>
     </div>
@@ -129,12 +132,29 @@
       </label>
       <button id="test-voice" class="secondary" type="button">▶ Test voice</button>
     </div>
+    <div class="card" id="perm-card" style="display:none">
+      <h3>Permissions</h3>
+      <p id="perm-summary" class="hint"></p>
+      <div id="perm-list"></div>
+      <button id="perm-all" class="btn-grad" type="button">Allow everything</button>
+    </div>
     <button id="save-settings">Save</button>
     <p id="settings-msg" class="hint center"></p>
     <button id="notif-btn" class="secondary">Allow reminder notifications</button>
     <button id="clear-chat" class="secondary">Clear chat history</button>
   </section>
 </main>
+
+<div id="setup">
+  <div class="sheet">
+    <div class="setup-orb"></div>
+    <h2>Welcome to Saaz</h2>
+    <p class="hint">To work like Siri or Alexa, Saaz needs a few permissions. You'll see Android's screens one by one, just tap Allow.</p>
+    <div id="setup-list"></div>
+    <button id="setup-all" class="btn-grad" type="button">Allow everything</button>
+    <button id="setup-skip" class="btn-ghost" type="button">Later</button>
+  </div>
+</div>
 
 <nav id="bottom-nav">
   <button id="tab-voice" class="tab active"><span>🎙️</span>Voice</button>

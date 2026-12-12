@@ -131,6 +131,7 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
+        js("window.saazPermsChanged && window.saazPermsChanged()");
         if (Prefs.wakeOn(this) && hasMic()) WakeService.start(this);
     }
 
@@ -152,6 +153,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (pageReady) js("window.saazPermsChanged && window.saazPermsChanged()");
         if (Prefs.wakeOn(this) && hasMic()) WakeService.start(this);
     }
 
@@ -213,6 +215,20 @@ public class MainActivity extends Activity {
     }
 
     /** Open an installed app by its name, e.g. "Instagram", "Camera", "Settings". */
+    String findPackage(String name) {
+        String n = name == null ? "" : name.toLowerCase(Locale.ROOT).trim();
+        if (n.isEmpty()) return null;
+        android.content.pm.PackageManager pm = getPackageManager();
+        Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        String best = null;
+        for (android.content.pm.ResolveInfo ri : pm.queryIntentActivities(main, 0)) {
+            String label = String.valueOf(ri.loadLabel(pm)).toLowerCase(Locale.ROOT);
+            if (label.equals(n)) return ri.activityInfo.packageName;
+            if (best == null && (label.contains(n) || n.contains(label))) best = ri.activityInfo.packageName;
+        }
+        return best;
+    }
+
     void openApp(String name) {
         String n = name.toLowerCase(Locale.ROOT).trim();
         android.content.pm.PackageManager pm = getPackageManager();
@@ -362,6 +378,86 @@ public class MainActivity extends Activity {
         }
         /** The web app is idle again: the wake-word service can take the microphone back. */
         @JavascriptInterface public void idle() { WakeService.resume(MainActivity.this); }
+        // ---- phone actions ----
+        @JavascriptInterface public boolean setAlarm(int hour, int minute, String label, String days) {
+            Intent i = new Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
+                    .putExtra(android.provider.AlarmClock.EXTRA_HOUR, hour)
+                    .putExtra(android.provider.AlarmClock.EXTRA_MINUTES, minute)
+                    .putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, label == null || label.isEmpty() ? "Saaz alarm" : label)
+                    .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (days != null && !days.isEmpty()) {
+                ArrayList<Integer> list = new ArrayList<>();
+                for (String d : days.split(",")) try { list.add(Integer.parseInt(d.trim())); } catch (Exception ignored) {}
+                if (!list.isEmpty()) i.putExtra(android.provider.AlarmClock.EXTRA_DAYS, list);
+            }
+            try { startActivity(i); return true; } catch (Exception e) { return false; }
+        }
+        @JavascriptInterface public boolean setTimer(int seconds, String label) {
+            Intent i = new Intent(android.provider.AlarmClock.ACTION_SET_TIMER)
+                    .putExtra(android.provider.AlarmClock.EXTRA_LENGTH, seconds)
+                    .putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, label == null || label.isEmpty() ? "Saaz timer" : label)
+                    .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { startActivity(i); return true; } catch (Exception e) { return false; }
+        }
+        @JavascriptInterface public void showAlarms() {
+            try { startActivity(new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) {}
+        }
+        @JavascriptInterface public void scheduleReminder(String id, double at, String text) { Reminders.schedule(MainActivity.this, id, (long) at, text); }
+        @JavascriptInterface public void cancelReminder(String id) { Reminders.cancel(MainActivity.this, id); }
+        /** Android doesn't let apps close other apps. Best effort: go to the home screen, then stop the app's background work. */
+        @JavascriptInterface public String closeApp(String name) {
+            runOnUiThread(() -> {
+                startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                String pkg = findPackage(name);
+                if (pkg != null) web.postDelayed(() -> {
+                    try { ((android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE)).killBackgroundProcesses(pkg); } catch (Exception ignored) {}
+                }, 800);
+            });
+            return "ok";
+        }
+        // ---- permissions setup ----
+        @JavascriptInterface public String permStatus() {
+            try {
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("mic", hasMic());
+                String enabled = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+                o.put("notifread", enabled != null && enabled.contains(getPackageName()));
+                o.put("notifications", Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED);
+                o.put("location", checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED);
+                o.put("popup", Settings.canDrawOverlays(MainActivity.this));
+                android.app.AlarmManager am = getSystemService(android.app.AlarmManager.class);
+                o.put("alarms", Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms());
+                o.put("battery", ((android.os.PowerManager) getSystemService(POWER_SERVICE)).isIgnoringBatteryOptimizations(getPackageName()));
+                android.app.NotificationManager nm = getSystemService(android.app.NotificationManager.class);
+                o.put("fullscreen", Build.VERSION.SDK_INT < 34 || nm.canUseFullScreenIntent());
+                return o.toString();
+            } catch (Exception e) { return "{}"; }
+        }
+        @JavascriptInterface public void requestPerm(String which) {
+            runOnUiThread(() -> {
+                try {
+                    Uri pkg = Uri.parse("package:" + getPackageName());
+                    switch (which) {
+                        case "mic": requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 2); break;
+                        case "notifications": if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 3); break;
+                        case "location": requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 4); break;
+                        case "popup": startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg)); break;
+                        case "alarms": if (Build.VERSION.SDK_INT >= 31) startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, pkg)); break;
+                        case "battery": startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)); break;
+                        case "fullscreen": if (Build.VERSION.SDK_INT >= 34) startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkg)); break;
+                        case "notifread": startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); break;
+                        case "app": startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)); break;
+                    }
+                } catch (Exception e) {
+                    try { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) {}
+                }
+            });
+        }
+        // ---- notifications (read / reply) ----
+        @JavascriptInterface public String notifications(String app) { return NotifService.list(MainActivity.this, app); }
+        @JavascriptInterface public String replyNotification(String id, String text) { return NotifService.reply(MainActivity.this, id, text); }
         @JavascriptInterface public boolean canPopUp() { return Settings.canDrawOverlays(MainActivity.this); }
     }
 }
