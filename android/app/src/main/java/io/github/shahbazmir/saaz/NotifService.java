@@ -92,6 +92,27 @@ public class NotifService extends NotificationListenerService {
         return out.toString();
     }
 
+    /** Open the app/chat the notification belongs to (like tapping it). */
+    static String open(Context c, String key) {
+        StatusBarNotification sbn;
+        synchronized (recent) { sbn = recent.get(key); }
+        if (sbn == null) return "That notification is gone. Read the notifications again.";
+        PendingIntent pi = sbn.getNotification().contentIntent;
+        try {
+            if (pi == null) {
+                Intent i = c.getPackageManager().getLaunchIntentForPackage(sbn.getPackageName());
+                if (i == null) return "Could not open it.";
+                c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return "ok";
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 34) {
+                android.app.ActivityOptions o = android.app.ActivityOptions.makeBasic()
+                        .setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+                pi.send(c, 0, null, null, null, null, o.toBundle());
+            } else pi.send();
+            return "ok";
+        } catch (Exception e) { return "Could not open it."; }
+    }
+
     /** Reply through the notification's own reply box (works for WhatsApp, Telegram, Messages…). */
     static String reply(Context c, String key, String message) {
         StatusBarNotification sbn;

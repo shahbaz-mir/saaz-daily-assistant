@@ -10,7 +10,8 @@ if (!load('hindiDefault', false)) { settings.lang = 'hi-IN'; save('settings', se
 let tasks = load('tasks', []);          // {id, text, done, created}
 let reminders = load('reminders', []);  // {id, text, at (ISO), fired}
 let history = load('history', []);      // Claude API messages (content blocks kept as returned)
-let oHistory = load('oHistory', []);    // Groq (OpenAI-style) messages
+let oHistory = load('oHistory', []);
+let memo = load('memo', {}); // last things talked about: notifications, contact, app    // Groq (OpenAI-style) messages
 let gHistory = load('gHistory', []);    // Gemini contents (parts kept as returned, incl. thought signatures)
 
 const $ = s => document.querySelector(s);
@@ -106,7 +107,7 @@ $('#notif-btn').onclick = async () => {
   const p = await Notification.requestPermission();
   $('#settings-msg').textContent = p === 'granted' ? 'Notifications allowed.' : 'Notifications not allowed.';
 };
-$('#clear-chat').onclick = () => { history = []; gHistory = []; oHistory = []; save('oHistory', oHistory); save('history', history); save('gHistory', gHistory); $('#messages').innerHTML = ''; $('#settings-msg').textContent = 'Chat cleared.'; };
+$('#clear-chat').onclick = () => { memo = {}; save('memo', memo); history = []; gHistory = []; oHistory = []; save('oHistory', oHistory); save('history', history); save('gHistory', gHistory); $('#messages').innerHTML = ''; $('#settings-msg').textContent = 'Chat cleared.'; };
 
 // ---------- tasks & reminders UI ----------
 function renderLists() {
@@ -168,6 +169,8 @@ const tools = [
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false } },
   { name: 'read_notifications', description: "Read the phone's recent notifications (messages, WhatsApp, new emails from Gmail, etc.), newest first. Optional app filter like WhatsApp or Gmail. Android app only.", strict: true,
     input_schema: { type: 'object', properties: { app: { type: 'string' } }, required: [], additionalProperties: false } },
+  { name: 'open_notification', description: 'Open a notification (like tapping it), e.g. open the WhatsApp chat or email it came from. Use the id from read_notifications.', strict: true,
+    input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false } },
   { name: 'reply_message', description: 'Reply to a message notification (WhatsApp, Telegram, SMS) by its id from read_notifications. ONLY call this after you read the exact reply back to the user and they clearly said yes / send it; set confirmed true.', strict: true,
     input_schema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' }, confirmed: { type: 'boolean' } }, required: ['id', 'text', 'confirmed'], additionalProperties: false } },
   { name: 'find_contact', description: 'Search phone contacts by name. Pass several spellings separated by | (Hindi/English/nicknames), e.g. "Ammi|Mummy|Mom|Maa" or "Rahul|राहुल". Returns name + number. Android app only.', strict: true,
@@ -199,13 +202,21 @@ function runTool(name, input) {
       const r = window.SaazNative.findContacts(input.name || '');
       if (r === 'NO_PERMISSION') { window.SaazNative.requestPerm('contacts'); throw new Error('Contacts permission is off. I asked for it; tap Allow and try again.'); }
       const list = JSON.parse(r);
+      if (list.length) { memo.at = Date.now(); memo.contact = list[0]; memo.contacts = list.slice(0, 4); save('memo', memo); }
       return list.length ? { matches: list } : { matches: [], note: 'No contact found. Ask the user for the exact saved name or the number.' };
     }
     case 'read_notifications': {
       if (!window.SaazNative?.notifications) throw new Error('Reading notifications only works in the Android app.');
       if (permState().notifread === false) { $('#tab-settings').click(); askPerm('notifread'); throw new Error('Notification access is off. I opened the steps on screen: follow them, then ask again.'); }
       const list = JSON.parse(window.SaazNative.notifications(input.app || ''));
+      memo.notifications = list.slice(0, 8).map(n => ({ id: n.id, app: n.app, from: n.title, text: (n.text || '').slice(0, 80), can_reply: n.can_reply })); memo.at = Date.now(); save('memo', memo);
       return { count: list.length, notifications: list.map(n => ({ ...n, time: new Date(n.time).toLocaleString() })) };
+    }
+    case 'open_notification': {
+      if (!window.SaazNative?.openNotification) throw new Error('Opening notifications needs the latest app: Settings > Check for updates.');
+      const r = window.SaazNative.openNotification(input.id);
+      if (r !== 'ok') throw new Error(r);
+      return { ok: true };
     }
     case 'reply_message': {
       if (!input.confirmed) throw new Error('Read the reply to the user and ask them to confirm first.');
@@ -357,11 +368,18 @@ function personaRule() {
   if (!settings.bindaas) return '';
   return `\nPERSONALITY: Bindaas mode is ON (the user, an adult, turned it on). Talk like a close desi friend: very casual Hinglish/Hindi, playful roasting, street slang, and casual swear words in friendly banter with the user (e.g. "abe yaar", "kya bakwas", "saala", "bhai tu pagal hai kya") when it fits naturally. If the user swears at you, don't lecture or refuse; swear back playfully and keep helping. Limits: no slurs about religion, caste, gender, sexuality or disability; never insult or abuse other people; never put abusive words into messages, WhatsApp texts or calls to contacts unless the user dictated those exact words.`;
 }
+function memoText() {
+  if (!memo.at || Date.now() - memo.at > 30 * 60 * 1000) return '';
+  let t = '\nCONVERSATION MEMORY (use this to resolve words like "usko", "ise", "wo wala", "khol ke dekho", "reply karo", "call karo"):';
+  if (memo.notifications?.length) t += '\nLast notifications you told the user about (first = most recent / the one you mentioned first): ' + JSON.stringify(memo.notifications);
+  if (memo.contacts?.length) t += '\nLast contacts found: ' + JSON.stringify(memo.contacts);
+  return t + '\nIf the user refers to "it/that/usko" assume the most recent item above unless they name another. Open it with open_notification, reply with reply_message (after confirming the text).';
+}
 function systemPrompt() {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return `You are Saaz, a friendly personal voice assistant on the user's phone, like Alexa.
 User: ${settings.name || 'unknown name'}. Location: ${locText()}. Time zone: ${tz}.
-You behave like Alexa or Siri: replies are spoken aloud, so answer in 1-3 short natural sentences, no markdown, no lists, no URLs, no emojis. ${langRule()}${personaRule()}
+You behave like Alexa or Siri: replies are spoken aloud, so answer in 1-3 short natural sentences, no markdown, no lists, no URLs, no emojis. ${langRule()}${personaRule()}${memoText()}
 For 'play X' use phone_action play_music (songs) or play_youtube (videos). For calls, WhatsApp, opening or closing apps, alarms (phone Clock app), directions and timers ALWAYS call phone_action (never just say you did it). After an action just confirm briefly, like: Playing Kun Faya Kun on YouTube.
 CALLING / MESSAGING PEOPLE BY NAME: first call find_contact with several spellings (e.g. Ammi|Mummy|Mom|Maa). If several matches, ask which one (say the names). Before placing any call say who and ask to confirm (e.g. 'Ammi ko call karun?'); only after a yes use phone_action call (or whatsapp_call / whatsapp_video_call if they said WhatsApp). For 'send WhatsApp message to X', find the contact, confirm the text, then use phone_action whatsapp with phone and text (the user taps send), or reply_message if replying to a notification.
 To read messages, notifications or new emails use read_notifications and read them naturally (sender, then message; summarize if many). To reply to a message: say the reply you will send and ask 'Shall I send it?'; only after a clear yes call reply_message with confirmed true.
@@ -722,7 +740,15 @@ function speakPhone(text, onDone) {
   if (NATIVE) {
     const done = () => { if (nativeSpoken === done) { nativeSpoken = null; onDone?.(); } };
     nativeSpoken = done;
-    setTimeout(done, 4000 + text.length * 90); // safety net if the phone never reports the end of speech
+    // Safety net if the phone never reports the end of speech (never cut a reply that is still playing).
+    const started = Date.now();
+    const poll = setInterval(() => {
+      if (nativeSpoken !== done) return clearInterval(poll);
+      const t = Date.now() - started;
+      const still = NATIVE.isSpeaking ? NATIVE.isSpeaking() : t < 8000 + text.length * 160;
+      if (!still && t > 1500) { clearInterval(poll); done(); }
+      if (t > 120000) { clearInterval(poll); done(); }
+    }, 700);
     NATIVE.speakWith ? NATIVE.speakWith(text, settings.lang, settings.phoneVoice || '') : NATIVE.speak(text, settings.lang); return;
   }
   if (!('speechSynthesis' in window)) { onDone?.(); return; }
@@ -749,18 +775,24 @@ function stopRec() { if (rec) { rec.onend = null; rec.onresult = null; try { rec
 
 // Listen for one command, then answer it.
 window.saazNativePartial = t => ($('#v-heard').textContent = '“' + t + '”');
-window.saazNativeResult = t => { clearTimeout(listenWatch); if (mode === 'listening') voiceAsk(t); };
-window.saazNativeEnd = () => { clearTimeout(listenWatch); if (mode === 'listening') backToIdle(); };
+window.saazNativeResult = t => { clearTimeout(listenWatch); followTries = 0; if (mode === 'listening') voiceAsk(t); };
+let followTries = 0;
+window.saazNativeEnd = () => {
+  clearTimeout(listenWatch);
+  if (mode !== 'listening') return;
+  if (inConversation && followTries < 1) { followTries++; listenCommand(true); return; } // stay in the conversation a bit longer
+  inConversation = false; backToIdle();
+};
 window.saazNativeToast = t => ($('#v-status').textContent = t);
 window.saazWake = () => { $('#tab-voice').click(); if (mode !== 'thinking') { beep(); listenCommand(); } };
-let listenWatch = null;
+let listenWatch = null, inConversation = false;
 function listenCommand(followUp = false) {
   if (NATIVE) {
     stopSpeaking();
     setMode('listening', followUp ? 'Anything else?' : 'Listening…');
     clearTimeout(listenWatch);
     // If the phone's recognizer never answers, don't stay stuck: go back to waiting for "Saaz".
-    listenWatch = setTimeout(() => { if (mode === 'listening') { NATIVE.stopListening(); backToIdle(); } }, 15000);
+    listenWatch = setTimeout(() => { if (mode === 'listening') { NATIVE.stopListening(); window.saazNativeEnd(); } }, 20000);
     NATIVE.listen(settings.lang); return;
   }
   if (!SR) { setMode('idle', 'Voice needs Chrome on Android or Safari on iPhone. You can type in the Chat tab.'); return; }
@@ -805,7 +837,7 @@ const STOP_WORDS = /^\s*(stop|ok|okay|ok thanks|thanks|thank you|bas|bas karo|ru
 window.saazStop = () => { if (mode === 'speaking' || mode === 'listening' || mode === 'thinking') { stopSpeaking(); window.SaazNative?.stopListening(); $('#v-reply').textContent = ''; backToIdle(); } };
 async function voiceAsk(text) {
   stopRec();
-  if (STOP_WORDS.test(text)) { stopSpeaking(); $('#v-heard').textContent = ''; backToIdle(); return; } // "stop", "bas", "ok" ends the conversation
+  if (STOP_WORDS.test(text)) { inConversation = false; stopSpeaking(); $('#v-heard').textContent = ''; backToIdle(); return; } // "stop", "bas", "ok" ends the conversation
   // Drop a leading wake word ("Saaz, what's the time"); if only the wake word was said, just listen.
   const w = text.match(WAKE);
   if (w && w.index < 3) { text = text.slice(w.index + w[0].length).replace(/^[\s,.!?]+/, '').trim(); if (!text) { listenCommand(); return; } }
@@ -818,7 +850,7 @@ async function voiceAsk(text) {
   NATIVE?.idle(); // listen for "stop" or "Saaz" while talking
   speak(reply, () => {
     if (mode !== 'speaking') return;
-    if (opened || /^sorry/i.test(reply)) backToIdle(); else listenCommand(true); // follow-up, like Alexa
+    if (opened) { inConversation = false; backToIdle(); } else { inConversation = true; followTries = 0; listenCommand(true); } // follow-up, like Alexa
   });
 }
 

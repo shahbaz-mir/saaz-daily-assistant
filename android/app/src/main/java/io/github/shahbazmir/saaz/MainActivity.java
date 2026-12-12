@@ -487,6 +487,8 @@ public class MainActivity extends Activity {
         }
         // ---- notifications (read / reply) ----
         @JavascriptInterface public String notifications(String app) { return NotifService.list(MainActivity.this, app); }
+        @JavascriptInterface public String openNotification(String id) { return NotifService.open(MainActivity.this, id); }
+        @JavascriptInterface public boolean isSpeaking() { return tts != null && tts.isSpeaking(); }
         @JavascriptInterface public String replyNotification(String id, String text) { return NotifService.reply(MainActivity.this, id, text); }
         // ---- updates ----
         @JavascriptInterface public String appVersion() {
