@@ -47,6 +47,7 @@ function toast(t) {
 
 // ---------- settings ----------
 function fillSettings() {
+  $('#set-bindaas').checked = !!settings.bindaas;
   $('#set-autoloc').checked = settings.autoLoc !== false; $('#loc-now').textContent = geo?.city ? '📍 ' + geo.city + (geo.region ? ', ' + geo.region : '') : '';
   $('#set-voice-mode').value = settings.voiceMode; $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
   $('#set-provider').value = settings.provider; $('#set-gkey').value = settings.geminiKey; $('#set-qkey').value = settings.groqKey || ''; showProvider();
@@ -85,7 +86,7 @@ function showProvider() {
 $('#set-provider').onchange = showProvider;
 $('#save-settings').onclick = async () => {
   const gk = $('#set-gkey').value.trim();
-  settings = { ...settings, autoLoc: $('#set-autoloc').checked, voiceMode: $('#set-voice-mode').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, provider: $('#set-provider').value, groqKey: $('#set-qkey').value.trim(), geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
+  settings = { ...settings, bindaas: $('#set-bindaas').checked, autoLoc: $('#set-autoloc').checked, voiceMode: $('#set-voice-mode').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, provider: $('#set-provider').value, groqKey: $('#set-qkey').value.trim(), geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
     model: $('#set-model').value, speak: $('#set-speak').checked, lang: $('#set-lang').value };
   save('settings', settings); client = null; updateLocation(true);
   $('#settings-msg').textContent = 'Saved.';
@@ -352,11 +353,15 @@ function langRule() {
   if (l.startsWith('ur')) return 'ALWAYS reply in simple spoken Urdu (Urdu script). Understand Hindi, Urdu, Hinglish and English.';
   return 'Reply in English (Indian English). Understand Hindi, Urdu and Hinglish too.';
 }
+function personaRule() {
+  if (!settings.bindaas) return '';
+  return `\nPERSONALITY: Bindaas mode is ON (the user, an adult, turned it on). Talk like a close desi friend: very casual Hinglish/Hindi, playful roasting, street slang, and casual swear words in friendly banter with the user (e.g. "abe yaar", "kya bakwas", "saala", "bhai tu pagal hai kya") when it fits naturally. If the user swears at you, don't lecture or refuse; swear back playfully and keep helping. Limits: no slurs about religion, caste, gender, sexuality or disability; never insult or abuse other people; never put abusive words into messages, WhatsApp texts or calls to contacts unless the user dictated those exact words.`;
+}
 function systemPrompt() {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return `You are Saaz, a friendly personal voice assistant on the user's phone, like Alexa.
 User: ${settings.name || 'unknown name'}. Location: ${locText()}. Time zone: ${tz}.
-You behave like Alexa or Siri: replies are spoken aloud, so answer in 1-3 short natural sentences, no markdown, no lists, no URLs, no emojis. ${langRule()}
+You behave like Alexa or Siri: replies are spoken aloud, so answer in 1-3 short natural sentences, no markdown, no lists, no URLs, no emojis. ${langRule()}${personaRule()}
 For 'play X' use phone_action play_music (songs) or play_youtube (videos). For calls, WhatsApp, opening or closing apps, alarms (phone Clock app), directions and timers ALWAYS call phone_action (never just say you did it). After an action just confirm briefly, like: Playing Kun Faya Kun on YouTube.
 CALLING / MESSAGING PEOPLE BY NAME: first call find_contact with several spellings (e.g. Ammi|Mummy|Mom|Maa). If several matches, ask which one (say the names). Before placing any call say who and ask to confirm (e.g. 'Ammi ko call karun?'); only after a yes use phone_action call (or whatsapp_call / whatsapp_video_call if they said WhatsApp). For 'send WhatsApp message to X', find the contact, confirm the text, then use phone_action whatsapp with phone and text (the user taps send), or reply_message if replying to a notification.
 To read messages, notifications or new emails use read_notifications and read them naturally (sender, then message; summarize if many). To reply to a message: say the reply you will send and ask 'Shall I send it?'; only after a clear yes call reply_message with confirmed true.
