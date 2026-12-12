@@ -36,8 +36,8 @@ public class WakeService extends Service implements RecognitionListener {
     static final int NOTE_ID = 1, WAKE_NOTE_ID = 2;
 
     // Words the small Indian-English model knows that "Saaz" is usually heard as.
-    static final String GRAMMAR = "[\"saas\", \"sauce\", \"sass\", \"sars\", \"saz\", \"sas\", \"sauz\", \"hey\", \"[unk]\"]";
-    static final Pattern WAKE = Pattern.compile("\\b(saas|sauce|sass|sars|saz|sas|sauz)\\b");
+    static final String GRAMMAR = "[\"saas\", \"sauce\", \"sass\", \"sars\", \"saz\", \"sas\", \"sauz\", \"saj\", \"saaj\", \"hey\", \"[unk]\"]";
+    static final Pattern WAKE = Pattern.compile("\\b(saas|sauce|sass|sars|saz|sas|sauz|saj|saaj)\\b");
 
     private static boolean running = false;
     private Model model;

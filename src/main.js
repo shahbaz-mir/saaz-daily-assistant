@@ -394,7 +394,7 @@ async function askAny(text, onStatus) {
   catch (e) {
     history = history.slice(0, before); gHistory = gHistory.slice(0, gBefore);
     pendingActions = [];
-    return e.status === 401 ? 'Your API key looks wrong. Please check Settings.' : 'Sorry, ' + e.message;
+    return e.status === 401 ? 'Your API key looks wrong. Please check Settings.' : /Settings first/.test(e.message) ? e.message.replace('Add', 'Please add') : 'Sorry, ' + e.message.charAt(0).toLowerCase() + e.message.slice(1);
   } finally { trimHistory(); trimGHistory(); save('history', history); save('gHistory', gHistory); busy = false; }
 }
 async function submit(text) {
@@ -465,7 +465,7 @@ function listenCommand(followUp = false) {
 function backToIdle() { if (wakeOn()) startWake(); else setMode('idle'); NATIVE?.idle(); }
 
 // Wake word: listen continuously while the app is open, and wake up on "Saaz" (or "Hey Saaz").
-const WAKE = /(?:\b(?:hey|hi|ok|okay|hello)\s+)?\b(saaz|saz|saaj|saj|sauce|saas|sas|says|sars|soz|sons|alexa)\b|साज़|साज|ساز/i;
+const WAKE = /(?:\b(?:hey|hi|ok|okay|hello)\s+)?\b(saaz|saz|saaj|saj|sauz|sauce|saas|sas|sass|sars|soz|alexa)\b|साज़|साज|ساز/i;
 function startWake() {
   if (!wakeOn()) return setMode('idle');
   if (NATIVE) { setMode('wake', 'Say "Saaz"… (works with the screen off too)'); NATIVE.idle(); return; }
@@ -487,6 +487,9 @@ function startWake() {
 
 async function voiceAsk(text) {
   stopRec();
+  // Drop a leading wake word ("Saaz, what's the time"); if only the wake word was said, just listen.
+  const w = text.match(WAKE);
+  if (w && w.index < 3) { text = text.slice(w.index + w[0].length).replace(/^[\s,.!?]+/, '').trim(); if (!text) { listenCommand(); return; } }
   setMode('thinking'); $('#v-reply').textContent = ''; $('#v-actions').innerHTML = '';
   addMsg('user', text); const bubble = addMsg('bot', '…');
   const reply = await askAny(text, t => setMode('thinking', t));
@@ -509,7 +512,7 @@ $('#wake').onchange = () => { settings.wake = $('#wake').checked; save('settings
 document.addEventListener('visibilitychange', () => { if (NATIVE) return; if (document.hidden) { stopRec(); if (mode === 'wake' || mode === 'listening') setMode('idle'); } else if (mode === 'idle') backToIdle(); });
 $('#mic').onclick = () => { $('#tab-voice').click(); orb.click(); };
 if (!NATIVE && 'speechSynthesis' in window) speechSynthesis.getVoices();
-if (NATIVE) { document.body.classList.add('native'); }
+if (NATIVE) { document.body.classList.add('native'); $('#wake-label').innerHTML = 'Wake word: say <b>"Saaz"</b> anytime, even with the screen off'; }
 
 // ---------- start ----------
 fillSettings(); $('#wake').checked = window.SaazNative ? window.SaazNative.wakeOn() : settings.wake !== false; renderHistory(); renderLists(); checkReminders();
