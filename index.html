@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0f172a">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#0b1120">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Saaz – Daily Assistant</title>
 <link rel="manifest" href="manifest.json">
@@ -12,28 +12,31 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header>
-  <h1>Saaz</h1>
-  <nav>
-    <button id="tab-voice" class="tab active">Voice</button>
-    <button id="tab-chat" class="tab">Chat</button>
-    <button id="tab-tasks" class="tab">Tasks</button>
-    <button id="tab-settings" class="tab">Settings</button>
-  </nav>
-</header>
-
 <main>
+  <!-- VOICE -->
   <section id="view-voice" class="view active">
-    <div id="orb-wrap"><button id="orb" aria-label="Talk to Saaz"><span></span></button></div>
-    <p id="v-status">Tap the circle and speak</p>
-    <p id="v-heard"></p>
-    <p id="v-reply"></p>
-    <div id="v-actions"></div>
-    <div id="v-timers"></div>
-    <label class="row wake"><input id="wake" type="checkbox"><span id="wake-label">Wake word: just say <b>"Saaz"</b> (while the app is open)</span></label>
+    <div class="topbar"><span class="brand">Saaz</span><span id="v-badge" class="badge"></span></div>
+    <div class="voice-center">
+      <div id="orb-wrap"><button id="orb" aria-label="Talk to Saaz"><span></span><i></i></button></div>
+      <p id="v-status">Tap the circle and speak</p>
+      <p id="v-heard"></p>
+    </div>
+    <div class="voice-bottom">
+      <div id="v-card"><p id="v-reply"></p><div id="v-actions"></div></div>
+      <div id="v-timers"></div>
+      <div class="suggest">
+        <button data-q="Give me my morning brief">☀️ Morning brief</button>
+        <button data-q="What's the weather today?">🌤 Weather</button>
+        <button data-q="Play some Bollywood music">🎵 Music</button>
+        <button data-q="Open WhatsApp">💬 WhatsApp</button>
+      </div>
+      <label class="wake"><input id="wake" type="checkbox"><span id="wake-label">Wake word: say <b>"Saaz"</b> (while the app is open)</span></label>
+    </div>
   </section>
 
+  <!-- CHAT -->
   <section id="view-chat" class="view">
+    <div class="topbar"><span class="brand">Chat</span></div>
     <div id="messages"></div>
     <div id="quick">
       <button data-q="Give me my morning brief">Morning brief</button>
@@ -41,69 +44,103 @@
       <button data-q="What's the weather today?">Weather</button>
     </div>
     <form id="composer">
-      <input id="input" autocomplete="off" placeholder="Type or tap the mic…">
+      <input id="input" autocomplete="off" placeholder="Message Saaz…">
       <button type="button" id="mic" aria-label="Speak">🎤</button>
       <button type="submit" id="send" aria-label="Send">➤</button>
     </form>
   </section>
 
-  <section id="view-tasks" class="view">
+  <!-- TASKS -->
+  <section id="view-tasks" class="view scroll">
+    <div class="topbar"><span class="brand">Tasks</span></div>
     <h2>To-dos</h2>
     <ul id="task-list"></ul>
     <h2>Reminders</h2>
     <ul id="reminder-list"></ul>
   </section>
 
-  <section id="view-settings" class="view">
-    <label>Your name <input id="set-name"></label>
-    <label>City (for weather) <input id="set-city" placeholder="e.g. Srinagar"></label>
-    <label>AI brain
-      <select id="set-provider">
-        <option value="groq">Groq (free, fastest)</option>
-        <option value="gemini">Google Gemini (free)</option>
-        <option value="claude">Claude (paid API credits)</option>
-      </select>
-    </label>
-    <div id="groq-box">
-      <label>Groq API key
-        <input id="set-qkey" type="password" placeholder="gsk_…">
-      </label>
-      <p class="hint">Free and very fast. Get it at console.groq.com/keys (sign in with Google → Create API Key). Stored only on this phone.</p>
+  <!-- SETTINGS -->
+  <section id="view-settings" class="view scroll">
+    <div class="topbar"><span class="brand">Settings</span></div>
+    <div class="card">
+      <h3>You</h3>
+      <label>Your name <input id="set-name"></label>
+      <label>City (for weather) <input id="set-city" placeholder="e.g. Srinagar"></label>
     </div>
-    <div id="gemini-box">
-      <label>Gemini API key <small>(optional backup if you use Groq)</small>
-        <input id="set-gkey" type="password" placeholder="AIza…">
+    <div class="card">
+      <h3>AI brain</h3>
+      <label>Provider
+        <select id="set-provider">
+          <option value="groq">Groq (free, fastest)</option>
+          <option value="gemini">Google Gemini (free)</option>
+          <option value="claude">Claude (paid API credits)</option>
+        </select>
       </label>
-      <p class="hint">Free. Get it at aistudio.google.com/apikey (sign in with Google → Create API key). Stored only on this phone.</p>
+      <div id="groq-box">
+        <label>Groq API key <input id="set-qkey" type="password" placeholder="gsk_…" autocomplete="off"></label>
+        <p class="hint">Free. console.groq.com/keys → Create API Key. Stored only on this phone.</p>
+      </div>
+      <div id="gemini-box">
+        <label>Gemini API key <small>(optional backup)</small> <input id="set-gkey" type="password" placeholder="AIza…" autocomplete="off"></label>
+        <p class="hint">Free. aistudio.google.com/apikey → Create API key.</p>
+      </div>
+      <div id="claude-box">
+        <label>Claude API key <input id="set-key" type="password" placeholder="sk-ant-…" autocomplete="off"></label>
+        <p class="hint">Needs paid credits. console.anthropic.com → API Keys.</p>
+        <label>Model
+          <select id="set-model">
+            <option value="claude-opus-5-5">Claude Opus 5.5 (smartest)</option>
+            <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (balanced)</option>
+            <option value="claude-haiku-5-5">Claude Haiku 5.5 (cheapest, fastest)</option>
+          </select>
+        </label>
+      </div>
     </div>
-    <div id="claude-box">
-      <label>Claude API key
-        <input id="set-key" type="password" placeholder="sk-ant-…">
+    <div class="card">
+      <h3>Voice</h3>
+      <label class="row"><input id="set-speak" type="checkbox" checked> Speak replies out loud</label>
+      <label>Language you speak
+        <select id="set-lang">
+          <option value="en-IN">English (India)</option>
+          <option value="hi-IN">Hindi</option>
+          <option value="ur-IN">Urdu</option>
+          <option value="en-US">English (US)</option>
+        </select>
       </label>
-      <p class="hint">Needs paid credits. Get one at console.anthropic.com → API Keys. Stored only on this phone.</p>
-    <label>Model
-      <select id="set-model">
-        <option value="claude-opus-5-5">Claude Opus 5.5 (smartest)</option>
-        <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (balanced)</option>
-        <option value="claude-haiku-5-5">Claude Haiku 5.5 (cheapest, fastest)</option>
-      </select>
-    </label>
+      <label>Voice style
+        <select id="set-voice-mode">
+          <option value="natural">Natural human voice (Groq, English, ~100 replies/day)</option>
+          <option value="phone">Phone voice (unlimited, all languages)</option>
+        </select>
+      </label>
+      <label id="natural-box">Natural voice
+        <select id="set-natural">
+          <option value="hannah">Hannah (female)</option>
+          <option value="diana">Diana (female)</option>
+          <option value="autumn">Autumn (female)</option>
+          <option value="daniel">Daniel (male)</option>
+          <option value="austin">Austin (male)</option>
+          <option value="troy">Troy (male)</option>
+        </select>
+      </label>
+      <label id="phone-voice-box">Phone voice
+        <select id="set-phone-voice"><option value="">Best available</option></select>
+      </label>
+      <button id="test-voice" class="secondary" type="button">▶ Test voice</button>
     </div>
-    <label class="row"><input id="set-speak" type="checkbox" checked> Speak replies out loud</label>
-    <label>Voice language
-      <select id="set-lang">
-        <option value="en-IN">English (India)</option>
-        <option value="hi-IN">Hindi</option>
-        <option value="ur-IN">Urdu</option>
-        <option value="en-US">English (US)</option>
-      </select>
-    </label>
     <button id="save-settings">Save</button>
+    <p id="settings-msg" class="hint center"></p>
     <button id="notif-btn" class="secondary">Allow reminder notifications</button>
     <button id="clear-chat" class="secondary">Clear chat history</button>
-    <p id="settings-msg" class="hint"></p>
   </section>
 </main>
+
+<nav id="bottom-nav">
+  <button id="tab-voice" class="tab active"><span>🎙️</span>Voice</button>
+  <button id="tab-chat" class="tab"><span>💬</span>Chat</button>
+  <button id="tab-tasks" class="tab"><span>✅</span>Tasks</button>
+  <button id="tab-settings" class="tab"><span>⚙️</span>Settings</button>
+</nav>
 
 <script type="module" src="app.js"></script>
 </body>

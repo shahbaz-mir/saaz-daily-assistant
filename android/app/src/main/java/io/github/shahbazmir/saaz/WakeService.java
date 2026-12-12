@@ -80,6 +80,8 @@ public class WakeService extends Service implements RecognitionListener {
         if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
         else startForeground(NOTE_ID, n);
 
+        // Check for app updates in the background every few hours while Saaz is running.
+        handler.post(new Runnable() { public void run() { Updater.check(WakeService.this, false); handler.postDelayed(this, 6 * 3600_000L); } });
         LibVosk.setLogLevel(LogLevel.WARNINGS);
         StorageService.unpack(this, "model-en-in", "model", m -> { model = m; startRecognizer(); },
                 e -> Log.e(TAG, "model unpack failed", e));

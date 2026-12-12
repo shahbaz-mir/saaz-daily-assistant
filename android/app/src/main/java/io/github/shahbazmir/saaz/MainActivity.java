@@ -86,6 +86,7 @@ public class MainActivity extends Activity {
 
         askPermissions();
         handleIntent(getIntent());
+        Updater.check(this, true);
         web.loadUrl(APP_URL);
     }
 
@@ -164,15 +165,60 @@ public class MainActivity extends Activity {
     void openExternal(String url) {
         runOnUiThread(() -> {
             try {
-                Intent i;
-                if (url.startsWith("tel:")) i = new Intent(Intent.ACTION_DIAL, Uri.parse(url));
-                else i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                if (url.startsWith("app:")) { openApp(Uri.decode(url.substring(4))); return; }
+                Uri u = Uri.parse(url);
+                if ("wa.me".equals(u.getHost()) || url.startsWith("whatsapp:")) { openWhatsApp(u); return; }
+                Intent i = url.startsWith("tel:") ? new Intent(Intent.ACTION_DIAL, u) : new Intent(Intent.ACTION_VIEW, u);
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(i);
             } catch (Exception e) {
-                js("window.saazNativeToast && window.saazNativeToast(" + q("Could not open: " + url) + ")");
+                toast("Could not open that on this phone.");
             }
         });
+    }
+
+    void toast(String t) { js("window.saazNativeToast && window.saazNativeToast(" + q(t) + ")"); }
+
+    /** Open WhatsApp directly (chat with a number and/or a ready message), not via the browser. */
+    void openWhatsApp(Uri u) {
+        String phone = "wa.me".equals(u.getHost()) ? u.getPath().replace("/", "") : u.getQueryParameter("phone");
+        String text = u.getQueryParameter("text");
+        for (String pkg : new String[]{"com.whatsapp", "com.whatsapp.w4b"}) {
+            try {
+                Intent i;
+                if ((phone == null || phone.isEmpty()) && (text == null || text.isEmpty())) {
+                    i = getPackageManager().getLaunchIntentForPackage(pkg);
+                    if (i == null) continue;
+                } else if (phone == null || phone.isEmpty()) {
+                    i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).setPackage(pkg);
+                } else {
+                    String link = "https://api.whatsapp.com/send?phone=" + phone + (text != null ? "&text=" + Uri.encode(text) : "");
+                    i = new Intent(Intent.ACTION_VIEW, Uri.parse(link)).setPackage(pkg);
+                }
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return;
+            } catch (Exception ignored) {}
+        }
+        toast("WhatsApp is not installed.");
+    }
+
+    /** Open an installed app by its name, e.g. "Instagram", "Camera", "Settings". */
+    void openApp(String name) {
+        String n = name.toLowerCase(Locale.ROOT).trim();
+        android.content.pm.PackageManager pm = getPackageManager();
+        Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        android.content.pm.ResolveInfo best = null;
+        for (android.content.pm.ResolveInfo ri : pm.queryIntentActivities(main, 0)) {
+            String label = String.valueOf(ri.loadLabel(pm)).toLowerCase(Locale.ROOT);
+            if (label.equals(n)) { best = ri; break; }
+            if (best == null && (label.contains(n) || n.contains(label))) best = ri;
+        }
+        if (best == null) { toast("I couldn't find an app called " + name + "."); return; }
+        Intent i = pm.getLaunchIntentForPackage(best.activityInfo.packageName);
+        if (i == null) { toast("I couldn't open " + name + "."); return; }
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        startActivity(i);
     }
 
     void startListening(String lang) {
@@ -180,7 +226,8 @@ public class MainActivity extends Activity {
             if (!hasMic()) { askPermissions(); js("window.saazNativeEnd && window.saazNativeEnd('no-mic')"); return; }
             WakeService.pause(this); // free the microphone for the command
             if (tts != null) tts.stop();
-            if (recognizer != null) recognizer.destroy();
+            if (recognizer != null) { try { recognizer.cancel(); recognizer.destroy(); } catch (Exception ignored) {} recognizer = null; }
+            if (!SpeechRecognizer.isRecognitionAvailable(this)) { toast("Speech recognition is not available. Install/enable the Google app."); js("window.saazNativeEnd && window.saazNativeEnd('unavailable')"); return; }
             recognizer = SpeechRecognizer.createSpeechRecognizer(this);
             recognizer.setRecognitionListener(new RecognitionListener() {
                 boolean done = false;
@@ -210,8 +257,36 @@ public class MainActivity extends Activity {
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-            recognizer.startListening(i);
+            i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+            final SpeechRecognizer r = recognizer;
+            // Small delay so the mic is free after the wake-word service / text-to-speech let go of audio.
+            web.postDelayed(() -> { if (recognizer == r) try { r.startListening(i); } catch (Exception e) { js("window.saazNativeEnd && window.saazNativeEnd('start')"); } }, 250);
         });
+    }
+
+    java.util.List<android.speech.tts.Voice> sortedVoices(String lang) {
+        String base = lang.split("-")[0].toLowerCase(Locale.ROOT);
+        java.util.List<android.speech.tts.Voice> list = new ArrayList<>();
+        java.util.Set<android.speech.tts.Voice> all = tts.getVoices();
+        if (all == null) return list;
+        for (android.speech.tts.Voice v : all) {
+            if (v.getFeatures() != null && v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
+            if (v.getLocale().getLanguage().equals(base)) list.add(v);
+        }
+        // Prefer the exact region (e.g. India), then the most natural quality, then online voices.
+        list.sort((a, b) -> {
+            int ra = a.getLocale().toLanguageTag().equalsIgnoreCase(lang) ? 1 : 0, rb = b.getLocale().toLanguageTag().equalsIgnoreCase(lang) ? 1 : 0;
+            if (ra != rb) return rb - ra;
+            if (a.getQuality() != b.getQuality()) return b.getQuality() - a.getQuality();
+            return Boolean.compare(b.isNetworkConnectionRequired(), a.isNetworkConnectionRequired());
+        });
+        return list;
+    }
+
+    android.speech.tts.Voice pickVoice(String lang, String name) {
+        java.util.List<android.speech.tts.Voice> list = sortedVoices(lang);
+        if (name != null && !name.isEmpty()) for (android.speech.tts.Voice v : list) if (v.getName().equals(name)) return v;
+        return list.isEmpty() ? null : list.get(0);
     }
 
     /** Methods the web app can call as window.SaazNative.*  */
@@ -222,9 +297,37 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void speak(String text, String lang) {
             runOnUiThread(() -> {
                 if (!ttsReady) { js("window.saazNativeSpoken && window.saazNativeSpoken()"); return; }
-                tts.setLanguage(Locale.forLanguageTag(lang));
-                tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "saaz");
+                int ok = tts.setLanguage(Locale.forLanguageTag(lang));
+                if (ok < 0) tts.setLanguage(Locale.ENGLISH);
+                if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "saaz") != TextToSpeech.SUCCESS)
+                    js("window.saazNativeSpoken && window.saazNativeSpoken()");
             });
+        }
+        /** Speak with a chosen phone voice; empty name = best quality voice for the language. */
+        @JavascriptInterface public void speakWith(String text, String lang, String voiceName) {
+            runOnUiThread(() -> {
+                if (!ttsReady) { js("window.saazNativeSpoken && window.saazNativeSpoken()"); return; }
+                android.speech.tts.Voice v = pickVoice(lang, voiceName);
+                if (v != null) tts.setVoice(v);
+                else if (tts.setLanguage(Locale.forLanguageTag(lang)) < 0) tts.setLanguage(Locale.ENGLISH);
+                if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "saaz") != TextToSpeech.SUCCESS)
+                    js("window.saazNativeSpoken && window.saazNativeSpoken()");
+            });
+        }
+        /** JSON list of installed voices for a language, best first. */
+        @JavascriptInterface public String voices(String lang) {
+            org.json.JSONArray out = new org.json.JSONArray();
+            if (!ttsReady) return out.toString();
+            try {
+                for (android.speech.tts.Voice v : sortedVoices(lang)) {
+                    org.json.JSONObject o = new org.json.JSONObject();
+                    String tag = v.getLocale().toLanguageTag();
+                    o.put("name", v.getName());
+                    o.put("label", tag + " · " + v.getName().replaceAll("^[a-z]{2,3}-[a-z]{2,3}-x-", "").replace("-network", " (online, most natural)").replace("-local", " (offline)") );
+                    out.put(o);
+                }
+            } catch (Exception ignored) {}
+            return out.toString();
         }
         @JavascriptInterface public void stopSpeaking() { runOnUiThread(() -> { if (tts != null) tts.stop(); }); }
         @JavascriptInterface public void openUrl(String url) { openExternal(url); }

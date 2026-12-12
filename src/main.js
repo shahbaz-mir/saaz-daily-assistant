@@ -4,7 +4,7 @@ import Anthropic from '@anthropic-ai/sdk';
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
-let settings = { provider: 'groq', groqKey: '', geminiKey: '', geminiModel: '', key: '', name: '', city: '', model: 'claude-opus-5-5', speak: true, lang: 'en-IN', ...load('settings', {}) };
+let settings = { voiceMode: 'natural', naturalVoice: 'hannah', phoneVoice: '', provider: 'groq', groqKey: '', geminiKey: '', geminiModel: '', key: '', name: '', city: '', model: 'claude-opus-5-5', speak: true, lang: 'en-IN', ...load('settings', {}) };
 if (!load('settings', null)?.provider) settings.provider = 'groq';
 let tasks = load('tasks', []);          // {id, text, done, created}
 let reminders = load('reminders', []);  // {id, text, at (ISO), fired}
@@ -28,10 +28,34 @@ for (const name of ['voice', 'chat', 'tasks', 'settings']) {
 
 // ---------- settings ----------
 function fillSettings() {
+  $('#set-voice-mode').value = settings.voiceMode; $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
   $('#set-provider').value = settings.provider; $('#set-gkey').value = settings.geminiKey; $('#set-qkey').value = settings.groqKey || ''; showProvider();
   $('#set-key').value = settings.key; $('#set-name').value = settings.name; $('#set-city').value = settings.city;
   $('#set-model').value = settings.model; $('#set-speak').checked = settings.speak; $('#set-lang').value = settings.lang;
 }
+function phoneVoices() {
+  const base = (settings.lang || 'en-IN').split('-')[0];
+  if (window.SaazNative?.voices) { try { return JSON.parse(window.SaazNative.voices(base)); } catch { return []; } }
+  return (window.speechSynthesis?.getVoices() || []).filter(v => v.lang.toLowerCase().startsWith(base)).map(v => ({ name: v.name, label: v.name + ' (' + v.lang + ')' }));
+}
+function fillPhoneVoices() {
+  const sel = $('#set-phone-voice'); sel.innerHTML = '<option value="">Best available</option>';
+  for (const v of phoneVoices()) { const o = document.createElement('option'); o.value = v.name; o.textContent = v.label; sel.append(o); }
+  sel.value = settings.phoneVoice || '';
+}
+function showVoiceMode() {
+  const nat = $('#set-voice-mode').value === 'natural';
+  $('#natural-box').style.display = nat ? '' : 'none';
+}
+$('#set-voice-mode').onchange = showVoiceMode;
+$('#set-lang').onchange = () => { settings.lang = $('#set-lang').value; fillPhoneVoices(); };
+window.speechSynthesis && (speechSynthesis.onvoiceschanged = fillPhoneVoices);
+$('#test-voice').onclick = () => {
+  const prev = { ...settings };
+  Object.assign(settings, { speak: true, lang: $('#set-lang').value, voiceMode: $('#set-voice-mode').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, groqKey: $('#set-qkey').value.trim() || settings.groqKey });
+  speak(settings.lang.startsWith('hi') ? 'नमस्ते! मैं साज़ हूँ, आपकी असिस्टेंट।' : `Hi${settings.name ? ' ' + settings.name : ''}! I'm Saaz, your personal assistant. How can I help you today?`, () => {});
+  settings = prev;
+};
 function showProvider() {
   const v = $('#set-provider').value;
   $('#groq-box').style.display = v === 'groq' ? '' : 'none';
@@ -41,7 +65,7 @@ function showProvider() {
 $('#set-provider').onchange = showProvider;
 $('#save-settings').onclick = async () => {
   const gk = $('#set-gkey').value.trim();
-  settings = { ...settings, provider: $('#set-provider').value, groqKey: $('#set-qkey').value.trim(), geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
+  settings = { ...settings, voiceMode: $('#set-voice-mode').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, provider: $('#set-provider').value, groqKey: $('#set-qkey').value.trim(), geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
     model: $('#set-model').value, speak: $('#set-speak').checked, lang: $('#set-lang').value };
   save('settings', settings); client = null;
   $('#settings-msg').textContent = 'Saved.';
@@ -116,9 +140,9 @@ const tools = [
     input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false } },
   { name: 'delete_reminder', description: 'Delete a reminder by id.', strict: true,
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false } },
-  { name: 'phone_action', description: 'Do something on the phone: play_music or play_youtube (query), call (phone number), whatsapp (optional phone with country code, text), navigate (query = destination), open_url (url), search_google (query), set_timer (seconds, label), stop_timer. Use this whenever the user asks to play, call, message, open, navigate, or set a timer.', strict: true,
+  { name: 'phone_action', description: 'Do something on the phone: play_music or play_youtube (query), call (phone number), whatsapp (optional phone with country code, optional text; with neither it just opens WhatsApp), open_app (query = app name, e.g. Instagram, Camera, Settings), navigate (query = destination), open_url (url), search_google (query), set_timer (seconds, label), stop_timer. Use this whenever the user asks to play, call, message, open, navigate, or set a timer.', strict: true,
     input_schema: { type: 'object', properties: {
-      action: { type: 'string', enum: ['play_music', 'play_youtube', 'call', 'whatsapp', 'navigate', 'open_url', 'search_google', 'set_timer', 'stop_timer'] },
+      action: { type: 'string', enum: ['play_music', 'play_youtube', 'call', 'whatsapp', 'open_app', 'navigate', 'open_url', 'search_google', 'set_timer', 'stop_timer'] },
       query: { type: 'string' }, phone: { type: 'string' }, text: { type: 'string' }, url: { type: 'string' },
       seconds: { type: 'number' }, label: { type: 'string' } }, required: ['action'], additionalProperties: false } },
   { type: 'web_search_20260318', name: 'web_search', max_uses: 5 },
@@ -148,6 +172,7 @@ function phoneAction(a) {
     case 'play_youtube': url = 'https://www.youtube.com/results?search_query=' + enc(a.query || ''); label = '▶ ' + (a.query || 'YouTube'); break;
     case 'call': if (!a.phone) throw new Error('Need a phone number. Ask the user for it.'); url = 'tel:' + a.phone.replace(/[^\d+]/g, ''); label = '📞 Call ' + a.phone; break;
     case 'whatsapp': url = 'https://wa.me/' + (a.phone || '').replace(/[^\d]/g, '') + (a.text ? '?text=' + enc(a.text) : ''); label = '💬 Open WhatsApp'; break;
+    case 'open_app': if (!window.SaazNative) throw new Error('Opening apps only works in the Android app.'); url = 'app:' + encodeURIComponent(a.query || ''); label = '📱 Open ' + (a.query || 'app'); break;
     case 'navigate': url = 'https://www.google.com/maps/dir/?api=1&destination=' + enc(a.query || ''); label = '🧭 Directions to ' + (a.query || ''); break;
     case 'open_url': if (!/^https?:\/\//.test(a.url || '')) throw new Error('Need a full https URL'); url = a.url; label = '🔗 Open link'; break;
     case 'search_google': url = 'https://www.google.com/search?q=' + enc(a.query || ''); label = '🔎 ' + (a.query || 'Search'); break;
@@ -215,7 +240,7 @@ function systemPrompt() {
   return `You are Saaz, a friendly personal voice assistant on the user's phone, like Alexa.
 User: ${settings.name || 'unknown name'}. City: ${settings.city || 'unknown (ask if needed for weather)'}. Time zone: ${tz}.
 You behave like Alexa or Siri: replies are spoken aloud, so answer in 1-3 short natural sentences, no markdown, no lists, no URLs, no emojis. Reply in the language the user speaks (English, Hindi, Urdu, Hinglish).
-For 'play X' use phone_action play_music (songs) or play_youtube (videos). For calls, WhatsApp, directions and timers use phone_action. After an action just confirm briefly, like: Playing Kun Faya Kun on YouTube.
+For 'play X' use phone_action play_music (songs) or play_youtube (videos). For calls, WhatsApp, opening apps, directions and timers ALWAYS call phone_action (never just say you did it). After an action just confirm briefly, like: Playing Kun Faya Kun on YouTube.
 Use the tools to manage to-dos and reminders; for reminders compute the exact local datetime with the correct offset.
 Use web search for weather, news, prices, cricket scores, prayer times, and anything current.
 A "morning brief" = greeting, today's weather in their city, 3 top headlines (India + world), and their open to-dos and today's reminders.`;
@@ -500,6 +525,7 @@ async function submit(text) {
 }
 $('#composer').onsubmit = e => { e.preventDefault(); submit($('#input').value); };
 document.querySelectorAll('#quick button').forEach(b => b.onclick = () => submit(b.dataset.q));
+document.querySelectorAll('.suggest button').forEach(b => b.onclick = () => { if (mode !== 'thinking') { $('#v-heard').textContent = '“' + b.dataset.q + '”'; voiceAsk(b.dataset.q); } });
 
 // ---------- voice (Siri/Alexa-style) ----------
 const NATIVE = window.SaazNative; // present inside the Android app
@@ -513,17 +539,79 @@ function setMode(m, status) {
 }
 
 let nativeSpoken = null;
-window.saazNativeSpoken = () => { const f = nativeSpoken; nativeSpoken = null; f?.(); };
-function speak(text, onDone) {
-  if (NATIVE && settings.speak && text) { nativeSpoken = onDone; NATIVE.speak(text.replace(/[*#_`]/g, ''), settings.lang); return; }
-  if (!settings.speak || !('speechSynthesis' in window) || !text) { onDone?.(); return; }
+window.saazNativeSpoken = () => { const f = nativeSpoken; f?.(); };
+let curAudio = null, speakToken = 0;
+function stopSpeaking() {
+  speakToken++;
+  if (curAudio) { curAudio.pause(); curAudio = null; }
+  nativeSpoken = null;
+  NATIVE ? NATIVE.stopSpeaking() : window.speechSynthesis?.cancel();
+}
+const clean = t => t.replace(/[*#_`~>]/g, '').replace(/https?:\/\/\S+/g, '').trim();
+function chunks(t, n = 190) {
+  const out = []; let cur = '';
+  for (const part of t.match(/[^.!?।]+[.!?।]*\s*/g) || [t]) {
+    if ((cur + part).length <= n) cur += part;
+    else { if (cur) out.push(cur.trim()); cur = part.length <= n ? part : ''; if (part.length > n) for (let i = 0; i < part.length; i += n) out.push(part.slice(i, i + n)); }
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+async function ttsClip(text) {
+  const r = await fetch('https://api.groq.com/openai/v1/audio/speech', { method: 'POST',
+    headers: { Authorization: 'Bearer ' + settings.groqKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'canopylabs/orpheus-v1-english', voice: settings.naturalVoice || 'hannah', input: text, response_format: 'wav' }) });
+  if (!r.ok) throw new Error('tts ' + r.status);
+  return URL.createObjectURL(await r.blob());
+}
+let naturalOffUntil = 0;
+// Natural human voice (Groq Orpheus). Falls back to the phone voice if it fails or the free limit is reached.
+async function speakNatural(text, onDone) {
+  const token = ++speakToken;
+  const parts = chunks(text);
+  let next = ttsClip(parts[0]);
+  for (let i = 0; i < parts.length; i++) {
+    let url;
+    try { url = await next; } catch (e) {
+      if (token !== speakToken) return;
+      if (/429/.test(e.message)) naturalOffUntil = Date.now() + 10 * 60 * 1000;
+      return speakPhone(parts.slice(i).join(' '), onDone);
+    }
+    if (token !== speakToken) return;
+    if (i + 1 < parts.length) next = ttsClip(parts[i + 1]);
+    await new Promise(res => {
+      const a = curAudio = new Audio(url);
+      a.onended = a.onerror = () => { URL.revokeObjectURL(url); res(); };
+      a.play().catch(res);
+    });
+    if (token !== speakToken) return;
+  }
+  curAudio = null; onDone?.();
+}
+function speakPhone(text, onDone) {
+  if (NATIVE) {
+    const done = () => { if (nativeSpoken === done) { nativeSpoken = null; onDone?.(); } };
+    nativeSpoken = done;
+    setTimeout(done, 4000 + text.length * 90); // safety net if the phone never reports the end of speech
+    NATIVE.speakWith ? NATIVE.speakWith(text, settings.lang, settings.phoneVoice || '') : NATIVE.speak(text, settings.lang); return;
+  }
+  if (!('speechSynthesis' in window)) { onDone?.(); return; }
   speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text.replace(/[*#_`]/g, ''));
-  u.lang = settings.lang; u.rate = 1.03;
-  const v = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-') === settings.lang);
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = settings.lang; u.rate = 1.02;
+  const vs = speechSynthesis.getVoices();
+  const v = vs.find(v => v.name === settings.phoneVoice) || vs.find(v => v.lang.replace('_', '-') === settings.lang && /natural|neural|online|google/i.test(v.name)) || vs.find(v => v.lang.replace('_', '-') === settings.lang);
   if (v) u.voice = v;
   u.onend = u.onerror = () => onDone?.();
   try { speechSynthesis.speak(u); } catch { onDone?.(); }
+}
+function speak(text, onDone) {
+  text = clean(text || '');
+  stopSpeaking();
+  if (!settings.speak || !text) { onDone?.(); return; }
+  const latin = !/[^\u0000-ɏ -⁯₹°]/.test(text);
+  if (settings.voiceMode === 'natural' && settings.groqKey && latin && text.length <= 900 && Date.now() > naturalOffUntil) return speakNatural(text, onDone);
+  speakPhone(text, onDone);
 }
 
 let rec = null;
@@ -531,18 +619,22 @@ function stopRec() { if (rec) { rec.onend = null; rec.onresult = null; try { rec
 
 // Listen for one command, then answer it.
 window.saazNativePartial = t => ($('#v-heard').textContent = '“' + t + '”');
-window.saazNativeResult = t => { if (mode === 'listening') voiceAsk(t); };
-window.saazNativeEnd = () => { if (mode === 'listening') backToIdle(); };
+window.saazNativeResult = t => { clearTimeout(listenWatch); if (mode === 'listening') voiceAsk(t); };
+window.saazNativeEnd = () => { clearTimeout(listenWatch); if (mode === 'listening') backToIdle(); };
 window.saazNativeToast = t => ($('#v-status').textContent = t);
 window.saazWake = () => { $('#tab-voice').click(); if (mode !== 'thinking') { beep(); listenCommand(); } };
+let listenWatch = null;
 function listenCommand(followUp = false) {
   if (NATIVE) {
-    NATIVE.stopSpeaking(); nativeSpoken = null;
+    stopSpeaking();
     setMode('listening', followUp ? 'Anything else?' : 'Listening…');
+    clearTimeout(listenWatch);
+    // If the phone's recognizer never answers, don't stay stuck: go back to waiting for "Saaz".
+    listenWatch = setTimeout(() => { if (mode === 'listening') { NATIVE.stopListening(); backToIdle(); } }, 15000);
     NATIVE.listen(settings.lang); return;
   }
   if (!SR) { setMode('idle', 'Voice needs Chrome on Android or Safari on iPhone. You can type in the Chat tab.'); return; }
-  stopRec(); window.speechSynthesis?.cancel();
+  stopRec(); stopSpeaking();
   const r = rec = new SR(); r.lang = settings.lang; r.interimResults = true; r.continuous = false;
   let finalText = '';
   setMode('listening', followUp ? 'Anything else?' : 'Listening…');
@@ -597,7 +689,7 @@ async function voiceAsk(text) {
 }
 
 orb.onclick = () => {
-  if (mode === 'speaking') { NATIVE ? NATIVE.stopSpeaking() : speechSynthesis.cancel(); nativeSpoken = null; backToIdle(); return; }
+  if (mode === 'speaking') { stopSpeaking(); backToIdle(); return; }
   if (mode === 'listening') { NATIVE ? NATIVE.stopListening() : stopRec(); backToIdle(); return; }
   if (mode === 'thinking') return;
   beep(); listenCommand();
@@ -609,6 +701,7 @@ if (!NATIVE && 'speechSynthesis' in window) speechSynthesis.getVoices();
 if (NATIVE) { document.body.classList.add('native'); $('#wake-label').innerHTML = 'Wake word: say <b>"Saaz"</b> anytime, even with the screen off'; }
 
 // ---------- start ----------
+$('#v-badge').textContent = { groq: 'Groq · free', gemini: 'Gemini · free', claude: 'Claude' }[settings.provider] || '';
 fillSettings(); $('#wake').checked = window.SaazNative ? window.SaazNative.wakeOn() : settings.wake !== false; renderHistory(); renderLists(); checkReminders();
 if (!({ groq: settings.groqKey, gemini: settings.geminiKey, claude: settings.key })[settings.provider]) { addMsg('note', 'Welcome! Open Settings and paste your free Groq key to get started.'); $('#v-reply').textContent = 'Welcome! First open Settings and paste your free Groq key.'; }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
