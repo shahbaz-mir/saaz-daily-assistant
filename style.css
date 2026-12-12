@@ -37,3 +37,26 @@ li .t{flex:1}
 li.done .t{text-decoration:line-through;color:var(--muted)}
 li button{background:none;border:0;color:var(--muted);font-size:16px}
 li small{color:var(--muted)}
+
+#view-voice{align-items:center;justify-content:center;text-align:center;gap:6px;padding:20px}
+#orb-wrap{height:240px;display:flex;align-items:center;justify-content:center}
+#orb{width:170px;height:170px;border-radius:50%;border:0;background:radial-gradient(circle at 35% 30%,#7dd3fc,#0284c7 60%,#0c4a6e);box-shadow:0 0 40px #0ea5e955;transition:transform .2s;position:relative}
+#orb span{position:absolute;inset:-14px;border-radius:50%;border:3px solid #38bdf8;opacity:0}
+#orb.listening{transform:scale(1.08);box-shadow:0 0 70px #22d3eeaa}
+#orb.listening span{animation:ring 1.2s infinite}
+#orb.thinking{animation:spin 1.4s linear infinite;background:conic-gradient(#38bdf8,#a78bfa,#38bdf8)}
+#orb.speaking{animation:talk .5s ease-in-out infinite alternate}
+#orb.wake{box-shadow:0 0 45px #a78bfaaa}
+#orb.wake span{border-color:#a78bfa;animation:ring 2.4s infinite}
+@keyframes ring{from{transform:scale(.9);opacity:.9}to{transform:scale(1.35);opacity:0}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes talk{from{transform:scale(1)}to{transform:scale(1.1)}}
+#v-status{color:var(--muted);margin:4px 0;font-size:15px}
+#v-heard{color:#7dd3fc;font-style:italic;min-height:1.4em;margin:0}
+#v-reply{font-size:19px;max-width:520px;min-height:2em;margin:6px 0;white-space:pre-wrap}
+#v-actions,#v-timers{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.act{background:#16a34a;color:#fff;border:0;border-radius:22px;padding:11px 18px;font-size:16px;font-weight:600;text-decoration:none}
+.timer{background:var(--card);border-radius:12px;padding:8px 14px;font-variant-numeric:tabular-nums}
+.timer.ring{background:#dc2626;animation:pulse 1s infinite}
+label.wake{margin-top:auto;justify-content:center;font-size:15px;color:var(--fg)}
+.msg .act{display:inline-block;margin-top:6px}

@@ -15,7 +15,7 @@ const $ = s => document.querySelector(s);
 const uid = () => Math.random().toString(36).slice(2, 9);
 
 // ---------- tabs ----------
-for (const name of ['chat', 'tasks', 'settings']) {
+for (const name of ['voice', 'chat', 'tasks', 'settings']) {
   $('#tab-' + name).onclick = () => {
     document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
     document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
@@ -112,6 +112,11 @@ const tools = [
     input_schema: { type: 'object', properties: {}, required: [], additionalProperties: false } },
   { name: 'delete_reminder', description: 'Delete a reminder by id.', strict: true,
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false } },
+  { name: 'phone_action', description: 'Do something on the phone: play_music or play_youtube (query), call (phone number), whatsapp (optional phone with country code, text), navigate (query = destination), open_url (url), search_google (query), set_timer (seconds, label), stop_timer. Use this whenever the user asks to play, call, message, open, navigate, or set a timer.', strict: true,
+    input_schema: { type: 'object', properties: {
+      action: { type: 'string', enum: ['play_music', 'play_youtube', 'call', 'whatsapp', 'navigate', 'open_url', 'search_google', 'set_timer', 'stop_timer'] },
+      query: { type: 'string' }, phone: { type: 'string' }, text: { type: 'string' }, url: { type: 'string' },
+      seconds: { type: 'number' }, label: { type: 'string' } }, required: ['action'], additionalProperties: false } },
   { type: 'web_search_20260318', name: 'web_search', max_uses: 5 },
 ];
 
@@ -124,9 +129,74 @@ function runTool(name, input) {
     case 'set_reminder': { const d = new Date(input.at); if (isNaN(d)) throw new Error('Invalid date'); const r = { id: uid(), text: input.text, at: d.toISOString(), fired: false }; reminders.push(r); save('reminders', reminders); return { ok: true, reminder: { ...r, local: d.toString() } }; }
     case 'list_reminders': return { reminders: reminders.filter(r => !r.fired).map(r => ({ ...r, local: new Date(r.at).toString() })) };
     case 'delete_reminder': { const n = reminders.length; reminders = reminders.filter(x => x.id !== input.id); if (reminders.length === n) throw new Error('No reminder with that id'); save('reminders', reminders); return { ok: true }; }
+    case 'phone_action': return phoneAction(input);
     default: throw new Error('Unknown tool ' + name);
   }
 }
+// ---------- phone actions (Alexa-style) ----------
+let pendingActions = [];
+const timers = [];
+function phoneAction(a) {
+  const enc = encodeURIComponent;
+  let url, label;
+  switch (a.action) {
+    case 'play_music': url = 'https://music.youtube.com/search?q=' + enc(a.query || ''); label = '▶ Play ' + (a.query || 'music'); break;
+    case 'play_youtube': url = 'https://www.youtube.com/results?search_query=' + enc(a.query || ''); label = '▶ ' + (a.query || 'YouTube'); break;
+    case 'call': if (!a.phone) throw new Error('Need a phone number. Ask the user for it.'); url = 'tel:' + a.phone.replace(/[^\d+]/g, ''); label = '📞 Call ' + a.phone; break;
+    case 'whatsapp': url = 'https://wa.me/' + (a.phone || '').replace(/[^\d]/g, '') + (a.text ? '?text=' + enc(a.text) : ''); label = '💬 Open WhatsApp'; break;
+    case 'navigate': url = 'https://www.google.com/maps/dir/?api=1&destination=' + enc(a.query || ''); label = '🧭 Directions to ' + (a.query || ''); break;
+    case 'open_url': if (!/^https?:\/\//.test(a.url || '')) throw new Error('Need a full https URL'); url = a.url; label = '🔗 Open link'; break;
+    case 'search_google': url = 'https://www.google.com/search?q=' + enc(a.query || ''); label = '🔎 ' + (a.query || 'Search'); break;
+    case 'set_timer': { const sec = Math.max(1, Math.round(a.seconds || 0)); addTimer(sec, a.label || 'Timer'); return { ok: true, timer_seconds: sec }; }
+    case 'stop_timer': stopTimers(); return { ok: true };
+    default: throw new Error('Unknown action');
+  }
+  pendingActions.push({ url, label });
+  return { ok: true, note: 'A button was shown and the phone will try to open it.' };
+}
+function showActions(container) {
+  const acts = pendingActions; pendingActions = [];
+  for (const { url, label } of acts) {
+    const a = document.createElement('a'); a.className = 'act'; a.href = url; a.textContent = label;
+    if (url.startsWith('http')) { a.target = '_blank'; a.rel = 'noopener'; }
+    container.append(a);
+  }
+  // Try to open the first one automatically; if the phone blocks it, the button stays.
+  if (acts[0]) { try { const w = window.open(acts[0].url, acts[0].url.startsWith('http') ? '_blank' : '_self'); if (!w && !acts[0].url.startsWith('http')) location.href = acts[0].url; } catch {} }
+  return acts.length;
+}
+let audioCtx;
+function beep(freq = 880) {
+  try {
+    audioCtx ??= new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = freq; o.connect(g); g.connect(audioCtx.destination);
+    g.gain.setValueAtTime(0.25, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.3);
+    o.start(); o.stop(audioCtx.currentTime + 0.3);
+  } catch {}
+}
+function addTimer(sec, label) { timers.push({ id: uid(), label, end: Date.now() + sec * 1000, ringing: false }); renderTimers(); }
+function stopTimers() { timers.length = 0; renderTimers(); }
+function renderTimers() {
+  const box = $('#v-timers'); box.innerHTML = '';
+  for (const t of timers) {
+    const left = Math.max(0, Math.round((t.end - Date.now()) / 1000));
+    const d = document.createElement('div'); d.className = 'timer' + (t.ringing ? ' ring' : '');
+    d.textContent = `⏱ ${t.label} ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` + (t.ringing ? '  (tap to stop)' : '');
+    d.onclick = () => { timers.splice(timers.indexOf(t), 1); renderTimers(); };
+    box.append(d);
+  }
+}
+setInterval(() => {
+  for (const t of timers) {
+    if (!t.ringing && Date.now() >= t.end) {
+      t.ringing = true; speak(`${t.label} is done!`);
+      if ('Notification' in window && Notification.permission === 'granted') navigator.serviceWorker?.getRegistration().then(r => r?.showNotification('Saaz timer', { body: t.label + ' is done' }));
+    }
+    if (t.ringing) beep();
+  }
+  if (timers.length) renderTimers();
+}, 1000);
 
 // ---------- Claude ----------
 let client = null;
@@ -139,7 +209,8 @@ function systemPrompt() {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return `You are Saaz, a friendly personal voice assistant on the user's phone, like Alexa.
 User: ${settings.name || 'unknown name'}. City: ${settings.city || 'unknown (ask if needed for weather)'}. Time zone: ${tz}.
-Replies are usually read aloud, so keep them short and conversational (1-4 sentences), no markdown, no tables, no URLs unless asked.
+You behave like Alexa or Siri: replies are spoken aloud, so answer in 1-3 short natural sentences, no markdown, no lists, no URLs, no emojis. Reply in the language the user speaks (English, Hindi, Urdu, Hinglish).
+For 'play X' use phone_action play_music (songs) or play_youtube (videos). For calls, WhatsApp, directions and timers use phone_action. After an action just confirm briefly, like: Playing Kun Faya Kun on YouTube.
 Use the tools to manage to-dos and reminders; for reminders compute the exact local datetime with the correct offset.
 Use web search for weather, news, prices, cricket scores, prayer times, and anything current.
 A "morning brief" = greeting, today's weather in their city, 3 top headlines (India + world), and their open to-dos and today's reminders.`;
@@ -313,45 +384,121 @@ function renderHistory() {
 }
 
 let busy = false;
-async function submit(text) {
-  text = text.trim(); if (!text || busy) return;
-  busy = true; $('#input').value = '';
-  addMsg('user', text); const thinking = addMsg('bot', '…');
+async function askAny(text, onStatus) {
+  if (busy) return 'One moment, I am still working on the last request.';
+  busy = true;
   const gem = settings.provider === 'gemini';
   const before = history.length, gBefore = gHistory.length;
-  try {
-    const reply = gem ? await askGemini(text, t => (thinking.textContent = '… ' + t)) : await ask(text);
-    thinking.textContent = reply; speak(reply);
-  } catch (e) {
-    history = history.slice(0, before); gHistory = gHistory.slice(0, gBefore); // drop the failed turn so history stays valid
-    thinking.textContent = '⚠️ ' + (e.status === 401 ? 'Your API key looks wrong. Check Settings.' : e.message);
-  } finally {
-    trimHistory(); trimGHistory(); save('history', history); save('gHistory', gHistory); busy = false;
-  }
+  try { return gem ? await askGemini(text, onStatus) : await ask(text); }
+  catch (e) {
+    history = history.slice(0, before); gHistory = gHistory.slice(0, gBefore);
+    pendingActions = [];
+    return e.status === 401 ? 'Your API key looks wrong. Please check Settings.' : 'Sorry, ' + e.message;
+  } finally { trimHistory(); trimGHistory(); save('history', history); save('gHistory', gHistory); busy = false; }
+}
+async function submit(text) {
+  text = text.trim(); if (!text || busy) return;
+  $('#input').value = '';
+  addMsg('user', text); const thinking = addMsg('bot', '…');
+  const reply = await askAny(text, t => (thinking.textContent = '… ' + t));
+  thinking.textContent = reply; showActions(thinking); speak(reply);
 }
 $('#composer').onsubmit = e => { e.preventDefault(); submit($('#input').value); };
 document.querySelectorAll('#quick button').forEach(b => b.onclick = () => submit(b.dataset.q));
 
-// ---------- voice ----------
-function speak(text) {
-  if (!settings.speak || !('speechSynthesis' in window)) return;
-  speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text); u.lang = settings.lang;
-  speechSynthesis.speak(u);
-}
+// ---------- voice (Siri/Alexa-style) ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-$('#mic').onclick = () => {
-  if (!SR) return addMsg('note', 'Voice input is not supported in this browser. Try Chrome on Android or Safari on iPhone.');
-  speechSynthesis?.cancel();
-  const rec = new SR(); rec.lang = settings.lang; rec.interimResults = false;
-  $('#mic').classList.add('listening');
-  rec.onresult = e => submit(e.results[0][0].transcript);
-  rec.onerror = e => addMsg('note', 'Mic error: ' + e.error);
-  rec.onend = () => $('#mic').classList.remove('listening');
-  rec.start();
+const orb = $('#orb');
+let mode = 'idle'; // idle | wake | listening | thinking | speaking
+const wakeOn = () => $('#wake').checked && !!SR;
+function setMode(m, status) {
+  mode = m; orb.className = m === 'idle' ? '' : m;
+  $('#v-status').textContent = status ?? ({ idle: 'Tap the circle and speak', wake: 'Say "Saaz"…', listening: 'Listening…', thinking: 'Thinking…', speaking: 'Speaking… (tap to stop)' })[m];
+}
+
+function speak(text, onDone) {
+  if (!settings.speak || !('speechSynthesis' in window) || !text) { onDone?.(); return; }
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text.replace(/[*#_`]/g, ''));
+  u.lang = settings.lang; u.rate = 1.03;
+  const v = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-') === settings.lang);
+  if (v) u.voice = v;
+  u.onend = u.onerror = () => onDone?.();
+  try { speechSynthesis.speak(u); } catch { onDone?.(); }
+}
+
+let rec = null;
+function stopRec() { if (rec) { rec.onend = null; rec.onresult = null; try { rec.abort(); } catch {} rec = null; } }
+
+// Listen for one command, then answer it.
+function listenCommand(followUp = false) {
+  if (!SR) { setMode('idle', 'Voice needs Chrome on Android or Safari on iPhone. You can type in the Chat tab.'); return; }
+  stopRec(); speechSynthesis?.cancel();
+  const r = rec = new SR(); r.lang = settings.lang; r.interimResults = true; r.continuous = false;
+  let finalText = '';
+  setMode('listening', followUp ? 'Anything else?' : 'Listening…');
+  r.onresult = e => {
+    const t = [...e.results].map(x => x[0].transcript).join('');
+    $('#v-heard').textContent = '“' + t + '”';
+    if (e.results[e.results.length - 1].isFinal) finalText = t;
+  };
+  r.onerror = e => { if (e.error === 'not-allowed') { $('#wake').checked = false; setMode('idle', 'Please allow the microphone for this site.'); } };
+  r.onend = () => { rec = null; if (finalText.trim()) voiceAsk(finalText); else backToIdle(); };
+  try { r.start(); } catch { backToIdle(); }
+}
+
+function backToIdle() { if (wakeOn()) startWake(); else setMode('idle'); }
+
+// Wake word: listen continuously while the app is open, and wake up on "Saaz" (or "Hey Saaz").
+const WAKE = /(?:\b(?:hey|hi|ok|okay|hello)\s+)?\b(saaz|saz|saaj|saj|sauce|saas|sas|says|sars|soz|sons|alexa)\b|साज़|साज|ساز/i;
+function startWake() {
+  if (!wakeOn()) return setMode('idle');
+  stopRec();
+  const r = rec = new SR(); r.lang = settings.lang; r.interimResults = true; r.continuous = true;
+  setMode('wake');
+  r.onresult = e => {
+    const res = e.results[e.results.length - 1]; const t = res[0].transcript;
+    const m = t.match(WAKE);
+    if (!m) return;
+    const rest = t.slice(m.index + m[0].length).replace(/^[\s,.!?]+/, '').trim();
+    if (!res.isFinal && rest.split(/\s+/).filter(Boolean).length < 2) { stopRec(); beep(); listenCommand(); return; } // "Saaz" alone: wake now
+    if (res.isFinal) { stopRec(); beep(); rest ? ($('#v-heard').textContent = '“' + rest + '”', voiceAsk(rest)) : listenCommand(); }
+  };
+  r.onerror = e => { if (e.error === 'not-allowed') { $('#wake').checked = false; setMode('idle', 'Please allow the microphone for this site.'); } };
+  r.onend = () => { if (rec === r) rec = null; if (wakeOn() && mode === 'wake') setTimeout(() => mode === 'wake' && startWake(), 250); }; // phones stop listening often; restart
+  try { r.start(); } catch {}
+}
+
+async function voiceAsk(text) {
+  stopRec();
+  setMode('thinking'); $('#v-reply').textContent = ''; $('#v-actions').innerHTML = '';
+  addMsg('user', text); const bubble = addMsg('bot', '…');
+  const reply = await askAny(text, t => setMode('thinking', t));
+  bubble.textContent = reply; $('#v-reply').textContent = reply;
+  const opened = showActions($('#v-actions'));
+  setMode('speaking');
+  speak(reply, () => {
+    if (mode !== 'speaking') return;
+    if (opened || /^sorry/i.test(reply)) backToIdle(); else listenCommand(true); // follow-up, like Alexa
+  });
+}
+
+orb.onclick = () => {
+  if (mode === 'speaking') { speechSynthesis.cancel(); backToIdle(); return; }
+  if (mode === 'listening') { stopRec(); backToIdle(); return; }
+  if (mode === 'thinking') return;
+  beep(); listenCommand();
 };
+$('#wake').onchange = () => { settings.wake = $('#wake').checked; save('settings', settings); wakeOn() ? startWake() : (stopRec(), setMode('idle')); };
+document.addEventListener('visibilitychange', () => { if (document.hidden) { stopRec(); if (mode === 'wake' || mode === 'listening') setMode('idle'); } else if (mode === 'idle') backToIdle(); });
+$('#mic').onclick = () => { $('#tab-voice').click(); orb.click(); };
+if ('speechSynthesis' in window) speechSynthesis.getVoices();
 
 // ---------- start ----------
-fillSettings(); renderHistory(); renderLists(); checkReminders();
-if (settings.provider === 'gemini' ? !settings.geminiKey : !settings.key) addMsg('note', 'Welcome! Open Settings and paste your free Gemini key to get started.');
+fillSettings(); $('#wake').checked = settings.wake !== false; renderHistory(); renderLists(); checkReminders();
+if (settings.provider === 'gemini' ? !settings.geminiKey : !settings.key) { addMsg('note', 'Welcome! Open Settings and paste your free Gemini key to get started.'); $('#v-reply').textContent = 'Welcome! First open Settings and paste your free Gemini key.'; }
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+setMode('idle');
+// Opened from a Siri Shortcut / home-screen shortcut with ?listen=1: start listening right away.
+if (new URLSearchParams(location.search).has('listen')) { listenCommand(); window.history.replaceState(null, '', location.pathname); }
+else if (wakeOn()) startWake();

@@ -33,3 +33,20 @@ Commit the rebuilt `app.js`; GitHub Pages serves the repo root.
 ## Limits
 - Reminders fire only while the app is open (or recently open) on the phone. Phones stop web apps in the background.
 - The free Gemini tier has daily limits; if you hit one, wait and try again. Claude usage is billed to your Claude API account.
+
+## Talk to it like Siri / Alexa
+- **Voice tab**: tap the big circle and speak. Saaz answers out loud and keeps listening for a follow-up.
+- **Wake word**: with *Wake word* switched on and the app open on screen, just say **"Saaz"** (or "Hey Saaz, play Kun Faya Kun").
+- **Actions**: "play …" (YouTube / YouTube Music), "call +91…", "WhatsApp …", "directions to …", "set a 10 minute timer".
+- **Open with a link that starts listening**: `https://shahbaz-mir.github.io/saaz-daily-assistant/?listen=1`
+
+### "Hey Siri, Saaz" (iPhone)
+1. Open the **Shortcuts** app → **+** → *Add Action* → search **Open URLs**.
+2. Paste `https://shahbaz-mir.github.io/saaz-daily-assistant/?listen=1`.
+3. Rename the shortcut to **Saaz** → Done.
+4. Now say **"Hey Siri, Saaz"**. Saaz opens and starts listening (tap the circle if iPhone asks for a tap first).
+
+### "Hey Google, open Saaz" (Android)
+Install the app to your home screen (Chrome ⋮ → *Install app*), then say "Hey Google, open Saaz".
+
+Note: web apps can't listen when the phone is locked or the app is closed. The wake word works while Saaz is open on screen.

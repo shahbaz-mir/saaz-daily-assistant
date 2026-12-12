@@ -15,14 +15,25 @@
 <header>
   <h1>Saaz</h1>
   <nav>
-    <button id="tab-chat" class="tab active">Chat</button>
+    <button id="tab-voice" class="tab active">Voice</button>
+    <button id="tab-chat" class="tab">Chat</button>
     <button id="tab-tasks" class="tab">Tasks</button>
     <button id="tab-settings" class="tab">Settings</button>
   </nav>
 </header>
 
 <main>
-  <section id="view-chat" class="view active">
+  <section id="view-voice" class="view active">
+    <div id="orb-wrap"><button id="orb" aria-label="Talk to Saaz"><span></span></button></div>
+    <p id="v-status">Tap the circle and speak</p>
+    <p id="v-heard"></p>
+    <p id="v-reply"></p>
+    <div id="v-actions"></div>
+    <div id="v-timers"></div>
+    <label class="row wake"><input id="wake" type="checkbox"><span>Wake word: just say <b>"Saaz"</b> (while the app is open)</span></label>
+  </section>
+
+  <section id="view-chat" class="view">
     <div id="messages"></div>
     <div id="quick">
       <button data-q="Give me my morning brief">Morning brief</button>
