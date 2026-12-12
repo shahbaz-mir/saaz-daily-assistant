@@ -31,12 +31,14 @@ import java.util.regex.Pattern;
 public class WakeService extends Service implements RecognitionListener {
     static final String TAG = "SaazWake";
     static final String EXTRA_WAKE = "saaz_wake";
+    static final String EXTRA_STOP = "saaz_stop";
     static final String ACTION_PAUSE = "pause", ACTION_RESUME = "resume";
     static final String CH_LISTEN = "listen", CH_WAKE = "wake";
     static final int NOTE_ID = 1, WAKE_NOTE_ID = 2;
 
     // Words the small Indian-English model knows that "Saaz" is usually heard as.
-    static final String GRAMMAR = "[\"saas\", \"sauce\", \"sass\", \"sars\", \"saz\", \"sas\", \"sauz\", \"saj\", \"saaj\", \"hey\", \"[unk]\"]";
+    static final String GRAMMAR = "[\"saas\", \"sauce\", \"sass\", \"sars\", \"saz\", \"sas\", \"sauz\", \"saj\", \"saaj\", \"hey\", \"stop\", \"cancel\", \"enough\", \"quiet\", \"[unk]\"]";
+    static final Pattern STOP = Pattern.compile("\\b(stop|cancel|enough|quiet)\\b");
     static final Pattern WAKE = Pattern.compile("\\b(saas|sauce|sass|sars|saz|sas|sauz|saj|saaj)\\b");
 
     private static boolean running = false;
@@ -125,6 +127,16 @@ public class WakeService extends Service implements RecognitionListener {
         if (paused) return;
         try {
             String text = new JSONObject(json).optString(key, "");
+            // While Saaz is on screen and talking, "stop" interrupts it.
+            if (MainActivity.visible && STOP.matcher(text).find()) {
+                long now = System.currentTimeMillis();
+                if (now - lastWake < 1500) return;
+                lastWake = now;
+                Intent i = new Intent(this, MainActivity.class).putExtra(EXTRA_STOP, true)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                try { startActivity(i); } catch (Exception ignored) {}
+                return;
+            }
             if (!WAKE.matcher(text).find()) return;
             long now = System.currentTimeMillis();
             if (now - lastWake < 3000) return;

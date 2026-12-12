@@ -193,6 +193,7 @@ function runTool(name, input) {
     case 'phone_action': return phoneAction(input);
     case 'get_weather': return getWeather(input.place);
     case 'find_contact': {
+      if (window.SaazNative && !window.SaazNative.findContacts) { window.SaazNative.checkUpdate?.(); $('#tab-settings').click(); throw new Error('Your Saaz app is an older version without contacts. Tell the user: open Settings, tap Check for updates, then Install.'); }
       if (!window.SaazNative?.findContacts) throw new Error('Contacts only work in the Android app.');
       const r = window.SaazNative.findContacts(input.name || '');
       if (r === 'NO_PERMISSION') { window.SaazNative.requestPerm('contacts'); throw new Error('Contacts permission is off. I asked for it; tap Allow and try again.'); }
@@ -795,8 +796,11 @@ function startWake() {
   try { r.start(); } catch {}
 }
 
+const STOP_WORDS = /^\s*(stop|ok|okay|ok thanks|thanks|thank you|bas|bas karo|ruk|ruko|ruk jao|chup|chup karo|band karo|cancel|enough|no thanks|nothing|kuch nahi|rehne do|shukriya|धन्यवाद|शुक्रिया|बस|रुको|रुक जाओ|चुप|चुप करो|बंद करो|ओके|कुछ नहीं|रहने दो)[\s.!,]*$/i;
+window.saazStop = () => { if (mode === 'speaking' || mode === 'listening' || mode === 'thinking') { stopSpeaking(); window.SaazNative?.stopListening(); $('#v-reply').textContent = ''; backToIdle(); } };
 async function voiceAsk(text) {
   stopRec();
+  if (STOP_WORDS.test(text)) { stopSpeaking(); $('#v-heard').textContent = ''; backToIdle(); return; } // "stop", "bas", "ok" ends the conversation
   // Drop a leading wake word ("Saaz, what's the time"); if only the wake word was said, just listen.
   const w = text.match(WAKE);
   if (w && w.index < 3) { text = text.slice(w.index + w[0].length).replace(/^[\s,.!?]+/, '').trim(); if (!text) { listenCommand(); return; } }
@@ -806,6 +810,7 @@ async function voiceAsk(text) {
   bubble.textContent = reply; $('#v-reply').textContent = reply;
   const opened = showActions($('#v-actions'));
   setMode('speaking');
+  NATIVE?.idle(); // listen for "stop" or "Saaz" while talking
   speak(reply, () => {
     if (mode !== 'speaking') return;
     if (opened || /^sorry/i.test(reply)) backToIdle(); else listenCommand(true); // follow-up, like Alexa

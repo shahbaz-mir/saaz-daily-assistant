@@ -33,6 +33,7 @@ public class MainActivity extends Activity {
     static final String APP_URL = "https://shahbaz-mir.github.io/saaz-daily-assistant/?app=android";
     static final String APP_HOST = "shahbaz-mir.github.io";
 
+    static boolean visible = false;
     private WebView web;
     private TextToSpeech tts;
     private boolean ttsReady = false;
@@ -145,6 +146,7 @@ public class MainActivity extends Activity {
 
     private void handleIntent(Intent intent) {
         if (intent == null) return;
+        if (intent.getBooleanExtra(WakeService.EXTRA_STOP, false)) { js("window.saazStop && window.saazStop()"); return; }
         boolean wake = intent.getBooleanExtra(WakeService.EXTRA_WAKE, false) || Intent.ACTION_ASSIST.equals(intent.getAction());
         if (!wake) return;
         if (pageReady) js("window.saazWake && window.saazWake()"); else wakePending = true;
@@ -153,9 +155,13 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        visible = true;
         if (pageReady) js("window.saazPermsChanged && window.saazPermsChanged()");
         if (Prefs.wakeOn(this) && hasMic()) WakeService.start(this);
     }
+
+    @Override
+    protected void onPause() { visible = false; super.onPause(); }
 
     @Override
     public void onBackPressed() {
