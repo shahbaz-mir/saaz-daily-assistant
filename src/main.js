@@ -16,6 +16,7 @@ const $ = s => document.querySelector(s);
 const uid = () => Math.random().toString(36).slice(2, 9);
 
 // ---------- tabs ----------
+$('#tab-alarm').onclick = () => { if (window.SaazNative?.showAlarms) window.SaazNative.showAlarms(); else $('#tab-tasks').click(); };
 for (const name of ['voice', 'chat', 'tasks', 'settings']) {
   $('#tab-' + name).onclick = () => {
     document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
@@ -168,7 +169,7 @@ function runTool(name, input) {
     case 'get_weather': return getWeather(input.place);
     case 'read_notifications': {
       if (!window.SaazNative?.notifications) throw new Error('Reading notifications only works in the Android app.');
-      if (permState().notifread === false) { window.SaazNative.requestPerm('notifread'); throw new Error('Notification access is off. I opened the setting: turn on Saaz, then ask again.'); }
+      if (permState().notifread === false) { $('#tab-settings').click(); askPerm('notifread'); throw new Error('Notification access is off. I opened the steps on screen: follow them, then ask again.'); }
       const list = JSON.parse(window.SaazNative.notifications(input.app || ''));
       return { count: list.length, notifications: list.map(n => ({ ...n, time: new Date(n.time).toLocaleString() })) };
     }
@@ -790,7 +791,7 @@ function blob(cx, cy, R, t, seed, amp, color) {
     i ? octx.lineTo(x, y) : octx.moveTo(x, y);
   }
   const g = octx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.1, cx, cy, R * 1.2);
-  g.addColorStop(0, '#ffffff77'); g.addColorStop(0.25, color + 'ee'); g.addColorStop(1, color + '00');
+  g.addColorStop(0, '#ffffff55'); g.addColorStop(0.3, color + 'bb'); g.addColorStop(1, color + '00');
   octx.fillStyle = g; octx.fill();
 }
 let lastFrame = 0;
@@ -854,7 +855,7 @@ function renderPerms() {
     const row = document.createElement('div'); row.className = 'perm' + (ok ? ' ok' : '');
     row.innerHTML = `<span class="pi">${icon}</span><span class="pt"><b>${title}</b><small>${why}</small></span>`;
     const b = document.createElement('button'); b.className = 'pill' + (ok ? ' done' : ''); b.textContent = ok ? '✓' : 'Allow';
-    b.onclick = () => window.SaazNative.requestPerm(k);
+    b.onclick = () => askPerm(k);
     row.append(b); box.append(row);
   }
   $('#perm-all').style.display = missing ? '' : 'none';
@@ -865,9 +866,25 @@ let permQueue = [];
 window.saazPermsChanged = () => {
   const missing = renderPerms();
   if (permQueue.length) { const st = permState(); while (permQueue.length && st[permQueue[0]] !== false) permQueue.shift(); if (permQueue.length) setTimeout(() => window.SaazNative.requestPerm(permQueue.shift()), 400); }
-  if (missing === 0) $('#setup')?.classList.remove('show');
+  if (missing === 0) { $('#setup')?.classList.remove('show'); $('#guide')?.classList.remove('show'); }
+  else if (allowAllRunning && !permQueue.length && permState().notifread === false) { allowAllRunning = false; $('#setup').classList.remove('show'); save('setupSeen', true); askPerm('notifread'); }
 };
-function allowAll() { const st = permState(); permQueue = PERMS.map(p => p[0]).filter(k => st[k] === false); if (permQueue.length) window.SaazNative.requestPerm(permQueue.shift()); }
+// Android blocks some permissions for apps installed outside the Play Store until "Allow restricted settings" is turned on.
+function askPerm(k) {
+  if (k === 'notifread' && !load('restrictedOk', false)) { $('#guide').classList.add('show'); return; }
+  window.SaazNative.requestPerm(k);
+}
+$('#guide-open').onclick = () => window.SaazNative?.requestPerm('app');
+$('#guide-then').onclick = () => { save('restrictedOk', true); $('#guide').classList.remove('show'); window.SaazNative?.requestPerm('notifread'); };
+$('#guide-close').onclick = () => $('#guide').classList.remove('show');
+let allowAllRunning = false;
+function allowAll() {
+  allowAllRunning = true;
+  const st = permState();
+  permQueue = PERMS.map(p => p[0]).filter(k => st[k] === false && k !== 'notifread');
+  if (permQueue.length) window.SaazNative.requestPerm(permQueue.shift());
+  else if (st.notifread === false) askPerm('notifread');
+}
 if (window.SaazNative?.permStatus) {
   document.body.classList.add('native');
   $('#perm-card').style.display = '';
