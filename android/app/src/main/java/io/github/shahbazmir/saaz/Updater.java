@@ -19,6 +19,7 @@ import java.util.regex.Pattern;
 /** Checks GitHub for a newer Saaz build and offers a one-tap download. (The screens update by themselves from the web.) */
 final class Updater {
     static final String API = "https://api.github.com/repos/shahbaz-mir/saaz-daily-assistant/releases/tags/android-latest";
+    static final String VER = "https://github.com/shahbaz-mir/saaz-daily-assistant/releases/download/android-latest/version.txt";
     static final String APK = "https://github.com/shahbaz-mir/saaz-daily-assistant/releases/download/android-latest/Saaz.apk";
     private static long lastCheck = 0;
 
@@ -38,11 +39,9 @@ final class Updater {
         lastCheck = now;
         new Thread(() -> {
             try {
-                HttpURLConnection con = (HttpURLConnection) new URL(API).openConnection();
-                con.setRequestProperty("Accept", "application/vnd.github+json");
-                con.setConnectTimeout(10000); con.setReadTimeout(10000);
-                StringBuilder sb = new StringBuilder();
-                try (BufferedReader r = new BufferedReader(new InputStreamReader(con.getInputStream()))) { String l; while ((l = r.readLine()) != null) sb.append(l); }
+                // version.txt is a plain file (no API rate limit, which mobile networks often hit); the API is the fallback.
+                String sb;
+                try { sb = get(VER); } catch (Exception e) { sb = get(API); }
                 Matcher m = Pattern.compile("Build (\\d+)").matcher(sb);
                 if (!m.find()) { if (cb != null) cb.done("error"); return; }
                 long latest = Long.parseLong(m.group(1));
@@ -89,6 +88,17 @@ final class Updater {
             if (android.os.Build.VERSION.SDK_INT >= 33) c.getApplicationContext().registerReceiver(done, f, Context.RECEIVER_EXPORTED);
             else c.getApplicationContext().registerReceiver(done, f);
         } catch (Exception e) { open(c); }
+    }
+
+    static String get(String url) throws Exception {
+        HttpURLConnection con = (HttpURLConnection) new URL(url + (url.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis()).openConnection();
+        con.setRequestProperty("Accept", "application/vnd.github+json, text/plain");
+        con.setRequestProperty("User-Agent", "Saaz-Android");
+        con.setUseCaches(false);
+        con.setConnectTimeout(15000); con.setReadTimeout(15000);
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(con.getInputStream()))) { String l; while ((l = r.readLine()) != null) sb.append(l); }
+        return sb.toString();
     }
 
     static void open(Context c) {

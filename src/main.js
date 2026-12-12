@@ -1076,7 +1076,13 @@ $('#ver-text').textContent = (window.SaazNative?.appVersion ? 'App ' + window.Sa
 window.saazUpdateStatus = st => {
   const el = $('#update-msg');
   if (st.startsWith('update:')) { el.innerHTML = ''; const b = document.createElement('button'); b.className = 'btn-grad'; b.type = 'button'; b.textContent = '⬇️ Install update (build ' + st.slice(7) + ')'; b.onclick = () => { window.SaazNative.downloadUpdate(); el.textContent = 'Downloading… tap Install when Android asks.'; }; el.append(b); }
-  else el.textContent = st === 'latest' ? "✓ You're on the latest version." : "Couldn't check right now. Try again later.";
+  else if (st === 'latest') el.textContent = "✓ You're on the latest version.";
+  else { // check failed (often GitHub's limit on mobile networks): let them download the newest app anyway
+    el.innerHTML = '<div>Could not check automatically. You can still get the newest app:</div>';
+    const b = document.createElement('button'); b.className = 'btn-grad'; b.type = 'button'; b.textContent = '⬇️ Download latest Saaz';
+    b.onclick = () => { window.SaazNative.downloadUpdate(); el.textContent = 'Downloading (about 75 MB)… when it finishes, tap Install. Keep Saaz open till then.'; };
+    el.append(b);
+  }
 };
 $('#check-update').onclick = () => {
   if (window.SaazNative?.checkUpdate) { $('#update-msg').textContent = 'Checking…'; window.SaazNative.checkUpdate(); }
