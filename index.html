@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=202612131628">
+<link rel="stylesheet" href="style.css?v=202612131635">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Sora:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
@@ -119,6 +119,13 @@
       <label>City (used if location is off) <input id="set-city" placeholder="e.g. Srinagar"></label>
       <div class="field-title">Known faces · only on this phone</div>
       <div id="faces-list"></div>
+      <details class="howto" id="face-add"><summary>➕ Add a person from photos</summary>
+        <label>Name <input id="face-name" type="text" placeholder="Arman" autocomplete="off"></label>
+        <label>Who is it? <small>(optional)</small> <input id="face-about" type="text" placeholder="malik ke saath rehte hain" autocomplete="off"></label>
+        <label>Photos <small>(3-10 clear photos of the face, different angles)</small> <input id="face-files" type="file" accept="image/*" multiple></label>
+        <button id="face-train" class="btn-grad" type="button">🧠 Train</button>
+        <p class="hint" id="face-msg">Photos are read on this phone and never uploaded. Only add people who are OK with it.</p>
+      </details>
       <label>Train passengers (for IRCTC booking) <textarea id="set-passengers" rows="3" placeholder="One per line: Name, age, gender, berth&#10;e.g. Shahbaz Akhtar, 28, M, Lower"></textarea></label>
     
           </div>
@@ -417,6 +424,6 @@
 </nav>
 <svg width="0" height="0" style="position:absolute"><defs><linearGradient id="tg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fdba74"/><stop offset=".55" stop-color="#f97316"/><stop offset="1" stop-color="#e11d48"/></linearGradient></defs></svg>
 
-<script type="module" src="app.js?v=202612131628"></script>
+<script type="module" src="app.js?v=202612131635"></script>
 </body>
 </html>

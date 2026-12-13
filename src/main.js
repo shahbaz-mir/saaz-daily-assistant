@@ -934,11 +934,49 @@ function renderFaces() {
     const row = document.createElement('div'); row.className = 'perm';
     row.innerHTML = `<span class="pi">${f.thumb ? `<img alt="" src="${f.thumb}">` : esc1(f.name.trim()[0] || '?').toUpperCase()}</span><span class="pt"><b></b><small>${f.desc.length} photo${f.desc.length > 1 ? 's' : ''} · ${new Date(f.at).toLocaleDateString()}</small></span>`;
     row.querySelector('b').textContent = f.name;
+    if (f.about) { const sm = document.createElement('small'); sm.textContent = ' · ' + f.about; row.querySelector('.pt small').append(sm); }
+    const ed = document.createElement('button'); ed.className = 'pill'; ed.textContent = 'Edit';
+    ed.onclick = () => { $('#face-add').open = true; $('#face-name').value = f.name; $('#face-about').value = f.about || ''; $('#face-msg').textContent = 'Change the name / note, or pick more photos of ' + f.name + ', then tap Train.'; faceEditing = f; $('#face-name').focus(); };
     const b = document.createElement('button'); b.className = 'pill'; b.textContent = 'Delete';
-    b.onclick = () => { faces = faces.filter(x => x !== f); save('faces', faces); renderFaces(); };
-    row.append(b); box.append(row);
+    b.onclick = () => { if (!confirm('Forget ' + f.name + '?')) return; faces = faces.filter(x => x !== f); save('faces', faces); renderFaces(); };
+    row.append(ed, b); box.append(row);
   }
 }
+// ---- Face database: add a person from gallery photos ("training" = one face fingerprint per photo, kept on the phone) ----
+let faceEditing = null;
+function loadImg(file) { return new Promise((res, rej) => { const u = URL.createObjectURL(file), i = new Image(); i.onload = () => { URL.revokeObjectURL(u); res(i); }; i.onerror = () => { URL.revokeObjectURL(u); rej(new Error('bad image')); }; i.src = u; }); }
+async function trainFromPhotos() {
+  const msg = $('#face-msg'), name = $('#face-name').value.trim(), about = $('#face-about').value.trim(), files = [...($('#face-files').files || [])];
+  if (!name) { msg.textContent = 'Pehle naam likho.'; return; }
+  if (!files.length && !faceEditing) { msg.textContent = 'Kam se kam 1 photo chuno (3-10 best).'; return; }
+  const btn = $('#face-train'); btn.disabled = true;
+  try {
+    let f = faceEditing || faces.find(x => x.name.toLowerCase() === name.toLowerCase());
+    const descs = []; let thumb = '', skipped = 0, i = 0;
+    if (files.length) { msg.textContent = 'Model load ho raha hai…'; await loadFaceApi(); }
+    for (const file of files.slice(0, 15)) {
+      i++; msg.textContent = `Photo ${i}/${Math.min(files.length, 15)} padh raha hoon…`;
+      try {
+        const img = await loadImg(file), c = document.createElement('canvas'), k = Math.min(1, 800 / Math.max(img.width, img.height));
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        const found = await facesIn(c, 416);
+        if (!found.length) { skipped++; continue; }
+        const big = found.sort((a, b) => b.detection.box.area - a.detection.box.area)[0]; // the main face in the photo
+        // a photo of someone else by mistake: skip it if it doesn't match the others
+        if (descs.length && Math.min(...descs.map(d => fdist(d, big.descriptor))) > 0.65) { skipped++; continue; }
+        descs.push(Array.from(big.descriptor));
+        if (!thumb) { const bx = big.detection.box, pad = bx.width * 0.25, t = document.createElement('canvas'); t.width = t.height = 96; t.getContext('2d').drawImage(c, bx.x - pad, bx.y - pad, bx.width + 2 * pad, bx.height + 2 * pad, 0, 0, 96, 96); thumb = t.toDataURL('image/jpeg', 0.7); }
+      } catch { skipped++; }
+    }
+    if (files.length && !descs.length) { msg.textContent = 'Kisi photo me chehra saaf nahi mila. Saamne se, achhi roshni wali photo chuno.'; return; }
+    if (!f) { f = { id: uid(), name, desc: [], at: Date.now() }; faces.push(f); }
+    f.name = name; f.about = about; f.desc = [...f.desc, ...descs].slice(-20); if (thumb && !f.thumb) f.thumb = thumb; f.at = Date.now();
+    save('faces', faces); renderFaces(); faceEditing = null;
+    $('#face-files').value = ''; $('#face-name').value = ''; $('#face-about').value = '';
+    msg.textContent = descs.length ? `✓ ${name} trained from ${descs.length} photo${descs.length > 1 ? 's' : ''}${skipped ? ` (${skipped} skipped: no clear face)` : ''}. Camera me dikhte hi pehchan lunga.` : `✓ ${name} updated.`;
+  } finally { btn.disabled = false; }
+}
+document.addEventListener('click', e => { if (e.target.closest('#face-train')) trainFromPhotos().catch(err => { $('#face-msg').textContent = 'Error: ' + err.message; $('#face-train').disabled = false; }); });
 async function cameraTool({ action, question = '', name = '', about = '' }) {
   if (action === 'close') { closeCam(); return { ok: true }; }
   if (action === 'quiet' || action === 'talk') { settings.camTalk = action === 'talk'; save('settings', settings); return { ok: true, comments: settings.camTalk ? 'on' : 'off' }; }
