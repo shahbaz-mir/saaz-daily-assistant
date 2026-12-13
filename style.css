@@ -440,3 +440,9 @@ body:not(.drawer-open) .drow{animation:none}
 #view-settings textarea:focus{outline:none;border-color:#f97316}
 .offdl{flex:none;width:auto!important;min-height:0!important;margin:0!important;padding:7px 11px!important;border-radius:999px!important;border:0;background:#1c1917!important;color:#fff!important;font-size:12px;font-weight:700}
 .offpct{flex:none;font-weight:800;color:#ea580c;font-size:13px;padding:0 6px}
+.vm-head{display:flex;flex-direction:column;gap:2px;margin:2px 0 10px}.vm-head b{font-size:16px;color:#1c1917}.vm-head small{color:#78716c;font-size:12px}
+.vm-tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}
+.vm-tiles button{display:flex!important;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;margin:0!important;padding:12px!important;min-height:0!important;border-radius:16px!important;border:1.5px solid #f1e7dd!important;background:#fff!important;color:#1c1917!important;box-shadow:none!important;font-weight:400}
+.vm-tiles button i{font-style:normal;font-size:20px;line-height:1}.vm-tiles button b{font-size:14px;margin-top:4px}.vm-tiles button small{font-size:11px;color:#a8a29e;line-height:1.25}
+.vm-tiles button.on{border-color:#f97316!important;background:linear-gradient(135deg,#fff7ed,#fff)!important;box-shadow:0 6px 18px -8px rgba(249,115,22,.55)!important}
+#view-settings label[hidden]{display:none!important}.vm-sep{border:0;border-top:1px solid #f1e7dd;margin:14px 0}

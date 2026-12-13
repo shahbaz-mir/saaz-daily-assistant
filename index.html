@@ -145,17 +145,14 @@
         </div>
         <div class="dpage" data-page="voice">
           <div class="card">
-      <label class="row"><input id="set-speak" type="checkbox" checked> Speak replies out loud</label>
-      <label class="row"><input id="set-bindaas" type="checkbox"> 😎 Bindaas mode <small>(casual desi friend, slang and gaali in banter; off by default)</small></label>
-      <label>Language (Saaz listens and replies in this)
-        <select id="set-lang">
-          <option value="hi-IN">हिंदी Hindi</option>
-          <option value="en-IN">English (India)</option>
-          <option value="ur-IN">Urdu</option>
-          <option value="en-US">English (US)</option>
-        </select>
-      </label>
-      <label>Voice style
+      <div class="vm-head"><b>Saaz ki awaaz</b><small>Pick how Saaz sounds</small></div>
+      <div id="vm-tiles" class="vm-tiles">
+        <button type="button" data-vm="offline"><i>🆓</i><b>Offline</b><small>Free forever, no internet</small></button>
+        <button type="button" data-vm="gemini"><i>✨</i><b>Gemini</b><small>Very natural, free limit</small></button>
+        <button type="button" data-vm="eleven"><i>💎</i><b>ElevenLabs</b><small>Own voice, small free limit</small></button>
+        <button type="button" data-vm="phone"><i>📱</i><b>Phone</b><small>Unlimited, basic</small></button>
+      </div>
+      <label hidden>Voice style
         <select id="set-voice-mode">
           <option value="natural">Natural human voice (English only, ~100/day)</option>
           <option value="phone">Phone voice (unlimited, all languages)</option>
@@ -164,21 +161,6 @@
           <option value="gemini">✨ Saaz voice (Gemini): warm, human, Hindi + English (needs Gemini key)</option>
         </select>
       </label>
-      <label>Wake word strictness
-        <select id="set-wake-strict">
-          <option value="0.97">Strict: fewer false wake-ups (say "Saaz" clearly)</option>
-          <option value="0.9">Normal</option>
-          <option value="0.75">Easy: wakes more easily, more false wake-ups</option>
-        </select>
-      </label>
-      <div class="vm-box">
-        <label class="row"><input id="set-vm" type="checkbox"> 🔒 Voice match: wake only for my voice <small>Saaz learns your voice from 4 "Saaz" samples. Works roughly, not perfect: a similar voice can still wake it, and a cold or noise can stop it.</small></label>
-        <button id="vm-enroll" class="secondary" type="button">🎤 Teach Saaz my voice</button>
-        <label>Match strictness
-          <select id="set-vm-level"><option value="0.35">Easy</option><option value="0.45">Normal</option><option value="0.55">Strict</option></select>
-        </label>
-        <p class="hint" id="vm-status"></p>
-      </div>
       <div id="offline-box">
         <div class="vp-head"><b>Free offline voices</b><small>Download a voice once (about 60 MB). It runs on your phone: free forever, no key, no internet needed.</small></div>
         <div id="off-list" class="vpick"><p class="hint">Loading voices…</p></div>
@@ -212,6 +194,32 @@
             <option value="pro">Clear and professional</option>
           </select>
         </label>
+      </div>
+      <hr class="vm-sep">
+      <label class="row"><input id="set-speak" type="checkbox" checked> Speak replies out loud</label>
+      <label class="row"><input id="set-bindaas" type="checkbox"> 😎 Bindaas mode <small>(casual desi friend, slang and gaali in banter; off by default)</small></label>
+      <label>Language (Saaz listens and replies in this)
+        <select id="set-lang">
+          <option value="hi-IN">हिंदी Hindi</option>
+          <option value="en-IN">English (India)</option>
+          <option value="ur-IN">Urdu</option>
+          <option value="en-US">English (US)</option>
+        </select>
+      </label>
+      <label>Wake word strictness
+        <select id="set-wake-strict">
+          <option value="0.97">Strict: fewer false wake-ups (say "Saaz" clearly)</option>
+          <option value="0.9">Normal</option>
+          <option value="0.75">Easy: wakes more easily, more false wake-ups</option>
+        </select>
+      </label>
+      <div class="vm-box">
+        <label class="row"><input id="set-vm" type="checkbox"> 🔒 Voice match: wake only for my voice <small>Saaz learns your voice from 4 "Saaz" samples. Works roughly, not perfect: a similar voice can still wake it, and a cold or noise can stop it.</small></label>
+        <button id="vm-enroll" class="secondary" type="button">🎤 Teach Saaz my voice</button>
+        <label>Match strictness
+          <select id="set-vm-level"><option value="0.35">Easy</option><option value="0.45">Normal</option><option value="0.55">Strict</option></select>
+        </label>
+        <p class="hint" id="vm-status"></p>
       </div>
       <p class="hint" id="tts-engine"></p>
       <button id="get-voices" class="secondary" type="button">🎙️ Get better Hindi phone voices (Google)</button>

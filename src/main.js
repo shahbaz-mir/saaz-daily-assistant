@@ -260,6 +260,7 @@ async function previewVoice(v, btn) {
 }
 function showVoiceMode() {
   const m = $('#set-voice-mode').value;
+  document.querySelectorAll('#vm-tiles [data-vm]').forEach(b => b.classList.toggle('on', b.dataset.vm === m));
   $('#natural-box').style.display = m === 'natural' ? '' : 'none';
   $('#gemini-voice-box').style.display = m === 'gemini' ? '' : 'none';
   $('#eleven-box').style.display = m === 'eleven' ? '' : 'none';
@@ -269,6 +270,7 @@ function showVoiceMode() {
 }
 $('#get-voices').onclick = () => window.SaazNative?.installVoices ? window.SaazNative.installVoices() : window.SaazNative?.openUrl?.('market://details?id=com.google.android.tts');
 $('#set-voice-mode').onchange = showVoiceMode;
+$('#vm-tiles').addEventListener('click', e => { const b = e.target.closest('[data-vm]'); if (!b) return; $('#set-voice-mode').value = b.dataset.vm; settings.voiceMode = b.dataset.vm; save('settings', settings); showVoiceMode(); });
 $('#set-lang').onchange = () => { settings.lang = $('#set-lang').value; fillPhoneVoices(); };
 window.speechSynthesis && (speechSynthesis.onvoiceschanged = fillPhoneVoices);
 $('#test-voice').onclick = () => {
