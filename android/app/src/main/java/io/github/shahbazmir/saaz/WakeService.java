@@ -181,15 +181,29 @@ public class WakeService extends Service implements RecognitionListener {
                     if ("ok".equals(r)) { Log.i(TAG, "answered call by voice"); return; }
                 }
             }
-            if (!"text".equals(key) || !WAKE.matcher(text).find()) return;
-            if (enrollLeft > 0) { enroll(json); return; } // learning the owner's voice: any clear "Saaz" counts
+            if (!WAKE.matcher(text).find()) return;
+            boolean fin = "text".equals(key);
+            if (!fin && enrollLeft > 0) return;
+            if (fin && enrollLeft > 0) { enroll(json); return; } // learning the owner's voice: any clear "Saaz" counts
             double best = 0;
-            org.json.JSONArray words = new JSONObject(json).optJSONArray("result");
+            org.json.JSONArray words = new JSONObject(json).optJSONArray(fin ? "result" : "partial_result");
             if (words != null) for (int k = 0; k < words.length(); k++) {
                 JSONObject w = words.getJSONObject(k);
                 if (WAKE.matcher(w.optString("word")).find()) best = Math.max(best, w.optDouble("conf", 0));
             }
-            if (best < Prefs.wakeConf(this)) { Log.i(TAG, "weak wake ignored: " + text + " " + best); return; }
+            double need = Prefs.wakeConf(this);
+            if (!fin && Prefs.voiceMatch(this) && Prefs.voiceprint(this) != null) return; // voice match needs the finished phrase
+            if (!fin) { // wake while he is still talking when "Saaz" is already very clear (no wait for the pause)
+                if (best < Math.max(need, 0.9)) return;
+            } else if (best < need) {
+                // Close but unsure: a second unsure "Saaz" within 10 s wakes up (never make him say it 3 times).
+                long now = System.currentTimeMillis();
+                boolean near = best >= Math.max(0.45, need - 0.35);
+                wakeLog((near ? "unsure " : "weak ") + String.format(java.util.Locale.ROOT, "%.2f", best) + (near && now - lastNear < 10_000 ? ", 2nd try: waking" : ""));
+                if (!near) return;
+                if (now - lastNear >= 10_000) { lastNear = now; return; }
+                lastNear = 0;
+            }
             if (MainActivity.visible && MainActivity.speakingNow()) return; // Saaz's own voice, not the user
             if (!voiceOk(json)) return;
             long now = System.currentTimeMillis();
@@ -224,6 +238,11 @@ public class WakeService extends Service implements RecognitionListener {
         if (w != null) { w.enrollSum = null; w.enrollN = 0; if (w.paused) w.doResume(); w.report(w.spkModel == null ? "enroll:loading" : "enroll:4"); }
     }
 
+    private long lastNear = 0;
+    private void wakeLog(String what) {
+        MainActivity m = MainActivity.inst;
+        if (m != null) m.js("window.saazWakeLog && window.saazWakeLog(" + JSONObject.quote(what) + ")");
+    }
     private void report(String what) {
         MainActivity m = MainActivity.inst;
         if (m != null) m.js("window.saazVoiceMatch && window.saazVoiceMatch(" + JSONObject.quote(what) + ")");

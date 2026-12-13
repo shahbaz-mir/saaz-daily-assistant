@@ -165,7 +165,7 @@ function fillSettings() {
   $('#set-bindaas').checked = !!settings.bindaas;
   $('#set-bindaas').onchange = e => { if (e.target.checked && !confirm('Bindaas mode (18+): Saaz will use slang and roast you with gaali. Are you 18 or older and want this on?')) { e.target.checked = false; return; } settings.bindaas = e.target.checked; save('settings', settings); oHistory = []; gHistory = []; history = []; save('oHistory', oHistory); save('gHistory', gHistory); save('history', history); toast(settings.bindaas ? 'Bindaas mode ON 😎' : 'Bindaas mode OFF'); };
   $('#set-autoloc').checked = settings.autoLoc !== false; $('#loc-now').textContent = geo?.city ? '📍 ' + geo.city + (geo.region ? ', ' + geo.region : '') : '';
-  $('#set-wake-strict').value = settings.wakeStrict || '0.9'; $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Sulafat'; $('#set-vibe').value = settings.vibe || 'coach'; renderVoicePicker(); $('#set-elkey').value = settings.elKey || ''; $('#el-desc').value = settings.elDesc || EL_DESC; elStatus(); $('#set-off-speed').value = settings.offSpeed || '1'; $('#set-cartoon-engine').value = settings.cartoonEngine || 'auto'; $('#set-cartoon-kid').value = settings.cartoonKid || 'girl'; indicFill(); $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
+  $('#set-wake-strict').value = settings.wakeStrict || '0.8'; $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Sulafat'; $('#set-vibe').value = settings.vibe || 'coach'; renderVoicePicker(); $('#set-elkey').value = settings.elKey || ''; $('#el-desc').value = settings.elDesc || EL_DESC; elStatus(); $('#set-off-speed').value = settings.offSpeed || '1'; $('#set-cartoon-engine').value = settings.cartoonEngine || 'auto'; $('#set-cartoon-kid').value = settings.cartoonKid || 'girl'; indicFill(); $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
   $('#set-provider').value = settings.provider; $('#set-gkey').value = settings.geminiKey; $('#set-qkey').value = settings.groqKey || ''; showProvider();
   $('#set-key').value = settings.key; $('#set-name').value = settings.name; $('#set-city').value = settings.city;
   $('#set-model').value = settings.model; $('#set-speak').checked = settings.speak; $('#set-lang').value = settings.lang;
@@ -461,7 +461,7 @@ $('#save-settings').onclick = async () => {
   const gk = $('#set-gkey').value.trim();
   settings = { ...settings, wakeStrict: $('#set-wake-strict').value, bindaas: $('#set-bindaas').checked, autoLoc: $('#set-autoloc').checked, voiceMode: $('#set-voice-mode').value, geminiVoice: $('#set-gvoice').value, vibe: $('#set-vibe').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, provider: $('#set-provider').value, groqKey: $('#set-qkey').value.trim(), geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
     model: $('#set-model').value, speak: $('#set-speak').checked, lang: $('#set-lang').value };
-  save('settings', settings); client = null; updateLocation(true); window.SaazNative?.setWakeStrict?.(+settings.wakeStrict || 0.9);
+  save('settings', settings); client = null; updateLocation(true); window.SaazNative?.setWakeStrict?.(+settings.wakeStrict || 0.8);
   $('#settings-msg').textContent = 'Saved.';
   if (settings.provider === 'groq') $('#settings-msg').textContent = settings.groqKey ? 'Saved. Using Groq (free, fast).' + (settings.geminiKey ? ' Gemini is the backup.' : '') : 'Saved. Paste your free Groq key to start.';
   if (settings.geminiKey && (settings.provider === 'gemini' || !settings.geminiModels?.length)) {
@@ -1883,6 +1883,9 @@ $('#contact-test').onclick = () => { const q = $('#contact-q').value.trim(); if 
 renderContactDiag();
 
 window.saazVoiceNote = st => { if (st === 'ok') toast('🎙️ Voice note sent'); else { toast('⚠️ ' + st); logStop('voice note: ' + st); } };
+window.saazWakeLog = w => logStop('wake word ' + w);
+// One-time: the old "Normal" (0.9) missed many first "Saaz" calls; Normal is now 0.8.
+if (!settings.wakeV2) { if (!settings.wakeStrict || +settings.wakeStrict === 0.9) settings.wakeStrict = '0.8'; if (+settings.wakeStrict === 0.97) settings.wakeStrict = '0.93'; if (+settings.wakeStrict === 0.75) settings.wakeStrict = '0.65'; settings.wakeV2 = true; save('settings', settings); $('#set-wake-strict').value = settings.wakeStrict; window.SaazNative?.setWakeStrict?.(+settings.wakeStrict); }
 window.saazVoiceMatch = w => {
   const el = $('#vm-status'); if (!el) return;
   if (w.startsWith('enroll:')) {
