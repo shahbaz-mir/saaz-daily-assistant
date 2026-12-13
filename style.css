@@ -565,3 +565,6 @@ body.dr-jump .drawer{transition:none!important}
 #cam-status:empty{display:none}
 .field-title{font-weight:700;margin:14px 0 6px;font-size:14px}
 #faces-list{display:flex;flex-direction:column;gap:8px}
+#ask-cam{width:40px;height:40px;border:0;background:none;color:inherit;display:grid;place-items:center;flex:none;opacity:.85}
+#ask-cam svg{width:22px;height:22px}
+body.home-dark #ask-cam{color:#d9cfc9}

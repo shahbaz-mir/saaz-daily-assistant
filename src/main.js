@@ -619,7 +619,7 @@ let captureWait = null;
 window.saazCaptured = t => { const f = captureWait; captureWait = null; f?.(t); };
 // ---------- camera: "Saaz, dekho" and known faces (on the phone only) ----------
 let faces = load('faces', []); // {id, name, desc: number[128][], at}
-let faceApi = null, camStream = null;
+let faceApi = null, camStream = null, camWanted = false;
 async function loadFaceApi() {
   if (faceApi) return faceApi;
   const u = './vendor/face-api.esm.js';
@@ -634,9 +634,16 @@ async function openCam() {
   const box = $('#cam'), v = $('#cam-video');
   box.classList.add('show');
   if (camStream) return v;
-  if (window.SaazNative && permState().camera === false) { askPerm('camera'); throw new Error('Saaz needs the camera permission. I asked for it: tap Allow, then say it again.'); }
-  try { camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: settings.camFront ? 'user' : 'environment', width: { ideal: 960 } }, audio: false }); }
-  catch (e) { box.classList.remove('show'); throw new Error('Could not open the camera (' + e.name + '). Check the camera permission.'); }
+  if (window.SaazNative && permState().camera === false) { camWanted = true; $('#cam-status').textContent = 'Camera permission do: Allow dabao'; window.SaazNative.requestPerm('camera'); throw new Error('Saaz needs the camera permission. I asked for it: tap Allow and the camera opens by itself.'); }
+  if (window.SaazNative && permState().camera === undefined) { box.classList.remove('show'); throw new Error('The camera needs the latest Saaz app: Settings > About > Check for updates.'); }
+  if (!navigator.mediaDevices?.getUserMedia) { box.classList.remove('show'); throw new Error('This phone browser cannot open the camera here.'); }
+  const want = settings.camFront ? 'user' : 'environment';
+  try { camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: want }, width: { ideal: 960 } }, audio: false }); }
+  catch (e) {
+    try { camStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false }); } // some phones reject the facing hint
+    catch (e2) { box.classList.remove('show'); logStop('camera failed: ' + e2.name + ' ' + (e2.message || '')); toast('📷 Camera nahi khula: ' + e2.name); throw new Error('Could not open the camera (' + e2.name + '). Check Settings > Permissions > Camera.'); }
+  }
+  v.style.transform = settings.camFront ? 'scaleX(-1)' : ''; // selfie camera shows like a mirror
   v.srcObject = camStream; await v.play().catch(() => {});
   await new Promise(res => { if (v.readyState >= 2) res(); else v.onloadeddata = res; setTimeout(res, 2500); });
   await new Promise(res => setTimeout(res, 600)); // let exposure settle
@@ -701,7 +708,12 @@ async function cameraTool({ action, question = '', name = '' }) {
   $('#cam-status').textContent = '';
   return { seen: ans || 'Could not see clearly.', recognised: [...new Set(known)], unknown_faces: unknown.length, how_to_answer: 'Say this description (you may shorten it). Never name people who are not in recognised.' };
 }
-document.addEventListener('click', e => { if (e.target.closest('#cam-close')) closeCam(); if (e.target.closest('#cam-flip')) { settings.camFront = !settings.camFront; save('settings', settings); closeCam(); openCam().catch(err => toast(err.message)); } });
+// Camera button and "camera kholo" open the live preview right away (no AI call).
+function camButton(front) { if (front !== undefined) { settings.camFront = front; save('settings', settings); } if (camStream && front !== undefined) closeCam(); openCam().then(() => { $('#cam-status').textContent = 'Bolo "Saaz, ye kya hai?" ya 👁 dabao'; }).catch(e => toast(e.message)); }
+document.addEventListener('click', e => {
+  if (e.target.closest('#ask-cam')) { camStream ? closeCam() : camButton(); return; }
+  if (e.target.closest('#cam-look')) { cameraTool({ action: 'look', question: '', name: '' }).then(r => { const t = r.seen || r.note || ''; if (t) { $('#v-reply').textContent = t; speak(t); } }).catch(err => toast(err.message)); return; }
+  if (e.target.closest('#cam-close')) closeCam(); if (e.target.closest('#cam-flip')) { settings.camFront = !settings.camFront; save('settings', settings); closeCam(); openCam().catch(err => toast(err.message)); } });
 setTimeout(renderFaces, 500);
 
 // ---------- memory ("yaad rakhna") and birthdays ----------
@@ -1453,7 +1465,7 @@ const OPEN_RE = /^(?:(?:hey\s+)?saaz[\s,]+)?(?:open\s+(.+?)|(.+?)\s+(?:kholo|kho
 function quickOpen(text) {
   const m = text.trim().match(OPEN_RE); if (!m) return '';
   const app = (m[1] || m[2] || '').replace(/^(?:zara|please|जरा)\s+/i, '').trim();
-  if (!app || app.split(/\s+/).length > 3 || /\b(ko|ke|ki|me|mein|aur|and|se|par|pe|chat|message|msg|order|email|mail|notification)\b|को|में|और|से|पर/i.test(app)) return '';
+  if (!app || /camera|कैमरा/i.test(app) || app.split(/\s+/).length > 3 || /\b(ko|ke|ki|me|mein|aur|and|se|par|pe|chat|message|msg|order|email|mail|notification)\b|को|में|और|से|पर/i.test(app)) return '';
   return app;
 }
 async function askGroq(text, onStatus) {
@@ -1535,6 +1547,12 @@ async function askAny(text, onStatus) {
         text += list.length ? `\n\n(Contacts lookup for "${name}" [${level}]: ${list.slice(0, 5).map(c => c.name + ' ' + c.number).join('; ')})` : `\n\n(Contacts lookup for "${name}": no match in the phone contacts.)`;
       } catch (e) { text += `\n\n(Contacts lookup failed: ${e.message})`; }
     }
+  }
+  const cm = text.trim().match(/^(?:(?:hey\s+)?saaz[\s,]+)?(?:(front|back|selfie|peeche\s*wala|aage\s*wala|piche\s*ka|aage\s*ka)\s+)?(?:camera|कैमरा)\s*(?:kholo|khol\s*do|on\s*karo|on|live\s*karo|chalu\s*karo|open|start|खोलो|चालू\s*करो)?[\s.!।]*$|^(?:open|start)\s+(?:the\s+)?(front|back)?\s*camera[\s.!]*$/i);
+  if (cm && /camera|कैमरा/i.test(text)) {
+    const side = (cm[1] || cm[2] || '').toLowerCase(), front = /front|selfie|aage/.test(side) ? true : /back|peeche|piche/.test(side) ? false : undefined;
+    try { if (front !== undefined) { settings.camFront = front; save('settings', settings); if (camStream) closeCam(); } await openCam(); $('#cam-status').textContent = 'Bolo "ye kya hai?"'; oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: 'Camera on hai, boss.' }); return 'Camera on hai, boss. Kya dekhun?'; }
+    catch (e) { return e.message; }
   }
   const qApp = window.SaazNative && quickOpen(text);
   if (qApp) {
@@ -2030,6 +2048,7 @@ function renderPerms() {
 }
 let permQueue = [];
 window.saazPermsChanged = () => {
+  if (camWanted && permState().camera) { camWanted = false; camButton(); }
   const missing = renderPerms();
   if (permQueue.length) { const st = permState(); while (permQueue.length && st[permQueue[0]] !== false) permQueue.shift(); if (permQueue.length) setTimeout(() => window.SaazNative.requestPerm(permQueue.shift()), 400); }
   if (missing === 0) { $('#setup')?.classList.remove('show'); $('#guide')?.classList.remove('show'); }
