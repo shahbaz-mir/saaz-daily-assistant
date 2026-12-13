@@ -85,6 +85,16 @@ public class MainActivity extends Activity {
                 cb.invoke(origin, ok, false);
                 if (!ok) askPermissions();
             }
+            /** Camera for "Saaz, dekho": only for this app's own page. */
+            @Override
+            public void onPermissionRequest(android.webkit.PermissionRequest req) {
+                runOnUiThread(() -> {
+                    boolean own = req.getOrigin() != null && APP_HOST.equals(req.getOrigin().getHost());
+                    if (!own) { req.deny(); return; }
+                    if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) req.grant(new String[]{android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE});
+                    else { req.deny(); requestPermissions(new String[]{Manifest.permission.CAMERA}, 9); }
+                });
+            }
         });
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -595,6 +605,7 @@ public class MainActivity extends Activity {
                 o.put("autosend", SaazAccess.enabled(MainActivity.this));
                 o.put("contacts", checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED);
                 o.put("autostart", !(Build.MANUFACTURER.toLowerCase(Locale.ROOT).matches(".*(xiaomi|redmi|poco|oppo|vivo|realme|oneplus).*")) || getSharedPreferences("saaz", 0).getBoolean("autostartSeen", false));
+                o.put("camera", checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED);
                 o.put("sms", checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED);
                 o.put("call", checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED);
                 o.put("answer", Calls.canAnswer(MainActivity.this) && checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED);
@@ -635,6 +646,7 @@ public class MainActivity extends Activity {
                             for (Intent t : tries) { try { startActivity(t); break; } catch (Exception ignored) {} }
                             break;
                         }
+                        case "camera": requestPermissions(new String[]{Manifest.permission.CAMERA}, 9); break;
                         case "sms": requestPermissions(new String[]{Manifest.permission.READ_SMS}, 8); break;
                         case "call": requestPermissions(new String[]{Manifest.permission.CALL_PHONE}, 6); break;
                         case "answer": requestPermissions(new String[]{Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE}, 7); break;

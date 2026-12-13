@@ -116,6 +116,8 @@
       <label>Your name <input id="set-name"></label>
       <label class="row"><input id="set-autoloc" type="checkbox" checked> Use my location automatically <small id="loc-now"></small></label>
       <label>City (used if location is off) <input id="set-city" placeholder="e.g. Srinagar"></label>
+      <div class="field-title">Known faces (stored only on this phone)</div>
+      <div id="faces-list"></div>
       <label>Train passengers (for IRCTC booking) <textarea id="set-passengers" rows="3" placeholder="One per line: Name, age, gender, berth&#10;e.g. Shahbaz Akhtar, 28, M, Lower"></textarea></label>
     
           </div>
@@ -390,6 +392,7 @@
   </div>
 </div>
 
+<div id="cam"><video id="cam-video" playsinline muted></video><div class="cam-top"><button id="cam-flip" type="button" aria-label="Flip camera">⟲</button><button id="cam-close" type="button" aria-label="Close camera">✕</button></div><div id="cam-status"></div></div>
 <nav id="bottom-nav">
   <span class="tab-pill" aria-hidden="true"></span>
   <button id="tab-voice" class="tab active"><svg class="ti" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path class="f" d="M4 10.2c0-.6.3-1.2.8-1.6l6-4.6a2 2 0 0 1 2.4 0l6 4.6c.5.4.8 1 .8 1.6V18a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 18z"/><path class="d" d="M9.5 15.5c1.4 1.2 3.6 1.2 5 0"/></svg><b>Home</b></button>

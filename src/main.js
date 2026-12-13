@@ -564,6 +564,8 @@ const tools = [
     input_schema: { type: 'object', properties: { app: { type: 'string' } }, required: [], additionalProperties: false } },
   { name: 'memory', description: "Saaz's long-term memory on the phone. action save: remember a fact the user tells you (where he kept something, a number, a password hint he chooses to share, a birthday...). kind 'birthday' with date MM-DD and name sets a yearly birthday reminder. action find: get everything remembered (then answer from it). action delete: forget an item by id.", strict: true,
     input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['save', 'find', 'delete'] }, text: { type: 'string' }, kind: { type: 'string', enum: ['note', 'birthday'] }, name: { type: 'string' }, date: { type: 'string' }, id: { type: 'string' } }, required: ['action', 'text', 'kind', 'name', 'date', 'id'], additionalProperties: false } },
+  { name: 'camera', description: "Saaz's eyes (phone camera). action look: open the camera (if not open) and describe what is in front of it or answer question about it (also says the names of people he taught Saaz). action remember_face: save the face now in front of the camera under name (only when the user says who it is, e.g. 'ye mera dost Javed hai'). action close: close the camera. Faces are stored only on the phone.", strict: true,
+    input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['look', 'remember_face', 'close'] }, question: { type: 'string' }, name: { type: 'string' } }, required: ['action', 'question', 'name'], additionalProperties: false } },
   { name: 'driving_mode', description: 'Turn driving mode on or off. When on, Saaz reads new WhatsApp/SMS messages and incoming callers aloud, even in the background, so the user can reply or answer by voice.', strict: true,
     input_schema: { type: 'object', properties: { on: { type: 'boolean' } }, required: ['on'], additionalProperties: false } },
   { name: 'expenses', description: "How much the user spent, from bank / UPI debit SMS on the phone (stays on the phone). period: 'today', 'week', 'month' (this calendar month) or 'last_month'.", strict: true,
@@ -615,6 +617,93 @@ async function trainSeats({ from_code, to_code, date, train = '', cls = '' }) {
 }
 let captureWait = null;
 window.saazCaptured = t => { const f = captureWait; captureWait = null; f?.(t); };
+// ---------- camera: "Saaz, dekho" and known faces (on the phone only) ----------
+let faces = load('faces', []); // {id, name, desc: number[128][], at}
+let faceApi = null, camStream = null;
+async function loadFaceApi() {
+  if (faceApi) return faceApi;
+  const u = './vendor/face-api.esm.js';
+  const fa = await import(u);
+  await fa.tf.ready?.();
+  await fa.nets.tinyFaceDetector.loadFromUri('./vendor/face-models');
+  await fa.nets.faceLandmark68TinyNet.loadFromUri('./vendor/face-models');
+  await fa.nets.faceRecognitionNet.loadFromUri('./vendor/face-models');
+  return (faceApi = fa);
+}
+async function openCam() {
+  const box = $('#cam'), v = $('#cam-video');
+  box.classList.add('show');
+  if (camStream) return v;
+  if (window.SaazNative && permState().camera === false) { askPerm('camera'); throw new Error('Saaz needs the camera permission. I asked for it: tap Allow, then say it again.'); }
+  try { camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: settings.camFront ? 'user' : 'environment', width: { ideal: 960 } }, audio: false }); }
+  catch (e) { box.classList.remove('show'); throw new Error('Could not open the camera (' + e.name + '). Check the camera permission.'); }
+  v.srcObject = camStream; await v.play().catch(() => {});
+  await new Promise(res => { if (v.readyState >= 2) res(); else v.onloadeddata = res; setTimeout(res, 2500); });
+  await new Promise(res => setTimeout(res, 600)); // let exposure settle
+  loadFaceApi().catch(() => {}); // warm up face models while he points the camera
+  return v;
+}
+function closeCam() { camStream?.getTracks().forEach(t => t.stop()); camStream = null; $('#cam')?.classList.remove('show'); }
+function camFrame(v) {
+  const c = document.createElement('canvas'), k = Math.min(1, 768 / (v.videoWidth || 768));
+  c.width = Math.round((v.videoWidth || 640) * k); c.height = Math.round((v.videoHeight || 480) * k);
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); return c;
+}
+async function facesIn(canvas) {
+  const fa = await loadFaceApi();
+  return fa.detectAllFaces(canvas, new fa.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.5 })).withFaceLandmarks(true).withFaceDescriptors();
+}
+const fdist = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) { const d = a[i] - b[i]; s += d * d; } return Math.sqrt(s); };
+function whoIs(desc) {
+  let best = null, bd = 9;
+  for (const f of faces) for (const d of f.desc) { const x = fdist(desc, d); if (x < bd) { bd = x; best = f; } }
+  return bd < 0.5 ? { name: best.name, dist: bd } : null;
+}
+function renderFaces() {
+  const box = $('#faces-list'); if (!box) return;
+  box.innerHTML = faces.length ? '' : '<small class="hint">No faces yet. Open the camera and say "ye mera dost Javed hai".</small>';
+  for (const f of faces) {
+    const row = document.createElement('div'); row.className = 'perm';
+    row.innerHTML = `<span class="pi">🙂</span><span class="pt"><b></b><small>${f.desc.length} photo${f.desc.length > 1 ? 's' : ''} · ${new Date(f.at).toLocaleDateString()}</small></span>`;
+    row.querySelector('b').textContent = f.name;
+    const b = document.createElement('button'); b.className = 'pill'; b.textContent = 'Delete';
+    b.onclick = () => { faces = faces.filter(x => x !== f); save('faces', faces); renderFaces(); };
+    row.append(b); box.append(row);
+  }
+}
+async function cameraTool({ action, question = '', name = '' }) {
+  if (action === 'close') { closeCam(); return { ok: true }; }
+  const v = await openCam(); $('#cam-status').textContent = action === 'remember_face' ? 'Chehra yaad kar raha hoon…' : 'Dekh raha hoon…';
+  const frame = camFrame(v);
+  let found = [];
+  try { found = await facesIn(frame); } catch (e) { if (action === 'remember_face') throw new Error('Face models could not load (' + e.message + '). Check internet once.'); }
+  if (action === 'remember_face') {
+    name = name.trim(); if (!name) throw new Error('Ask the user what this person is called.');
+    if (!found.length) { $('#cam-status').textContent = 'Koi chehra nahi dikha'; return { saved: false, note: 'No face in view. Ask him to point the camera at the face, close and well lit.' }; }
+    const big = found.sort((a, b) => b.detection.box.area - a.detection.box.area)[0];
+    const descs = [Array.from(big.descriptor)];
+    for (let i = 0; i < 2; i++) { await new Promise(r => setTimeout(r, 350)); try { const more = await facesIn(camFrame(v)); const m = more.sort((a, b) => b.detection.box.area - a.detection.box.area)[0]; if (m && fdist(m.descriptor, big.descriptor) < 0.6) descs.push(Array.from(m.descriptor)); } catch {} }
+    let f = faces.find(x => x.name.toLowerCase() === name.toLowerCase());
+    if (!f) { f = { id: uid(), name, desc: [], at: Date.now() }; faces.push(f); }
+    f.desc = [...f.desc, ...descs].slice(-12); f.at = Date.now(); save('faces', faces); renderFaces();
+    $('#cam-status').textContent = '✓ ' + name + ' yaad ho gaya';
+    return { saved: true, name, note: `Saved ${name}'s face on the phone only. Greet ${name} warmly by name in one friendly line (e.g. 'Hi ${name}, kaise ho? Bade acche lag rahe ho!'). Next time Saaz will recognise ${name}.` };
+  }
+  const known = [], unknown = [];
+  for (const d of found) { const w = whoIs(d.descriptor); w ? known.push(w.name) : unknown.push(1); }
+  $('#cam-status').textContent = known.length ? '🙂 ' + [...new Set(known)].join(', ') : 'Soch raha hoon…';
+  if (!settings.geminiKey) return { recognised: [...new Set(known)], unknown_faces: unknown.length, note: 'No Gemini key, so Saaz can only say who it recognises, not describe the scene. A free Gemini key can be added in Settings > AI brain.' };
+  const b64 = frame.toDataURL('image/jpeg', 0.8).split(',')[1];
+  const who = known.length ? `People Saaz recognised on the phone (from faces the user taught it): ${[...new Set(known)].join(', ')}. ` : '';
+  const prompt = `${who}${unknown.length ? unknown.length + ' other face(s) Saaz does not know: do NOT guess who they are, never identify strangers. ' : ''}Look at this camera photo and ${question ? 'answer: ' + question : 'say briefly what you see'}. Reply in 1-3 short spoken sentences in the user's language (Hindi/Hinglish). If a known person is in view, greet them by name and say something nice about how they look (kind, friendly, never rude about their body).`;
+  const j = await gGenerate({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64 } }, { text: prompt }] }] });
+  const ans = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim();
+  $('#cam-status').textContent = '';
+  return { seen: ans || 'Could not see clearly.', recognised: [...new Set(known)], unknown_faces: unknown.length, how_to_answer: 'Say this description (you may shorten it). Never name people who are not in recognised.' };
+}
+document.addEventListener('click', e => { if (e.target.closest('#cam-close')) closeCam(); if (e.target.closest('#cam-flip')) { settings.camFront = !settings.camFront; save('settings', settings); closeCam(); openCam().catch(err => toast(err.message)); } });
+setTimeout(renderFaces, 500);
+
 // ---------- memory ("yaad rakhna") and birthdays ----------
 let notes = load('notes', []); // {id, text, kind, name, date (MM-DD), at}
 function nextBirthday(mmdd) {
@@ -786,6 +875,7 @@ function runTool(name, input) {
     case 'read_email': return readEmail(input);
     case 'track_order': return trackOrder(input);
     case 'memory': return memoryTool(input);
+    case 'camera': return cameraTool(input);
     case 'driving_mode': { if (!window.SaazNative?.setDriving) throw new Error('Driving mode needs the latest Saaz app (Settings > About > Check for updates).');
       window.SaazNative.setDriving(!!input.on); settings.driving = !!input.on; save('settings', settings);
       if (input.on && permState().notifread === false) { askPerm('notifread'); return { ok: true, note: 'Driving mode is on, but notification access is off, so messages cannot be read yet. Steps are on screen.' }; }
@@ -1115,6 +1205,7 @@ For 'play X' use phone_action play_music (songs) or play_youtube (videos). For c
 CALLING / MESSAGING PEOPLE BY NAME: if the user message has a '(Contacts lookup ...)' note, use those matches (do not say the contact is missing if it lists matches); otherwise first call find_contact with several spellings (e.g. Ammi|Mummy|Mom|Maa). Contacts are usually saved in English letters, so ALWAYS include the English/Latin spelling of the name, the full name and the first name, e.g. for इमरान अख्तर pass 'Imran Akhtar|Imran|Akhtar|इमरान अख्तर'. Only say a contact is not saved after find_contact returned no matches. If several matches, ask which one (say the names). If the user did NOT say which kind of call (WhatsApp or normal/phone/mobile), ask exactly one short question naming the contact, e.g. 'Ammi ko WhatsApp call karun ya normal call?' - their answer is also the confirmation: 'WhatsApp' -> phone_action whatsapp_call (or whatsapp_video_call if they say video), 'normal/phone/simple/mobile/haan' -> phone_action call. If they already said the kind (e.g. 'Ammi ko WhatsApp call karo' or 'normal call karo'), just confirm once (e.g. 'Ammi ko WhatsApp call karun?') and after a yes place that kind of call. Never ask the call-type question twice. For 'send WhatsApp message to X' / 'X ko WhatsApp pe bolo ...', find the contact, say the exact text and ask 'भेज दूँ?', and after a yes call phone_action whatsapp with phone, text and confirmed true (Saaz opens the chat and sends it), or reply_message if replying to a notification.
 EMAIL: for 'any email from X', 'Imran ka mail padho', 'read my emails' use read_email (from = sender spellings incl. English). To read an email aloud or summarise it call read_email with open true. 'Read it aloud/padh ke sunao' = read the actual email text naturally (skip signatures, links, footers; if very long read the first part and ask to continue). 'Summarise' = 2-3 short spoken sentences with who, what and any action or date. To read messages or notifications use read_notifications and read them naturally (sender, then message; summarize if many). To reply to a message: say the reply you will send and ask 'Shall I send it?'; only after a clear yes call reply_message with confirmed true.
 Use the tools to manage to-dos and reminders (reminders ring as phone notifications even when Saaz is closed); for reminders compute the exact local datetime with the correct offset.
+CAMERA: 'dekho ye kya hai', 'ye kaisa dikh raha hai', 'camera kholo aur batao', 'kaun hai ye' = camera look (question = what he asked). 'ye mera dost Javed hai', 'iska naam Javed hai, yaad rakhna' = camera remember_face (name), then greet that person by name. 'camera band karo' = camera close. Never guess who an unknown person is.
 MEMORY: 'yaad rakhna ...', 'note kar lo ...', 'X ka birthday 5 March ko hai' = memory save (birthday: kind birthday, name, date MM-DD). 'X kahan rakhi thi?', 'maine kya bola tha ...', 'kiska birthday aane wala hai' = memory find, then answer from it.
 SMART REPLIES: when you read him a new WhatsApp/SMS message, after reading it offer 2-3 very short reply options, numbered, e.g. 'Reply: 1) Haan aa raha hoon 2) Thodi der me call karta hoon 3) Ok'. If he says 'pehla/doosra/teesra wala bhej do' (or 1/2/3), send that option with reply_message (or phone_action whatsapp) and confirmed true; his 'bhej do' is the yes. If he picks without saying send, ask 'भेज दूँ?' once.
 DRIVING: 'driving mode on / gaadi chala raha hoon' = driving_mode on; 'driving mode band' = off. While driving keep every reply to one short sentence.
@@ -1915,6 +2006,7 @@ const PERMS = [
   ['alarms', '⏰', 'Alarms & reminders', 'Ring reminders on time'],
   ['battery', '🔋', 'No battery limits', 'Keep listening in the background'],
   ['autostart', '🚀', 'Autostart (Xiaomi / Redmi)', 'Keep Saaz working after you close or swipe it away'],
+  ['camera', '📷', 'Camera', 'Let Saaz see when you say "dekho" (faces stay on the phone)'],
   ['sms', '💸', 'Read bank SMS', 'Tell you how much you spent (stays on the phone)'],
   ['install', '⬇️', 'Install updates', 'Update Saaz with one tap'],
 ];
