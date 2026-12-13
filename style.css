@@ -537,3 +537,10 @@ main,#bottom-nav,.drawer{will-change:transform}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 .dlogo{background:url(icon-192.png) center/112% no-repeat,#0b080a!important;color:transparent!important;text-shadow:none!important}
 #dfx{display:none!important}
+/* Profile opens from its own (right) side */
+body.dr-right .drawer{left:auto;right:0;transform:translateX(104%);border-right:0;border-left:1px solid var(--line);box-shadow:-20px 0 60px #7c2d1222}
+body.dr-right.drawer-open .drawer{transform:none}
+body.dr-right.drawer-open main{transform:translateX(-26px) scale(.94)}
+body.dr-right.drawer-open #bottom-nav{transform:translateX(-26px) scale(.94) translateY(20px)}
+body.dr-jump .drawer{transition:none!important}
+.drawer{contain:layout paint}

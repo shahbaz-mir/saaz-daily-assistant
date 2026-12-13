@@ -55,8 +55,16 @@ function goPage(name) {
   $('.dbody').scrollTop = 0;
   requestAnimationFrame(() => dotReveal(document.querySelector('.dpage.active')));
 }
-function openSettings(page = 'home') {
-  if (!document.body.classList.contains('drawer-open')) { document.body.classList.add('drawer-open'); window.history.pushState({ drawer: 1 }, ''); }
+let sideTimer = 0;
+function openSettings(page = 'home', side = 'left') {
+  const B = document.body;
+  if (!B.classList.contains('drawer-open')) {
+    clearTimeout(sideTimer);
+    if (B.classList.contains('dr-right') !== (side === 'right')) { // jump to the right side without sliding across the screen
+      B.classList.add('dr-jump'); B.classList.toggle('dr-right', side === 'right'); void $('#view-settings').offsetWidth; B.classList.remove('dr-jump');
+    }
+    B.classList.add('drawer-open'); window.history.pushState({ drawer: 1 }, '');
+  }
   $('#d-name').textContent = settings.name ? settings.name + ' ka Saaz' : 'Your Saaz';
   goPage(page); syncBars();
 }
@@ -70,11 +78,11 @@ function dotReveal(page) {
   const items = [...page.querySelectorAll('.drow, .dprofile, .vnow, .vcard, select, input:not([type=checkbox]), textarea, .use-voice, button.secondary, label.row')]
     .map(e => e.getBoundingClientRect()).filter(r => r.width > 20 && r.height > 10 && r.top < dr.bottom && r.bottom > dr.top).slice(0, 14);
   if (!items.length) return;
-  const run = ++revealRun, pts = [], per = Math.max(24, Math.floor(620 / items.length));
+  const run = ++revealRun, pts = [], per = Math.max(20, Math.floor(420 / items.length)), cl = (v, a, b) => Math.max(a, Math.min(b, v));
   items.forEach((r, k) => { const L = r.left - dr.left, T = r.top - dr.top, w = r.width, h = r.height, peri = 2 * (w + h);
     for (let i = 0; i < per; i++) { let d = (i / per) * peri, px, py; if (d < w) { px = L + d; py = T; } else if ((d -= w) < h) { px = L + w; py = T + d; } else if ((d -= h) < w) { px = L + w - d; py = T + h; } else { d -= w; px = L; py = T + h - d; }
-      const a = Math.random() * 6.283, rr = 60 + Math.random() * 160;
-      pts.push({ sx: px + Math.cos(a) * rr * 1.4, sy: py + Math.sin(a) * rr * 1.4, tx: px, ty: py, delay: k * 0.07 + Math.random() * 0.35, sw: (Math.random() - .5) * 2.2, h: 3 + Math.floor(Math.random() * 10), big: Math.random() < .08 }); } });
+      const a = Math.random() * 6.283, rr = 30 + Math.random() * 90;
+      pts.push({ sx: cl(px + Math.cos(a) * rr, 8, W - 8), sy: cl(py + Math.sin(a) * rr, 8, H - 8), tx: cl(px, 6, W - 6), ty: py, delay: k * 0.07 + Math.random() * 0.35, sw: (Math.random() - .5) * 2.2, h: 3 + Math.floor(Math.random() * 10), big: Math.random() < .08 }); } });
   page.classList.add('revealing'); const t0 = performance.now();
   setTimeout(() => page.classList.remove('revealing'), 1150); // content fades in as the dots arrive
   const step = now => {
@@ -84,7 +92,7 @@ function dotReveal(page) {
     for (const p of pts) {
       const k = Math.min(1, Math.max(0, (t - p.delay) / 1.1)), e = 1 - Math.pow(1 - k, 3);
       if (k <= 0) continue;
-      const sw = p.sw * (1 - e) * 40, ang = Math.atan2(p.ty - p.sy, p.tx - p.sx) + Math.PI / 2; // dots swirl in on a curve
+      const sw = p.sw * (1 - e) * 18, ang = Math.atan2(p.ty - p.sy, p.tx - p.sx) + Math.PI / 2; // dots swirl in on a curve
       const px = p.sx + (p.tx - p.sx) * e + Math.cos(ang) * sw, py = p.sy + (p.ty - p.sy) * e + Math.sin(ang) * sw;
       const d = (p.big ? 13 : 8) * (1.25 - e * 0.45) * (0.85 + 0.15 * Math.sin(t * 9 + p.h));
       x.globalAlpha = fade * (0.3 + 0.7 * e); x.drawImage(GSPR[p.h], px - d / 2, py - d / 2, d, d);
@@ -123,11 +131,12 @@ function drawerFx() {
 function closeSettings(fromPop) {
   if (!document.body.classList.contains('drawer-open')) return;
   document.body.classList.remove('drawer-open'); syncBars();
+  revealRun++; const cv = $('#dreveal'); cv?.getContext('2d').clearRect(0, 0, cv.width, cv.height); document.querySelectorAll('.dpage.revealing').forEach(e => e.classList.remove('revealing'));
   if (!fromPop && window.history.state?.drawer) window.history.back();
 }
 document.querySelectorAll('.drow').forEach(b => b.onclick = () => goPage(b.dataset.go));
 document.querySelectorAll('.menu-btn').forEach(b => b.onclick = () => openSettings());
-$('#d-back').onclick = () => goPage(PAGE_PARENT[drawerPage] || 'home');
+$('#d-back').onclick = () => document.body.classList.contains('dr-right') && drawerPage === 'you' ? closeSettings() : goPage(PAGE_PARENT[drawerPage] || 'home');
 $('#d-close').onclick = () => closeSettings();
 $('#scrim').onclick = () => closeSettings();
 // Phone back button: go back to the Voice screen (and close pop-up sheets) instead of leaving the app.
@@ -1819,7 +1828,7 @@ $('#ask-mic').onclick = () => orb.click();
 $('#ask-plus').onclick = () => $('.suggest').scrollIntoView({ behavior: 'smooth', block: 'center' });
 $('#h-sched-go').onclick = () => $('#tab-tasks').click();
 $('#h-task-add').onclick = () => { $('#ask-input').value = 'Add to my list: '; $('#ask-input').focus(); };
-$('#avatar').onclick = () => openSettings('you');
+$('#avatar').onclick = () => openSettings('you', 'right'); // profile slides in from its own (right) side
 setInterval(renderHome, 60 * 1000);
 
 // ---------- start ----------
