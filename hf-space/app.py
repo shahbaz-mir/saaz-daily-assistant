@@ -69,3 +69,47 @@ async def tts(req: Request):
     t0 = time.time()
     wav = await run_in_threadpool(synth, text, desc)
     return Response(wav, media_type="audio/wav", headers={"x-gen-seconds": f"{time.time() - t0:.1f}"})
+
+
+# ---------- Saaz Linked voices (Tara / Veer): Kokoro-82M with Saaz's own pitch & loudness shaping ----------
+linked = {"error": None}
+
+
+def warm_linked():
+    try:
+        import linked_voice
+        linked_voice.render("नमस्ते।", "tara")  # downloads Kokoro once and warms it up
+        linked["ready"] = True
+    except Exception as e:
+        linked["error"] = repr(e)
+
+
+threading.Thread(target=warm_linked, daemon=True).start()
+
+
+@functools.lru_cache(maxsize=128)
+def linked_synth(text: str, voice: str) -> bytes:
+    import linked_voice
+    return linked_voice.render(text, voice)
+
+
+@app.get("/linked")
+def linked_health():
+    return {"ready": bool(linked.get("ready")), "error": linked["error"]}
+
+
+@app.post("/linked")
+async def linked_tts(req: Request):
+    if KEY and req.headers.get("x-saaz-key") != KEY:
+        raise HTTPException(401, "wrong key")
+    j = await req.json()
+    text = (j.get("text") or "").strip()[:1200]
+    voice = (j.get("voice") or "tara").lower()
+    if not text:
+        raise HTTPException(400, "no text")
+    t0 = time.time()
+    try:
+        wav = await run_in_threadpool(linked_synth, text, voice)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=422)
+    return Response(wav, media_type="audio/wav", headers={"x-gen-seconds": f"{time.time() - t0:.1f}"})

@@ -1,0 +1,43 @@
+name: Test Saaz Linked voices
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['hf-space/linked_voice.py', 'hf-space/saaz_linked.py', '.github/workflows/linked-voice-test.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Install
+        run: pip install -q numpy scipy misaki phonemizer-fork espeakng-loader onnx onnxruntime pyloudnorm
+      - name: Render samples
+        working-directory: hf-space
+        run: |
+          python - <<'PY'
+          import time, linked_voice as V
+          lines = {
+            "reply": "जी बॉस, आज नोएडा में मौसम बहुत अच्छा है। शाम को हल्की ठंडी हवा चलेगी।",
+            "question": "क्या मैं आपके लिए अलार्म लगा दूँ?",
+            "bindaas": "अरे बॉस, चिल मार! साज़ है ना, सब सेट कर दूँगा।",
+          }
+          for v in ("tara", "veer"):
+              for k, t in lines.items():
+                  t0 = time.time(); wav = V.render(t, v)
+                  open(f"../samples-{v}-{k}.wav", "wb").write(wav)
+                  print(v, k, len(wav), "bytes", round(time.time() - t0, 2), "s")
+          PY
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: linked-voice-samples
+          name: Saaz Linked voice samples
+          body: Test renders of the Tara and Veer voices (Kokoro-82M + Saaz pitch/loudness shaping).
+          files: samples-*.wav
+          make_latest: false

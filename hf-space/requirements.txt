@@ -4,3 +4,11 @@ soundfile
 numpy
 fastapi
 uvicorn
+# Saaz Linked voices (Kokoro-82M ONNX)
+scipy
+onnx
+onnxruntime
+misaki
+phonemizer-fork
+espeakng-loader
+pyloudnorm
