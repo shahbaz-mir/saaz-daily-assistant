@@ -1,5 +1,6 @@
-import { quickClock, quickOpen, quickCall, isYes, draftMatches, faceTeach, STOP_WORDS } from './lib/intents.js';
-import { parseDebit, summarize } from './lib/expenses.js';
+import { quickClock, quickOpen, quickCall, isYes, faceTeach, STOP_WORDS } from './lib/intents.js';
+import { makeDraft, sameNotification } from './lib/drafts.js';
+import { parseDebit, summarize, scrubExpenses } from './lib/expenses.js';
 import { newEyeState, eyeDecide, hiName } from './lib/eye.js';
 import Anthropic from '@anthropic-ai/sdk';
 
@@ -16,6 +17,12 @@ let history = load('history', []);      // Claude API messages (content blocks k
 let oHistory = load('oHistory', []);
 let memo = load('memo', {}); // last things talked about: notifications, contact, app    // Groq (OpenAI-style) messages
 let gHistory = load('gHistory', []);    // Gemini contents (parts kept as returned, incl. thought signatures)
+
+// Clean up older builds' stored tool results before sending another turn.
+for (const [key, messages] of Object.entries({ history, oHistory, gHistory })) {
+  const previous = JSON.stringify(messages);
+  if (JSON.stringify(scrubExpenses(messages)) !== previous) save(key, messages);
+}
 
 const $ = s => document.querySelector(s);
 const uid = () => Math.random().toString(36).slice(2, 9);
@@ -547,7 +554,7 @@ $('#notif-btn').onclick = async () => {
   const p = await Notification.requestPermission();
   $('#settings-msg').textContent = p === 'granted' ? 'Notifications allowed.' : 'Notifications not allowed.';
 };
-$('#clear-chat').onclick = () => { memo = {}; save('memo', memo); history = []; gHistory = []; oHistory = []; save('oHistory', oHistory); save('history', history); save('gHistory', gHistory); $('#messages').querySelectorAll('.msg').forEach(m => m.remove()); $('#settings-msg').textContent = 'Chat cleared.'; };
+$('#clear-chat').onclick = () => { cancelReq(); memo = {}; save('memo', memo); history = []; gHistory = []; oHistory = []; save('oHistory', oHistory); save('history', history); save('gHistory', gHistory); $('#messages').querySelectorAll('.msg').forEach(m => m.remove()); $('#settings-msg').textContent = 'Chat cleared.'; };
 
 // ---------- tasks & reminders UI ----------
 function renderLists() {
@@ -640,13 +647,13 @@ const tools = [
     input_schema: { type: 'object', properties: { from_code: { type: 'string' }, to_code: { type: 'string' }, date: { type: 'string' }, train: { type: 'string' }, cls: { type: 'string' } }, required: ['from_code', 'to_code', 'date'], additionalProperties: false } },
   { name: 'open_notification', description: 'Open a notification (like tapping it), e.g. open the WhatsApp chat or email it came from. Use the id from read_notifications.', strict: true,
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false } },
-  { name: 'reply_message', description: 'Reply to a message notification (WhatsApp, Telegram, SMS) by its id from read_notifications. ONLY call this after you read the exact reply back to the user and they clearly said yes / send it; set confirmed true.', strict: true,
+  { name: 'reply_message', description: 'Reply to a message notification (WhatsApp, Telegram, SMS) by its id from read_notifications. Prepare the exact draft now with confirmed false. Saaz handles read-back and approval locally.', strict: true,
     input_schema: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' }, confirmed: { type: 'boolean' } }, required: ['id', 'text', 'confirmed'], additionalProperties: false } },
   { name: 'find_contact', description: 'Search phone contacts by name. Pass several spellings separated by | (Hindi/English/nicknames), e.g. "Ammi|Mummy|Mom|Maa" or "Rahul|राहुल". Returns name + number. Android app only.', strict: true,
     input_schema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'], additionalProperties: false } },
   { name: 'get_weather', description: "Current weather and 3-day forecast. Leave place empty for the user's current location.", strict: true,
     input_schema: { type: 'object', properties: { place: { type: 'string' } }, required: [], additionalProperties: false } },
-  { name: 'phone_action', description: 'Do something on the phone: play_music or play_youtube (query), call (phone number: places the call directly), whatsapp (phone, text, confirmed: opens the chat with that contact; with confirmed true after the user said yes to the exact text, Saaz also presses Send automatically), whatsapp_call / whatsapp_video_call (phone), open_app / close_app (query = app name, e.g. Instagram, Camera, YouTube), answer_call / decline_call (pick up or reject the ringing phone or WhatsApp call), voice_note (phone, text, confirmed: sends a WhatsApp audio message of the text spoken in Saaz voice), train_search (from, to = city or station names, date = YYYY-MM-DD: opens live train seat availability), train_book (from, to, date: opens the IRCTC app/site to book; the user logs in and pays), search_in_app (app = app name like YouTube, YouTube Music, Spotify, JioSaavn, Chrome, Google, Maps, Play Store, Amazon, Flipkart, Instagram; query = what to search or play) to search or play something inside that app, set_alarm (hour 0-23, minute, label, optional days like 2,3,4,5,6 where 1=Sunday) to set an alarm in the phone Clock app, show_alarms, navigate (query = destination), open_url (url), search_google (query), set_timer (seconds, label), stop_timer. Use this whenever the user asks to play, call, message, open, navigate, or set a timer.', strict: true,
+  { name: 'phone_action', description: 'Do something on the phone: play_music or play_youtube (query), call (phone number: places the call directly), whatsapp (phone, text, confirmed false to prepare a draft), whatsapp_call / whatsapp_video_call (phone), open_app / close_app (query = app name, e.g. Instagram, Camera, YouTube), answer_call / decline_call (pick up or reject the ringing phone or WhatsApp call), voice_note (phone, text, confirmed false to prepare a draft in Saaz voice), train_search (from, to = city or station names, date = YYYY-MM-DD: opens live train seat availability), train_book (from, to, date: opens the IRCTC app/site to book; the user logs in and pays), search_in_app (app = app name like YouTube, YouTube Music, Spotify, JioSaavn, Chrome, Google, Maps, Play Store, Amazon, Flipkart, Instagram; query = what to search or play) to search or play something inside that app, set_alarm (hour 0-23, minute, label, optional days like 2,3,4,5,6 where 1=Sunday) to set an alarm in the phone Clock app, show_alarms, navigate (query = destination), open_url (url), search_google (query), set_timer (seconds, label), stop_timer. Use this whenever the user asks to play, call, message, open, navigate, or set a timer.', strict: true,
     input_schema: { type: 'object', properties: {
       action: { type: 'string', enum: ['play_music', 'play_youtube', 'call', 'whatsapp', 'whatsapp_call', 'whatsapp_video_call', 'open_app', 'close_app', 'search_in_app', 'answer_call', 'decline_call', 'voice_note', 'train_search', 'train_book', 'set_alarm', 'show_alarms', 'navigate', 'open_url', 'search_google', 'set_timer', 'stop_timer'] },
       query: { type: 'string' }, app: { type: 'string' }, confirmed: { type: 'boolean' }, from: { type: 'string' }, to: { type: 'string' }, date: { type: 'string' }, phone: { type: 'string' }, text: { type: 'string' }, url: { type: 'string' },
@@ -725,33 +732,34 @@ const geminiThink = m => /gemini-2\.5/.test(m) ? { thinkingBudget: 0 } : /gemini
 const visionKey = () => !!(settings.geminiKey || settings.groqKey || settings.orKey || settings.xaiKey);
 const GROQ_VISION = 'meta-llama/llama-4-scout-17b-16e-instruct';
 // Same picture + prompt to an OpenAI-format brain; the answer comes back shaped like Gemini's so callers don't care who answered.
-async function visionOpenAI(brain, model, parts, maxTokens) {
+async function visionOpenAI(brain, model, parts, maxTokens, signal) {
   const content = parts.map(p => p.inline_data ? { type: 'image_url', image_url: { url: `data:${p.inline_data.mime_type};base64,${p.inline_data.data}` } } : { type: 'text', text: p.text });
-  const j = await groqFetch({ model, messages: [{ role: 'user', content }], max_tokens: maxTokens, temperature: 0.7 }, brain, 15000);
+  const j = await groqFetch({ model, messages: [{ role: 'user', content }], max_tokens: maxTokens, temperature: 0.7 }, brain, 15000, signal);
   return { candidates: [{ content: { parts: [{ text: j.choices?.[0]?.message?.content || '' }] } }], by: BRAINS[brain].name };
 }
 // Fastest free vision first: Gemini Flash-Lite (thinking off, small pictures, ~1 s), then Groq, OpenRouter (free), Grok.
 // When one is out of free quota, the next one answers instead of the camera going quiet.
-async function visionFast(parts, maxTokens = 120) {
+async function visionFast(parts, maxTokens = 120, signal) {
   let last;
   if (settings.geminiKey && Date.now() > eyeBackoff) {
     try {
-      if (!settings.geminiModels?.length) await pickGeminiModel();
+      if (!settings.geminiModels?.length) await pickGeminiModel(signal);
       const list = settings.geminiModels || [], lite = list.filter(m => /lite/.test(m));
       for (const m of [...lite.slice(0, 2), settings.geminiModel].filter(Boolean)) {
         const th = geminiThink(m), body = { contents: [{ role: 'user', parts }], generationConfig: { maxOutputTokens: maxTokens, temperature: 0.7, ...(th ? { thinkingConfig: th } : {}) } };
-        try { return await gFetch(`/models/${m}:generateContent`, body); }
+        try { return await gFetch(`/models/${m}:generateContent`, body, signal); }
         catch (e) {
           last = e;
-          if (e.status === 400 && th) { try { delete body.generationConfig.thinkingConfig; return await gFetch(`/models/${m}:generateContent`, body); } catch (e2) { last = e2; } }
+          if (e.status === 400 && th) { try { delete body.generationConfig.thinkingConfig; return await gFetch(`/models/${m}:generateContent`, body, signal); } catch (e2) { last = e2; } }
           if (e.status === 429) { eyeBackoff = Date.now() + 60000; break; } // out of free Gemini quota for now: use the others
         }
       }
     } catch (e) { last = e; }
   }
   for (const [brain, model] of [['groq', GROQ_VISION], ['openrouter', BRAINS.openrouter.vision], ['xai', BRAINS.xai.vision]]) {
+    if (signal?.aborted) throw new Error(CANCELLED);
     if (!BRAINS[brain].key()) continue;
-    try { return await visionOpenAI(brain, model, parts, maxTokens); } catch (e) { last = e; }
+    try { return await visionOpenAI(brain, model, parts, maxTokens, signal); } catch (e) { last = e; }
   }
   throw last || new Error('No AI key that can see. Add a free Gemini or Groq key in Settings.');
 }
@@ -977,13 +985,16 @@ async function trainFromPhotos() {
   } finally { btn.disabled = false; }
 }
 document.addEventListener('click', e => { if (e.target.closest('#face-train')) trainFromPhotos().catch(err => { $('#face-msg').textContent = 'Error: ' + err.message; $('#face-train').disabled = false; }); });
-async function cameraTool({ action, question = '', name = '', about = '' }) {
+async function cameraTool({ action, question = '', name = '', about = '' }, my) {
   if (action === 'close') { closeCam(); return { ok: true }; }
   if (action === 'quiet' || action === 'talk') { settings.camTalk = action === 'talk'; save('settings', settings); return { ok: true, comments: settings.camTalk ? 'on' : 'off' }; }
-  const v = camFrozen ? null : await openCam(); $('#cam').classList.add('show'); $('#cam-status').textContent = action === 'remember_face' ? 'Chehra yaad kar raha hoon…' : 'Dekh raha hoon…';
+  const v = camFrozen ? null : await openCam();
+  if (my) assertCurrent(my);
+  $('#cam').classList.add('show'); $('#cam-status').textContent = action === 'remember_face' ? 'Chehra yaad kar raha hoon…' : 'Dekh raha hoon…';
   const frame = camShot && Date.now() - lapT0abs < 60000 ? camShot : camFrame(v); camShot = null;
   let found = [];
   try { found = await facesIn(frame); } catch (e) { if (action === 'remember_face') throw new Error('Face models could not load (' + e.message + '). Check internet once.'); }
+  if (my) assertCurrent(my);
   if (action === 'remember_face') {
     name = name.trim(); if (!name) throw new Error('Ask the user what this person is called.');
     const pend = pendingFace && Date.now() - pendingFace.at < 180000 ? pendingFace : null; pendingFace = null;
@@ -992,6 +1003,7 @@ async function cameraTool({ action, question = '', name = '', about = '' }) {
     const big = found.sort((a, b) => b.detection.box.area - a.detection.box.area)[0];
     const descs = [Array.from(big.descriptor)]; if (pend && fdist(pend.desc, big.descriptor) > 0.01 && fdist(pend.desc, big.descriptor) < 0.6) descs.push(pend.desc);
     for (let i = 0; i < 4; i++) { await new Promise(r => setTimeout(r, 300)); /* a few frames: small head turns make recognition steadier */ if (!v) break; try { const more = await facesIn(camFrame(v)); const m = more.sort((a, b) => b.detection.box.area - a.detection.box.area)[0]; if (m && fdist(m.descriptor, big.descriptor) < 0.6) descs.push(Array.from(m.descriptor)); } catch {} }
+    if (my) assertCurrent(my);
     let f = faces.find(x => x.name.toLowerCase() === name.toLowerCase());
     if (!f) { f = { id: uid(), name, desc: [], at: Date.now() }; faces.push(f); }
     try { const bx = big.detection.box; if (bx.width > 1) { const pad = bx.width * 0.25, c = document.createElement('canvas'); c.width = c.height = 96; c.getContext('2d').drawImage(frame, bx.x - pad, bx.y - pad, bx.width + 2 * pad, bx.height + 2 * pad, 0, 0, 96, 96); f.thumb = c.toDataURL('image/jpeg', 0.7); } } catch {}
@@ -1006,7 +1018,8 @@ async function cameraTool({ action, question = '', name = '', about = '' }) {
   const who = known.length ? `People Saaz recognised on the phone (from faces the user taught it): ${[...new Set(known)].join(', ')}. ` : '';
   const prompt = `${who}${unknown.length ? unknown.length + ' other face(s) Saaz does not know: do NOT guess who they are, never identify strangers. ' : ''}Look at this camera photo and ${question ? 'answer: ' + question : 'say briefly what you see'}. Reply in 1-3 short spoken sentences in the user's language (Hindi/Hinglish). If a known person is in view, greet them by name and say something nice about how they look (kind, friendly, never rude about their body).`;
   const small = document.createElement('canvas'), k = Math.min(1, 640 / (frame.width || 640)); small.width = Math.round(frame.width * k); small.height = Math.round(frame.height * k); small.getContext('2d').drawImage(frame, 0, 0, small.width, small.height);
-  const ans = gText(await visionFast([jpg(small, 0.7), { text: prompt + ' If he is doing something (cooking, working, exercising...), say what and give one short useful tip.' }], 220));
+  const ans = gText(await visionFast([jpg(small, 0.7), { text: prompt + ' If he is doing something (cooking, working, exercising...), say what and give one short useful tip.' }], 220, my?.signal));
+  if (my) assertCurrent(my);
   $('#cam-status').textContent = '';
   return { seen: ans || 'Could not see clearly.', recognised: [...new Set(known)], unknown_faces: unknown.length, how_to_answer: 'Say this description (you may shorten it). Never name people who are not in recognised.' };
 }
@@ -1087,7 +1100,7 @@ const ORDER_PAGES = {
 };
 const SHOP_PKG = { amazon: 'in.amazon.mShop', flipkart: 'com.flipkart.android', blinkit: 'com.grofers.customerapp', bigbasket: 'com.bigbasket', zepto: 'com.zeptoconsumerapp', myntra: 'com.myntra.android', meesho: 'com.meesho.supply', jiomart: 'com.jpl.jiomart', swiggy: 'in.swiggy.android', zomato: 'com.application.zomato' };
 const ORDER_WORDS = /order|shipped|dispatched|out for delivery|delivered|delivery|arriving|packed|refund|डिलीवर|ऑर्डर/i;
-async function trackOrder({ app = '', open = false }) {
+async function trackOrder({ app = '', open = false }, my) {
   const N = window.SaazNative;
   if (!N?.notifications) throw new Error('Order tracking only works in the Android app.');
   if (permState().notifread === false) { openSettings('perms'); askPerm('notifread'); throw new Error('Notification access is off (Saaz learns order updates from notifications). I opened the steps on screen.'); }
@@ -1109,6 +1122,7 @@ async function trackOrder({ app = '', open = false }) {
     if (st === 'noaccess') { askPerm('autosend'); return { updates: updates.slice(0, 3), needs: 'accessibility', note: 'To read the orders page inside the app, Saaz needs Accessibility turned on (Settings > Accessibility > Saaz). I opened that screen: he should turn Saaz on once, then ask again. Tell him this in one short line.' }; }
     if (st === 'reading') {
       const screen = await new Promise(res => { captureWait = res; setTimeout(() => { if (captureWait === res) { captureWait = null; res(''); } }, 30000); });
+      if (my) assertCurrent(my);
       $('#tab-voice').click();
       if (screen) return { app, steps: orderLog, screen_text: screen.slice(0, 5000), updates: updates.slice(0, 3).map(u => ({ app: u.app, title: u.title, text: (u.text || '').slice(0, 200), when: new Date(u.time).toLocaleString() })),
         how_to_answer: 'This is the text Saaz read from the app (ignore menus/buttons). If there is ORDER DETAILS, it is the newest order opened: say what it is and WHEN it will arrive (date / time / "aaj 7 baje tak" / delivered on), in one or two short lines. Otherwise say the status of the latest 1-2 orders. If it is not an orders screen (login or home page), say Saaz could not reach the orders page, and say the last step from steps (e.g. "Account tak gaya, par My Orders nahi mila"), and that he may need to log in once.' };
@@ -1122,7 +1136,7 @@ async function trackOrder({ app = '', open = false }) {
   if (!updates.length) return { updates: [], opened_orders_page: !!page, note: `No order or delivery update from ${app || 'any shopping app'} has reached Saaz yet. Saaz learns order status from the shop's notifications, order SMS and emails that arrive while notification access is on (old ones from before cannot be seen). ${page ? 'The Orders page of that app was opened on screen so the user can see the status.' : 'Ask which app, or tell the user to open the app\'s Orders page.'}` };
   return { updates: updates.map(u => ({ app: u.app, title: u.title, text: (u.text || '').slice(0, 240), when: new Date(u.time).toLocaleString() })), how_to_answer: 'Say the latest status per app in one short spoken line each (e.g. "Flipkart ka order kal tak aa jayega", "Amazon wala parcel deliver ho gaya"), newest first. Mention the item if the text names it. Never invent a status.' };
 }
-async function readEmail({ from = '', open = false, index = 0 }) {
+async function readEmail({ from = '', open = false, index = 0 }, my) {
   const N = window.SaazNative;
   if (!N?.notifications) throw new Error('Emails only work in the Android app.');
   if (permState().notifread === false) { openSettings('perms'); askPerm('notifread'); throw new Error('Notification access is off (Saaz reads new emails from notifications). I opened the steps on screen.'); }
@@ -1143,11 +1157,70 @@ async function readEmail({ from = '', open = false, index = 0 }) {
   if (r === 'opened') return { email: { from: pick.from, subject: pick.subject, text: pick.text }, note: 'Opened the email on screen. Full text needs Settings > Permissions > Auto-send WhatsApp (accessibility) turned on; this is the notification text.' };
   if (r !== 'reading') throw new Error(r);
   const body = await new Promise(res => { captureWait = res; setTimeout(() => { if (captureWait === res) { captureWait = null; res(''); } }, 14000); });
+  if (my) assertCurrent(my);
   $('#tab-voice').click();
   return { email: { from: pick.from, subject: pick.subject, full_text: (body || pick.text).slice(0, 5000) }, note: body ? 'Full email text read from the screen (ignore buttons/menu words).' : 'Could not read the screen in time; this is the notification text.' };
 }
-async function runToolAs(my, name, input) { if (stale(my)) throw new Error(CANCELLED); return runTool(name, input); }
-function runTool(name, input) {
+// Approval is local. A provider's "confirmed" flag is never authority to send.
+async function runToolAs(my, name, input) {
+  assertCurrent(my);
+  if (my.localReply) return { skipped: true };
+  const kind = name === 'reply_message' ? name : name === 'phone_action' ? input.action : '';
+  if (kind === 'reply_message' || kind === 'voice_note' || (kind === 'whatsapp' && input.text)) {
+    if (saidNo()) { my.localReply = 'Cancelled. Nothing sent.'; return { cancelled: true }; }
+    const draft = makeDraft(kind, input, memo.notifications, waNum(String(input.phone || '')));
+    my.draft = draft;
+    const question = settings.lang?.startsWith('hi') ? 'भेज दूँ?' : 'Send it?';
+    my.localReply = draft.target + ' — “' + draft.text + '” ' + question;
+    return { draft: true, sent: false };
+  }
+  const out = await runTool(name, input, my);
+  assertCurrent(my);
+  if (name === 'expenses') {
+    // Keep the result out of provider messages, including future turns and cloud speech.
+    const top = Object.entries(out.by_category).slice(0, 3).map(([cat, n]) => cat + ' ₹' + n).join(', ');
+    const hi = settings.lang?.startsWith('hi');
+    const amount = '₹' + out.total_spent_rupees;
+    my.privateReply = true;
+    my.localReply = (hi ? 'बैंक और UPI SMS के हिसाब से खर्च ' + amount + ' है।' : 'Bank and UPI SMS show ' + amount + ' spent.') +
+      (top ? ' ' + top + '.' : '') + (hi ? ' कैश शामिल नहीं है।' : ' Cash is excluded.');
+    return { handled_locally: true };
+  }
+  if (kind === 'stop_timer' && out.note) my.localReply = out.note;
+  return out;
+}
+
+function approveDraft(d) {
+  if (Date.now() >= d.expires) return 'This draft expired. Please start a new message.';
+  const N = window.SaazNative;
+  if (d.kind === 'reply_message') {
+    if (!N?.notifications || !sameNotification(d, JSON.parse(N.notifications('')))) {
+      return 'The notification changed. Please read it again. Nothing sent.';
+    }
+    const status = N.replyNotification?.(d.id, d.text);
+    return status === 'ok' ? 'Reply submitted to ' + d.app + '.' : status || 'Could not submit the reply.';
+  }
+  if (sendPending) return 'Please check the previous message in WhatsApp first.';
+  memo.app = { name: 'WhatsApp', at: Date.now() }; memo.at = Date.now(); save('memo', memo);
+  followAfter = false;
+  if (d.kind === 'voice_note') {
+    if (!N?.shareVoiceNote) return 'Update the Saaz Android app to share a voice note.';
+    N.shareVoiceNote(d.phone, d.text, settings.lang || 'hi-IN', settings.phoneVoice || '');
+    endConvo = true;
+    return 'Preparing the voice note. Check the chat and tap Send in WhatsApp.';
+  }
+  if (N?.whatsappSendVerified?.(d.phone, d.text)) {
+    sendPending = d;
+    setTimeout(() => { if (sendPending === d) window.saazSendDone(false, 'timeout'); }, 30000);
+    endConvo = true;
+    return 'Opening WhatsApp. Waiting for confirmation.';
+  }
+  // Older Android builds cannot check the chat identity. Leave the final tap to the user.
+  pendingActions.push({ url: 'https://wa.me/' + d.phone + '?text=' + encodeURIComponent(d.text), label: '💬 Open WhatsApp' });
+  return 'Check the draft in WhatsApp and tap Send.';
+}
+
+function runTool(name, input, my) {
   switch (name) {
     case 'add_task': { const t = { id: uid(), text: input.text, done: false, created: new Date().toISOString() }; tasks.push(t); save('tasks', tasks); return { ok: true, task: t }; }
     case 'list_tasks': return { tasks };
@@ -1174,10 +1247,10 @@ function runTool(name, input) {
       memo.notifications = list.slice(0, 8).map(n => ({ id: n.id, app: n.app, from: n.title, text: (n.text || '').slice(0, 80), can_reply: n.can_reply })); memo.at = Date.now(); save('memo', memo);
       return { count: list.length, notifications: list.map(n => ({ ...n, time: new Date(n.time).toLocaleString() })) };
     }
-    case 'read_email': return readEmail(input);
-    case 'track_order': return trackOrder(input);
+    case 'read_email': return readEmail(input, my);
+    case 'track_order': return trackOrder(input, my);
     case 'memory': return memoryTool(input);
-    case 'camera': return cameraTool(input);
+    case 'camera': return cameraTool(input, my);
     case 'driving_mode': { if (!window.SaazNative?.setDriving) throw new Error('Driving mode needs the latest Saaz app (Settings > About > Check for updates).');
       window.SaazNative.setDriving(!!input.on); settings.driving = !!input.on; save('settings', settings);
       if (input.on && permState().notifread === false) { askPerm('notifread'); return { ok: true, note: 'Driving mode is on, but notification access is off, so messages cannot be read yet. Steps are on screen.' }; }
@@ -1190,13 +1263,7 @@ function runTool(name, input) {
       if (r !== 'ok') throw new Error(r);
       return { ok: true };
     }
-    case 'reply_message': {
-      if (saidNo()) throw new Error('Not sent: he said no. Drop this reply; do not ask again.');
-      if (!input.confirmed || !userApproved(input.text)) throw new Error('Not sent. Say this exact reply to the user and ask "भेज दूँ?"; send only after he says yes, with the same text.');
-      const r = window.SaazNative?.replyNotification?.(input.id, input.text);
-      if (r !== 'ok') throw new Error(r || 'Replying only works in the Android app.');
-      return { ok: true, sent: input.text };
-    }
+    case 'reply_message': throw new Error('A local preview and approval are required.');
     default: throw new Error('Unknown tool ' + name);
   }
 }
@@ -1244,7 +1311,7 @@ async function getWeather(place) {
 // ---------- phone actions (Alexa-style) ----------
 let pendingActions = [];
 const timers = [];
-function waNum(p) { let d = (p || '').replace(/[^\d]/g, ''); if (d.length === 10) d = '91' + d; if (d.length === 11 && d.startsWith('0')) d = '91' + d.slice(1); return d; }
+function waNum(p) { let d = (p || '').replace(/[^\d]/g, ''); if (/^\s*\+/.test(p)) return d; if (d.length === 10) d = '91' + d; if (d.length === 11 && d.startsWith('0')) d = '91' + d.slice(1); return d; }
 function appSearchUrl(app, q) {
   const e = encodeURIComponent(q), n = app.toLowerCase();
   if (/music|ytm/.test(n) && /you ?tube|yt/.test(n)) return 'https://music.youtube.com/search?q=' + e;
@@ -1282,34 +1349,22 @@ function phoneAction(a) {
     }
     case 'whatsapp':
       if (saidNo()) throw new Error('Not sent: he said no. Drop this message; do not open WhatsApp or ask again.');
-      if (a.confirmed && !userApproved(a.text)) a.confirmed = false; // only his own yes, to this exact text, can send
-      if (a.text && !a.confirmed && window.SaazNative?.whatsappSend) throw new Error('Not sent. Say this exact message to the user and ask "भेज दूँ?"; after his yes call again with the same text and confirmed true.');
-      if (a.phone && a.text && a.confirmed && window.SaazNative?.whatsappSend) {
-        if (window.SaazNative.whatsappSend(waNum(a.phone), a.text)) { memo.app = { name: 'WhatsApp', at: Date.now() }; memo.at = Date.now(); save('memo', memo); pendingActions.push({ url: '#', label: '✉️ Sending on WhatsApp…' }); sendPending = { phone: a.phone, text: a.text, at: Date.now() }; return { ok: true, sent: 'pending', note: 'WhatsApp is open with the message typed in and Saaz will press Send. It is NOT confirmed yet: say only "Bhej raha hoon, boss." Never say it was sent; Saaz says that itself once WhatsApp confirms.' }; }
-        if (permState().autosend === false) { askPerm('autosend'); }
-      }
-      url = 'https://wa.me/' + waNum(a.phone) + (a.text ? '?text=' + enc(a.text) : ''); label = '💬 Open WhatsApp';
+      if (a.text) throw new Error('A local preview and approval are required.');
+      url = 'https://wa.me/' + waNum(a.phone); label = '💬 Open WhatsApp';
       memo.app = { name: 'WhatsApp', at: Date.now() }; save('memo', memo);
       pendingActions.push({ url, label });
-      return { ok: true, sent: false, note: 'Chat opened with the message typed in; the user must tap Send (auto-send is off: it can be turned on in Settings > Permissions > Auto-send WhatsApp).' };
+      return { ok: true, sent: false, note: 'Opening the WhatsApp chat.' };
     case 'answer_call': case 'decline_call': {
       const N = window.SaazNative;
       if (!N?.answerCall) throw new Error('Answering calls needs the latest Saaz app (Settings > About > Check for updates).');
+      if (quickCall(lastUserSaid) !== a.action) throw new Error('Answering or declining requires an explicit command.');
+      if (N.callRinging && !N.callRinging()) throw new Error('No call is ringing right now.');
       const r = a.action === 'answer_call' ? N.answerCall() : N.declineCall();
       if (r === 'NO_PERMISSION') { N.requestPerm('answer'); throw new Error('Saaz needs the "Answer calls" permission. I asked for it; tap Allow.'); }
       if (r !== 'ok') throw new Error(r);
       followAfter = false; return { ok: true };
     }
-    case 'voice_note': {
-      const N = window.SaazNative;
-      if (!N?.voiceNote) throw new Error('Voice notes need the latest Saaz app (Settings > About > Check for updates).');
-      if (!a.phone || !a.text) throw new Error('Need the contact number (find_contact) and the text to say.');
-      if (saidNo()) throw new Error('Not sent: he said no. Drop this voice note; do not ask again.');
-      if (!a.confirmed || !userApproved(a.text)) throw new Error('Not sent. First tell the user these exact words and ask "भेज दूँ?"; send only after he says yes, with the same text.');
-      N.voiceNote(waNum(a.phone), a.text, settings.lang || 'hi-IN', settings.phoneVoice || '');
-      memo.app = { name: 'WhatsApp', at: Date.now() }; memo.at = Date.now(); save('memo', memo);
-      return { ok: true, note: 'Saaz is recording the voice note in its own voice and will send it on WhatsApp in a few seconds. Say it is being sent.' };
-    }
+    case 'voice_note': throw new Error('A local preview and approval are required.');
     case 'train_search': case 'train_book': {
       const when = a.date ? new Date(a.date + 'T12:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
       if (a.action === 'train_search') { url = 'https://www.google.com/search?q=' + enc(`trains from ${a.from || ''} to ${a.to || ''} ${when} seat availability`); label = '🚆 ' + (a.from || '') + ' → ' + (a.to || ''); break; }
@@ -1342,12 +1397,15 @@ function phoneAction(a) {
       const own = timers.length; stopTimers();
       // Timers Saaz put in the phone's Clock app: Android lets no app cancel those while they count down.
       const now = Date.now(), live = clockTimers.filter(e => e > now - 10 * 60 * 1000);
-      clockTimers = []; save('clockTimers', clockTimers);
-      if (live.length && window.SaazNative?.stopClockTimer) {
-        const ringing = live.some(e => e <= now), r = window.SaazNative.stopClockTimer(ringing);
-        if (r === 'dismissed') return { ok: true, stopped: 'the ringing Clock timer' };
+      clockTimers = live; save('clockTimers', live);
+      if (live.length) {
         followAfter = false;
-        return { ok: true, stopped_in_saaz: own, clock_app: r === 'opened' ? 'opened the Clock timers screen' : 'could not open', note: 'Saaz cannot cancel a running Clock-app timer itself. Tell him: Clock app khol diya hai, wahan timer pe Stop / Delete daba do.' };
+        const ringing = live.some(e => e <= now);
+        const r = window.SaazNative?.stopClockTimer?.(ringing);
+        const note = r === 'opened' ? 'Clock is open. Tap Stop or Delete on the timer.'
+          : r === 'requested' || r === 'dismissed' ? 'I asked Clock to dismiss the timer. Please check Clock.'
+          : 'I could not open Clock. Please stop the timer there or ask me to retry.';
+        return { ok: false, stopped_in_saaz: own, clock_app: r || 'unavailable', note };
       }
       return { ok: true, stopped: own };
     }
@@ -1526,38 +1584,37 @@ function memoText0() {
   let t = '\nCONVERSATION MEMORY (use this to resolve words like "usko", "ise", "wo wala", "khol ke dekho", "reply karo", "call karo"):';
   if (memo.notifications?.length) t += '\nLast notifications you told the user about (first = most recent / the one you mentioned first): ' + JSON.stringify(memo.notifications);
   if (memo.contacts?.length) t += '\nLast contacts found: ' + JSON.stringify(memo.contacts);
-  return appCtx + t + '\nIf the user refers to "it/that/usko" assume the most recent item above unless they name another. Open it with open_notification, reply with reply_message (after confirming the text).';
+  return appCtx + t + '\nIf the user refers to "it/that/usko" assume the most recent item above unless they name another. Open it with open_notification, reply with reply_message (to prepare a draft).';
 }
 function systemPrompt() {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return `You are Saaz, a friendly personal voice assistant on the user's phone, like Alexa.
 If the user asks who you are ('tum kaun ho', 'who are you', 'aap kaun ho'), answer exactly: मैं आपका गुलाम हूँ, मालिक। (you may add one short line about what you can do only if they ask more).\nCONTEXT: short follow-ups that only make sense with the last topic ('haan', 'nahi', 'usko', 'reply karo', 'bhej do', 'aur', 'ye wala', 'search karo', a bare name or number you just asked for) continue the last topic, contact, app or message. But a command that is complete on its own, or names a different app, person, action or subject, is a NEW topic: drop the old one completely (old app, contact, message draft, roast target, pending question) and just do the new thing. Never drag an old topic into a new command, and never ask about the old topic again after he moved on.\nYou behave like Alexa or Siri: replies are spoken aloud, so answer in 1-3 short natural sentences, no markdown, no lists, no URLs, no emojis. Always address the user as 'boss' or 'sir' (बॉस / सर) when you answer or talk to them, e.g. 'जी बॉस, ...' or 'सर, आज मौसम ...'. ${langRule()}
 For 'play X' use phone_action play_music (songs) or play_youtube (videos). For calls, WhatsApp, opening or closing apps, alarms (phone Clock app), directions and timers ALWAYS call phone_action (never just say you did it). After an action just confirm briefly, like: Playing Kun Faya Kun on YouTube. When you open an app with open_app, your whole reply is exactly: Okay boss
-CALLING / MESSAGING PEOPLE BY NAME: if the user message has a '(Contacts lookup ...)' note, use those matches (do not say the contact is missing if it lists matches); otherwise first call find_contact with several spellings (e.g. Ammi|Mummy|Mom|Maa). Contacts are usually saved in English letters, so ALWAYS include the English/Latin spelling of the name, the full name and the first name, e.g. for इमरान अख्तर pass 'Imran Akhtar|Imran|Akhtar|इमरान अख्तर'. Only say a contact is not saved after find_contact returned no matches. If several matches, ask which one (say the names). If the user did NOT say which kind of call (WhatsApp or normal/phone/mobile), ask exactly one short question naming the contact, e.g. 'Ammi ko WhatsApp call karun ya normal call?' - their answer is also the confirmation: 'WhatsApp' -> phone_action whatsapp_call (or whatsapp_video_call if they say video), 'normal/phone/simple/mobile/haan' -> phone_action call. If they already said the kind (e.g. 'Ammi ko WhatsApp call karo' or 'normal call karo'), just confirm once (e.g. 'Ammi ko WhatsApp call karun?') and after a yes place that kind of call. Never ask the call-type question twice. For 'send WhatsApp message to X' / 'X ko WhatsApp pe bolo ...', find the contact, say the exact text and ask 'भेज दूँ?', and after a yes call phone_action whatsapp with phone, text and confirmed true (Saaz opens the chat and sends it), or reply_message if replying to a notification.
-EMAIL: for 'any email from X', 'Imran ka mail padho', 'read my emails' use read_email (from = sender spellings incl. English). To read an email aloud or summarise it call read_email with open true. 'Read it aloud/padh ke sunao' = read the actual email text naturally (skip signatures, links, footers; if very long read the first part and ask to continue). 'Summarise' = 2-3 short spoken sentences with who, what and any action or date. To read messages or notifications use read_notifications and read them naturally (sender, then message; summarize if many). To reply to a message: say the reply you will send and ask 'Shall I send it?'; only after a clear yes call reply_message with confirmed true.
+CALLING / MESSAGING PEOPLE BY NAME: if the user message has a '(Contacts lookup ...)' note, use those matches (do not say the contact is missing if it lists matches); otherwise first call find_contact with several spellings (e.g. Ammi|Mummy|Mom|Maa). Contacts are usually saved in English letters, so ALWAYS include the English/Latin spelling of the name, the full name and the first name, e.g. for इमरान अख्तर pass 'Imran Akhtar|Imran|Akhtar|इमरान अख्तर'. Only say a contact is not saved after find_contact returned no matches. If several matches, ask which one (say the names). If the user did NOT say which kind of call (WhatsApp or normal/phone/mobile), ask exactly one short question naming the contact, e.g. 'Ammi ko WhatsApp call karun ya normal call?' - their answer is also the confirmation: 'WhatsApp' -> phone_action whatsapp_call (or whatsapp_video_call if they say video), 'normal/phone/simple/mobile/haan' -> phone_action call. If they already said the kind (e.g. 'Ammi ko WhatsApp call karo' or 'normal call karo'), just confirm once (e.g. 'Ammi ko WhatsApp call karun?') and after a yes place that kind of call. Never ask the call-type question twice. For a WhatsApp message, find the contact and immediately prepare the exact draft via phone_action whatsapp with phone, text and confirmed false. Saaz will show and read the recipient and draft and handle the next yes locally. Never claim a draft was sent.
+EMAIL: for 'any email from X', 'Imran ka mail padho', 'read my emails' use read_email (from = sender spellings incl. English). To read an email aloud or summarise it call read_email with open true. 'Read it aloud/padh ke sunao' = read the actual email text naturally (skip signatures, links, footers; if very long read the first part and ask to continue). 'Summarise' = 2-3 short spoken sentences with who, what and any action or date. To read messages or notifications use read_notifications and read them naturally (sender, then message; summarize if many). To reply, prepare the exact draft with reply_message and confirmed false. Saaz asks for approval.
 Use the tools to manage to-dos and reminders (reminders ring as phone notifications even when Saaz is closed); for reminders compute the exact local datetime with the correct offset.
 CAMERA: 'dekho ye kya hai', 'ye kaisa dikh raha hai', 'camera kholo aur batao', 'kaun hai ye' = camera look (question = what he asked). 'ye mera dost Javed hai', 'iska naam Javed hai, yaad rakhna' = camera remember_face (name), then greet that person by name. 'camera band karo' = camera close. 'chup raho / comment mat karo' while the camera is on = camera quiet; 'batate raho' = camera talk. Never guess who an unknown person is.
 MEMORY: 'yaad rakhna ...', 'note kar lo ...', 'X ka birthday 5 March ko hai' = memory save (birthday: kind birthday, name, date MM-DD). 'X kahan rakhi thi?', 'maine kya bola tha ...', 'kiska birthday aane wala hai' = memory find, then answer from it.
-SMART REPLIES: when you read him a new WhatsApp/SMS message, after reading it offer 2-3 very short reply options, numbered, e.g. 'Reply: 1) Haan aa raha hoon 2) Thodi der me call karta hoon 3) Ok'. If he says 'pehla/doosra/teesra wala bhej do' (or 1/2/3), send that option with reply_message (or phone_action whatsapp) and confirmed true; his 'bhej do' is the yes. If he picks without saying send, ask 'भेज दूँ?' once.
+SMART REPLIES: when you read him a new WhatsApp/SMS message, after reading it offer 2-3 very short reply options, numbered, e.g. 'Reply: 1) Haan aa raha hoon 2) Thodi der me call karta hoon 3) Ok'. If he picks an option, prepare that draft with reply_message or phone_action whatsapp and confirmed false. Saaz asks for approval.
 DRIVING: 'driving mode on / gaadi chala raha hoon' = driving_mode on; 'driving mode band' = off. While driving keep every reply to one short sentence.
 EXPENSES: 'is mahine kitna kharch hua', 'aaj kitna kharch kiya', 'pichle mahine ka kharcha' = expenses (period).
 ORDERS: 'mera order track karo', 'Flipkart order kab aayega', 'Amazon parcel kahan hai', 'Blinkit order' = track_order (app = shop name or empty; open true ONLY if he says 'dikhao/kholo/screen pe'). Saaz checks quietly in the background and comes back; speak the latest status per app briefly. If nothing is found say so honestly.
 HONESTY: never claim an ability you do not have (jokes in Bindaas mode are fine, but if he asks seriously, tell the truth). You cannot broadcast or post anything; you can only message or call ONE contact at a time, and only after the user says yes to the exact message.
 For weather use get_weather (it knows the user's location). Use web search for news, prices, cricket scores, prayer times, nearby places and anything else current; include the user's city in local searches.
 CALLS: when a call is ringing and the user says 'call uthao', 'pick up', 'answer', use phone_action answer_call; 'kaat do', 'reject' = decline_call.
-VOICE NOTE: 'X ko voice message/voice note bhejo ...' = find_contact, say the exact words, ask 'भेज दूँ?', after yes phone_action voice_note with phone, text, confirmed true (it is sent in Saaz's voice).
+VOICE NOTE: find the contact and prepare phone_action voice_note with phone, exact text and confirmed false. Saaz asks for approval, then the user taps Send in WhatsApp.
 TRAINS: for 'koi train ticket khali hai?' ask (one short question) from where, to where and which date if any is missing. Then call train_seats (station codes, date) and SAY the live status per class for the best 2-3 trains (e.g. 'Rajdhani 3AC me 24 seat khali, Sleeper me waiting 35'). Before calling it say nothing long; it takes a few seconds. If train_seats fails, use web_search for trains on that route and call phone_action train_search to open availability on screen. Never invent seat numbers. For 'ticket book kar do' call phone_action train_book with from, to, date (and query = train and class if known). Saaz opens IRCTC and shows the details; the user fills the form himself (Saaz never auto-fills IRCTC, their rules forbid automation) and Saaz NEVER pays: the user always makes the payment himself.
 A "morning brief" = greeting, today's weather in their city, 3 top headlines (India + world), and their open to-dos and today's reminders.${personaRule()}
 User: ${settings.name || 'unknown name'}. Location: ${locText()}. Time zone: ${tz}.${memoText()}`;
 }
 
-async function ask(text) {
-  const my = liveReq;
+async function ask(text, my, history) {
   history.push({ role: 'user', content: text });
   const c = getClient();
   const now = new Date();
   for (let i = 0; i < 10; i++) {
-    if (stale(my)) throw new Error(CANCELLED);
+    assertCurrent(my);
     const params = {
       model: settings.model,
       max_tokens: 16000,
@@ -1568,7 +1625,8 @@ async function ask(text) {
     };
     // Server-side refusal fallback (not available for Haiku).
     if (!settings.model.startsWith('claude-haiku')) { params.betas = ['server-side-fallback-2026-07-01']; params.fallbacks = 'default'; }
-    const res = await c.beta.messages.create(params);
+    const res = await c.beta.messages.create(params, { signal: my.signal });
+    assertCurrent(my);
     history.push({ role: 'assistant', content: res.content });
 
     if (res.stop_reason === 'refusal') return "Sorry, I can't help with that one.";
@@ -1580,7 +1638,9 @@ async function ask(text) {
         try { results.push({ type: 'tool_result', tool_use_id: b.id, content: JSON.stringify(await runToolAs(my, b.name, b.input)) }); }
         catch (e) { results.push({ type: 'tool_result', tool_use_id: b.id, content: String(e.message), is_error: true }); }
       }
+      assertCurrent(my);
       history.push({ role: 'user', content: results });
+      if (my.localReply) { history.push({ role: 'assistant', content: [{ type: 'text', text: my.localReply }] }); return my.localReply; }
       renderLists();
       continue;
     }
@@ -1599,8 +1659,8 @@ function trimHistory() {
 
 // ---------- Gemini (free) ----------
 const GBASE = 'https://generativelanguage.googleapis.com/v1beta';
-async function gFetch(path, body) {
-  const r = await fetch(GBASE + path, { method: body ? 'POST' : 'GET',
+async function gFetch(path, body, signal) {
+  const r = await fetch(GBASE + path, { signal, method: body ? 'POST' : 'GET',
     headers: { 'x-goog-api-key': settings.geminiKey, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
@@ -1614,8 +1674,9 @@ const sleep = ms => new Promise(res => setTimeout(res, ms));
 const busyErr = e => [429, 500, 502, 503, 504].includes(e.status) || /high demand|overloaded|unavailable|try again/i.test(e.message);
 
 // Google changes model names often, so list the free "Flash" models this key can use, best first.
-async function pickGeminiModel() {
-  const j = await gFetch('/models?pageSize=200');
+async function pickGeminiModel(signal) {
+  const j = await gFetch('/models?pageSize=200', undefined, signal);
+  if (signal?.aborted) throw new Error(CANCELLED);
   const ok = (j.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
     .map(m => m.name.replace('models/', ''))
     .filter(n => /flash/.test(n) && !/(image|tts|live|audio|thinking|exp|embedding|8b|native)/.test(n));
@@ -1629,17 +1690,20 @@ async function pickGeminiModel() {
 }
 
 // Call generateContent; if a model is busy or out of free quota, wait and retry, then try the next free model.
-async function gGenerate(body, onStatus) {
-  if (!settings.geminiModels?.length) await pickGeminiModel();
+async function gGenerate(body, onStatus, signal) {
+  if (!settings.geminiModels?.length) await pickGeminiModel(signal);
   const models = [settings.geminiModel, ...settings.geminiModels.filter(m => m !== settings.geminiModel)].slice(0, 6);
   let last;
   for (const m of models) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const j = await gFetch(`/models/${m}:generateContent`, body);
+        if (signal?.aborted) throw new Error(CANCELLED);
+        const j = await gFetch(`/models/${m}:generateContent`, body, signal);
+        if (signal?.aborted) throw new Error(CANCELLED);
         if (m !== settings.geminiModel) { settings.geminiModel = m; save('settings', settings); }
         return j;
       } catch (e) {
+        if (signal?.aborted) throw new Error(CANCELLED);
         last = e;
         if (e.status === 404) break;               // model gone: try the next one
         if (!busyErr(e)) throw e;                  // real error: stop
@@ -1663,22 +1727,22 @@ const gTools = [{ functionDeclarations: [
   { name: 'web_search', description: 'Search the web (Google) for anything current: weather, news, scores, prices, prayer times. Returns a short answer.',
     parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } },
 ] }];
-async function geminiSearch(query) {
+async function geminiSearch(query, signal) {
   const j = await gGenerate({
     contents: [{ role: 'user', parts: [{ text: `Today is ${new Date().toString()}. Answer concisely with facts: ${query}` }] }],
-    tools: [{ google_search: {} }] });
+    tools: [{ google_search: {} }] }, undefined, signal);
   return { answer: (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim() || 'No result.' };
 }
-async function askGemini(text, onStatus) {
-  const my = liveReq;
+async function askGemini(text, onStatus, my, gHistory) {
   if (!settings.geminiKey) throw new Error('Add your free Gemini key in Settings first.');
-  if (!settings.geminiModels?.length) await pickGeminiModel();
+  if (!settings.geminiModels?.length) await pickGeminiModel(my.signal);
   gHistory.push({ role: 'user', parts: [{ text }] });
   for (let i = 0; i < 10; i++) {
-    if (stale(my)) throw new Error(CANCELLED);
+    assertCurrent(my);
     const j = await gGenerate({
       systemInstruction: { parts: [{ text: systemPrompt() + `\nCurrent local time: ${new Date().toString()}` }] },
-      contents: gHistory, tools: gTools }, onStatus);
+      contents: gHistory, tools: gTools }, onStatus, my.signal);
+    assertCurrent(my);
     const content = j.candidates?.[0]?.content;
     if (!content?.parts?.length) return "Sorry, I couldn't answer that. Try asking another way.";
     gHistory.push({ role: 'model', parts: content.parts }); // keep parts as-is (thought signatures)
@@ -1686,12 +1750,15 @@ async function askGemini(text, onStatus) {
     if (!calls.length) return content.parts.filter(p => p.text && !p.thought).map(p => p.text).join('').trim() || 'Done.';
     const responses = [];
     for (const { functionCall: fc } of calls) {
+      assertCurrent(my);
       let response;
-      try { response = fc.name === 'web_search' ? await geminiSearch(fc.args?.query || '') : await runToolAs(my, fc.name, fc.args || {}); }
+      try { response = !my.localReply && fc.name === 'web_search' ? await geminiSearch(fc.args?.query || '', my.signal) : await runToolAs(my, fc.name, fc.args || {}); }
       catch (e) { response = { error: String(e.message) }; }
       responses.push({ functionResponse: { ...(fc.id ? { id: fc.id } : {}), name: fc.name, response } });
     }
+    assertCurrent(my);
     gHistory.push({ role: 'user', parts: responses });
+    if (my.localReply) { gHistory.push({ role: 'model', parts: [{ text: my.localReply }] }); return my.localReply; }
     renderLists();
   }
   return 'That took too many steps. Please try again.';
@@ -1718,13 +1785,19 @@ const BRAINS = {
   deepseek: { name: 'DeepSeek', url: 'https://api.deepseek.com/chat/completions', key: () => settings.dsKey, chat: 'deepseek-chat' },
   xai: { name: 'Grok', url: 'https://api.x.ai/v1/chat/completions', key: () => settings.xaiKey, chat: 'grok-4-1-fast-non-reasoning', vision: 'grok-4-1-fast-non-reasoning' },
 };
-async function groqFetch(body, brain = 'groq', ms = 25000) {
+async function groqFetch(body, brain = 'groq', ms = 25000, signal) {
+  if (signal?.aborted) throw new Error(CANCELLED);
   const B = BRAINS[brain], ac = new AbortController(), to = setTimeout(() => ac.abort(), ms); // never hang forever
-  let r;
-  try { r = await fetch(B.url, { method: 'POST', signal: ac.signal, headers: { Authorization: 'Bearer ' + B.key(), 'Content-Type': 'application/json', ...(brain === 'openrouter' ? { 'X-Title': 'Saaz' } : {}) }, body: JSON.stringify(body) }); }
+  const abort = () => ac.abort();
+  signal?.addEventListener('abort', abort, { once: true });
+  let r, j;
+  try {
+    r = await fetch(B.url, { method: 'POST', signal: ac.signal, headers: { Authorization: 'Bearer ' + B.key(), 'Content-Type': 'application/json', ...(brain === 'openrouter' ? { 'X-Title': 'Saaz' } : {}) }, body: JSON.stringify(body) });
+    j = await r.json().catch(() => ({}));
+  }
   catch (e) { const err = new Error(e.name === 'AbortError' ? B.name + ' took too long' : e.message); err.status = e.name === 'AbortError' ? 504 : 0; throw err; }
-  finally { clearTimeout(to); }
-  const j = await r.json().catch(() => ({}));
+  finally { clearTimeout(to); signal?.removeEventListener('abort', abort); }
+  if (signal?.aborted) throw new Error(CANCELLED);
   if (!r.ok) {
     const err = new Error(r.status === 401 ? `Your ${B.name} key looks wrong. Check Settings.` : (j.error?.message || 'HTTP ' + r.status));
     err.status = r.status; throw err;
@@ -1732,7 +1805,7 @@ async function groqFetch(body, brain = 'groq', ms = 25000) {
   return j;
 }
 // Try the fast free models in turn when one is busy or out of free quota.
-async function groqChat(body, onStatus) {
+async function groqChat(body, onStatus, signal) {
   let last;
   const REFUSAL = /\b(I can['’]?t|I cannot|I won['’]?t|I['’]m sorry,? but|not able to (help|comply))\b|माफ़ कीजिए|माफ़ करें|मैं ऐसा नहीं|अपमानजनक भाषा|मैं गाली नहीं/i;
   const gOrder = !settings.groqKey ? [] : settings.bindaas ? ['qwen/qwen3.8-27b', ...GROQ_MODELS.filter(m => !m.startsWith('qwen'))] : GROQ_MODELS;
@@ -1748,14 +1821,15 @@ async function groqChat(body, onStatus) {
       if (brain === 'groq' && !model.startsWith('openai/')) { b.reasoning_effort = 'none'; b.reasoning_format = 'hidden'; } // qwen: skip long thinking, answer fast
       const t0 = performance.now();
       let j;
-      try { j = await groqFetch(b, brain); }
-      catch (e) { if (e.status !== 400 || !/reasoning/i.test(e.message)) throw e; delete b.reasoning_effort; delete b.reasoning_format; j = await groqFetch(b, brain); }
+      try { j = await groqFetch(b, brain, 25000, signal); }
+      catch (e) { if (e.status !== 400 || !/reasoning/i.test(e.message)) throw e; delete b.reasoning_effort; delete b.reasoning_format; j = await groqFetch(b, brain, 25000, signal); }
       noteAiTime(performance.now() - t0); lap('AI ' + (brain === 'groq' ? model.split('/')[1] : BRAINS[brain].name) + ' ' + Math.round(performance.now() - t0) + 'ms');
       const txt = j.choices?.[0]?.message?.content || '';
       if (settings.bindaas && REFUSAL.test(txt) && spec !== order[order.length - 1]) { last = new Error('refused'); continue; } // Bindaas: try a less strict model
       return j;
     }
     catch (e) {
+      if (signal?.aborted) throw new Error(CANCELLED);
       last = e;
       if (e.status === 401 && brain === 'groq' && order.length === gOrder.length) throw e;
       if ([401, 402, 403].includes(e.status) && brain !== 'groq') { onStatus?.(BRAINS[brain].name + ' key not working, skipping…'); continue; }
@@ -1766,12 +1840,12 @@ async function groqChat(body, onStatus) {
   }
   throw last;
 }
-async function webSearch(query, onStatus) {
-  if (settings.geminiKey) { try { return await geminiSearch(query); } catch {} }
+async function webSearch(query, signal) {
+  if (settings.geminiKey) { try { return await geminiSearch(query, signal); } catch {} }
   for (const model of ['openai/gpt-oss-20b', 'openai/gpt-oss-120b']) {
     try {
       const j = await groqFetch({ model, reasoning_effort: 'low', max_completion_tokens: 1500, tool_choice: 'required', tools: [{ type: 'browser_search' }],
-        messages: [{ role: 'user', content: `Today is ${new Date().toString()}. Search the web and answer concisely with facts: ${query}` }] });
+        messages: [{ role: 'user', content: `Today is ${new Date().toString()}. Search the web and answer concisely with facts: ${query}` }] }, 'groq', 25000, signal);
       const a = j.choices?.[0]?.message?.content?.trim();
       if (a) return { answer: a };
     } catch (e) { if (e.status === 401) throw e; }
@@ -1788,7 +1862,7 @@ function quickReply(calls, outs) {
     const out = outs[i].content || '';
     const line = {
       open_app: 'Okay boss', close_app: 'Okay boss',
-      whatsapp: /"sent":true/.test(out) ? (hi ? 'भेज दिया, बॉस।' : 'Sent, boss.') : '',
+      whatsapp: '',
       call: hi ? 'कॉल लगा रहा हूँ, बॉस।' : 'Calling, boss.', whatsapp_call: hi ? 'व्हाट्सऐप कॉल लगा रहा हूँ, बॉस।' : 'WhatsApp calling, boss.', whatsapp_video_call: hi ? 'वीडियो कॉल लगा रहा हूँ, बॉस।' : 'Video calling, boss.',
       play_music: hi ? 'चला रहा हूँ, बॉस।' : 'Playing it, boss.', play_youtube: hi ? 'यूट्यूब पे चला रहा हूँ, बॉस।' : 'Playing on YouTube, boss.',
       search_in_app: hi ? 'ढूँढ रहा हूँ, बॉस।' : 'Searching, boss.', answer_call: hi ? 'कॉल उठा ली, बॉस।' : 'Answered, boss.', decline_call: hi ? 'कॉल काट दी, बॉस।' : 'Declined, boss.',
@@ -1799,15 +1873,15 @@ function quickReply(calls, outs) {
   }
   return [...new Set(said)].join(' ');
 }
-async function askGroq(text, onStatus) {
-  const my = liveReq;
+async function askGroq(text, onStatus, my, oHistory) {
   if (!settings.groqKey && !settings.orKey && !settings.xaiKey && !settings.dsKey) throw new Error('Add your free Groq key in Settings first.');
   oHistory.push({ role: 'user', content: text });
   for (let i = 0; i < 10; i++) {
-    if (stale(my)) throw new Error(CANCELLED);
+    assertCurrent(my);
     const j = await groqChat({
-      messages: [{ role: 'system', content: systemPrompt() + `\nCurrent local time: ${new Date().toString()}` }, ...(netSlow() ? recentHistory(6) : oHistory)],
-      tools: oTools, tool_choice: 'auto', reasoning_effort: 'low', max_completion_tokens: 2000 }, onStatus);
+      messages: [{ role: 'system', content: systemPrompt() + `\nCurrent local time: ${new Date().toString()}` }, ...(netSlow() ? recentHistory(6, oHistory) : oHistory)],
+      tools: oTools, tool_choice: 'auto', reasoning_effort: 'low', max_completion_tokens: 2000 }, onStatus, my.signal);
+    assertCurrent(my);
     const m = j.choices?.[0]?.message;
     if (!m) return "Sorry, I couldn't answer that. Try asking another way.";
     const msg = { role: 'assistant', content: m.content || '' };
@@ -1815,13 +1889,16 @@ async function askGroq(text, onStatus) {
     oHistory.push(msg);
     if (!msg.tool_calls) return (m.content || '').trim() || 'Done.';
     for (const c of msg.tool_calls) {
+      assertCurrent(my);
       let out;
       try {
         const args = JSON.parse(c.function.arguments || '{}');
-        out = c.function.name === 'web_search' ? await webSearch(args.query || '', onStatus) : await runToolAs(my, c.function.name, args);
+        out = !my.localReply && c.function.name === 'web_search' ? await webSearch(args.query || '', my.signal) : await runToolAs(my, c.function.name, args);
       } catch (e) { out = { error: String(e.message) }; }
       oHistory.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(out) });
     }
+    assertCurrent(my);
+    if (my.localReply) { oHistory.push({ role: 'assistant', content: my.localReply }); return my.localReply; }
     renderLists();
     // Opening/closing an app needs no second AI round: answer "Okay boss" right away.
     const quick = quickReply(msg.tool_calls, oHistory.slice(-msg.tool_calls.length));
@@ -1829,7 +1906,7 @@ async function askGroq(text, onStatus) {
   }
   return 'That took too many steps. Please try again.';
 }
-function recentHistory(turns) { // slow net: send only the last few exchanges
+function recentHistory(turns, oHistory) { // slow net: send only the last few exchanges
   const users = oHistory.map((m, i) => m.role === 'user' ? i : -1).filter(i => i >= 0);
   return users.length > turns ? oHistory.slice(users[users.length - turns]) : oHistory;
 }
@@ -1860,28 +1937,40 @@ function renderHistory() {
   }
   for (const m of history) {
     if (m.role === 'user' && typeof m.content === 'string') addMsg('user', m.content);
+    if (m.role === 'assistant' && typeof m.content === 'string') { addMsg('bot', m.content); continue; }
     if (m.role === 'assistant') { const t = m.content.filter(b => b.type === 'text').map(b => b.text).join('').trim(); if (t) addMsg('bot', t); }
   }
 }
 
 let busy = false;
-// Saaz may send a message only right after he says yes to it (the AI alone can never approve a send).
-// A send needs: his clear yes (no "mat / don't / nahi") as the very next thing he said after Saaz read out that exact draft.
-let lastUserSaid = '', lastUserAt = 0, lastBotSaid = '', draftSaid = '';
-function userApproved(text) { return Date.now() - lastUserAt < 3 * 60 * 1000 && !lastUserSaid.includes('(Contact chosen by tap:') && isYes(lastUserSaid) && (text == null || draftMatches(text, draftSaid)); }
-const saidNo = () => Date.now() - lastUserAt < 3 * 60 * 1000 && !isYes(lastUserSaid) && /\b(nahi|nahin|nhi|mat|no|don'?t|cancel|rehne)\b|नहीं|मत|रहने/i.test(lastUserSaid);
-// Every request gets an id; Stop, the 45s timeout and each new question make older ids stale, so a late reply can't act.
-let reqSeq = 0, liveReq = 0;
-const cancelReq = () => { reqSeq++; };
-const stale = my => my !== reqSeq;
+let lastUserSaid = '', lastBotSaid = '', pendingDraft = null;
+const saidNo = () => /\b(nahi|nahin|nhi|mat|no|don['’]?t|do not|cancel|rehne)\b|नहीं|मत|रहने/i.test(lastUserSaid);
+let liveReq = null;
+const stale = my => !my || my !== liveReq || my.signal.aborted;
+function assertCurrent(my) { if (stale(my)) throw new Error(CANCELLED); }
+function cancelReq() {
+  liveReq?.controller.abort();
+  pendingDraft = null;
+  if (sendPending) window.SaazNative?.cancelSend?.();
+  pendingActions = []; pendingPicks = [];
+  busy = false; endConvo = false;
+}
 const CANCELLED = 'Cancelled: the user stopped this request. Do nothing and say nothing.';
 let openedApp = false, endConvo = false; // endConvo: don't keep listening (e.g. he is on a call now)
 async function askAny(text, onStatus) {
   if (busy) return 'One moment, I am still working on the last request.';
-  const my = liveReq = ++reqSeq;
-  draftSaid = lastBotSaid; // what Saaz said just before this (the draft a "haan bhej do" answers)
-  lastUserSaid = text.replace(/\n\n\(Contacts lookup[\s\S]*$/, ''); lastUserAt = Date.now();
-  openedApp = false;
+  const draft = pendingDraft;
+  pendingDraft = null;
+  liveReq?.controller.abort();
+  const controller = new AbortController();
+  const my = liveReq = { controller, signal: controller.signal };
+  lastUserSaid = text.replace(/\n\n\(Contacts lookup[\s\S]*$/, '');
+  openedApp = false; endConvo = false;
+  if (draft && isYes(text)) {
+    try { return approveDraft(draft); }
+    catch { return 'Could not confirm the send. Check the chat before retrying.'; }
+  }
+  if (draft && (saidNo() || STOP_WORDS.test(text))) return 'Cancelled. Nothing sent.';
   // Camera open and he names the person ("ye Arman hai", or just "Arman" after Saaz asked): save the face right here.
   // Never goes to the AI, so it can't turn into a contacts search or a call.
   // Only when a face is (or just was) in view, so "ye Samsung hai" about a phone never saves a face called Samsung.
@@ -1889,11 +1978,12 @@ async function askAny(text, onStatus) {
   const ft = (camStream || camFrozen) && faceNear && !/[?？]|\b(kya|kaun|kon)\b/i.test(text) && faceTeach(text, !!(pendingFace && Date.now() - pendingFace.at < 180000));
   if (ft) {
     try {
-      const r = await cameraTool({ action: 'remember_face', name: ft.name, about: ft.about, question: '' });
+      const r = await cameraTool({ action: 'remember_face', name: ft.name, about: ft.about, question: '' }, my);
+      if (stale(my)) return '';
       if (!r.saved) return 'Boss, chehra saaf nahi dikha. Camera ' + ft.name + ' ke chehre ke saamne thoda paas le jao, aur phir se naam bolo.';
       lap('face saved with no AI call');
       return `Theek hai boss, ${ft.name} yaad ho gaya${ft.about ? ', jo ' + ft.about : ''}. Hi ${ft.name}, kaise ho?`;
-    } catch (e) { return e.message; }
+    } catch (e) { return stale(my) ? '' : e.message; }
   }
   // "call uthao" / "call kaato": answer or cut a ringing call at once, before any contacts lookup or AI call.
   const qc = window.SaazNative?.answerCall && quickCall(text);
@@ -1902,7 +1992,7 @@ async function askAny(text, onStatus) {
     catch (e) { return e.message; }
     endConvo = true; lap(qc + ' with no AI call'); return qc === 'answer_call' ? 'Okay boss' : 'Kaat diya, boss.';
   }
-  if (window.SaazNative?.findContacts && /call|kol|कॉल|काल|phone|fone|फोन|फ़ोन|whatsapp|व्हाट्सएप|message|मैसेज|msg/i.test(text) && !/\(\+?\d{6,}/.test(text)) {
+  if (window.SaazNative?.findContacts && /call|kol|कॉल|काल|phone|fone|फोन|फ़ोन|whatsapp|व्हाट्सएप|message|मैसेज|msg/i.test(text) && !text.includes('(Contact chosen by tap:') && !/\(\+?\d{6,}/.test(text)) {
     const name = nameFromCommand(text);
     if (name && name.length >= 2) {
       try {
@@ -1918,51 +2008,70 @@ async function askAny(text, onStatus) {
   if ((cm || cm2) && /camera|कैमरा|kemra|kaimra/i.test(text)) {
     const cmx = cm || [null, cm2[1], undefined];
     const side = (cmx[1] || cmx[2] || '').toLowerCase(), front = /front|selfie|aage/.test(side) ? true : /back|peeche|piche/.test(side) ? false : undefined;
-    try { if (front !== undefined) { settings.camFront = front; save('settings', settings); if (camStream) closeCam(); } await openCam(); $('#cam-status').textContent = 'Bolo "ye kya hai?"'; oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: 'Camera on hai, boss.' }); return 'Camera on hai, boss. Kya dekhun?'; }
-    catch (e) { return e.message; }
+    try { if (front !== undefined) { settings.camFront = front; save('settings', settings); if (camStream) closeCam(); } await openCam(); if (stale(my)) return ''; $('#cam-status').textContent = 'Bolo "ye kya hai?"'; oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: 'Camera on hai, boss.' }); return 'Camera on hai, boss. Kya dekhun?'; }
+    catch (e) { return stale(my) ? '' : e.message; }
   }
   const qt = window.SaazNative && quickClock(text, settings.lang);
-  if (qt) { try { const out = await runTool('phone_action', qt.args); if (!out?.error) { oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: qt.say }); lap('clock with no AI call'); return qt.say; } } catch {} }
+  if (qt) { try { const out = await runTool('phone_action', qt.args); if (stale(my)) return ''; if (!out?.error) { oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: qt.say }); lap('clock with no AI call'); return qt.say; } } catch {} }
   const qApp = window.SaazNative && quickOpen(text);
   if (qApp) {
     try {
       await runTool('phone_action', { action: 'open_app', query: qApp });
+      if (stale(my)) return '';
       oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: 'Okay boss' }); lap('opened ' + qApp + ' with no AI call');
       return 'Okay boss';
     } catch {}
   }
-  const r0 = await askAny0(text, onStatus);
   if (stale(my)) return '';
-  const r = r0;
-  lastBotSaid = typeof r === 'string' ? r : '';
+  const r = await askAny0(text, onStatus, my);
+  if (stale(my)) return '';
+  if (my.draft && r === my.localReply) { pendingDraft = my.draft; return r; }
   return openedApp && !settings.bindaas && typeof r === 'string' && r.length < 160 && !/[?？]/.test(r) ? 'Okay boss' : r; // user wants just this when an app opens
 }
-async function askAny0(text, onStatus) {
-  busy = true; const my = liveReq;
+async function askAny0(text, onStatus, my) {
+  busy = true;
   const pv = settings.provider;
-  const before = history.length, gBefore = gHistory.length, oBefore = oHistory.length;
   try {
+    // Only commit completed turns. A late response must never roll back a newer conversation.
+    const work = (pv === 'groq' ? oHistory : pv === 'gemini' ? gHistory : history).slice();
     if (pv === 'groq') {
-      try { return await askGroq(text, onStatus); }
-      catch (e) {
-        oHistory = oHistory.slice(0, oBefore);
+      try {
+        const reply = await askGroq(text, onStatus, my, work);
+        assertCurrent(my);
+        if (!my.privateReply) oHistory = work;
+        return reply;
+      } catch (e) {
+        assertCurrent(my);
         if (!settings.geminiKey || e.status === 401 || !e.status) throw e;
         onStatus?.('Groq is busy, using Gemini…');
         const recent = oHistory.filter(m => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim()).slice(-12);
-        gHistory = recent.map(m => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.content }] }));
-        while (gHistory.length && gHistory[0].role !== 'user') gHistory.shift();
-        const gr = await askGemini(text, onStatus); // free backup
-        oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: gr }); // keep one shared thread
+        const backup = recent.map(m => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.content }] }));
+        while (backup.length && backup[0].role !== 'user') backup.shift();
+        const gr = await askGemini(text, onStatus, my, backup);
+        assertCurrent(my);
+        if (my.privateReply) return gr;
+        gHistory = backup;
+        oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: gr });
         return gr;
       }
     }
-    return pv === 'gemini' ? await askGemini(text, onStatus) : await ask(text);
-  }
-  catch (e) {
-    history = history.slice(0, before); gHistory = gHistory.slice(0, gBefore); oHistory = oHistory.slice(0, oBefore);
+    const reply = pv === 'gemini' ? await askGemini(text, onStatus, my, work) : await ask(text, my, work);
+    assertCurrent(my);
+    if (my.privateReply) return reply;
+    if (pv === 'gemini') gHistory = work;
+    else history = work;
+    return reply;
+  } catch (e) {
+    if (stale(my)) return '';
     pendingActions = [];
     return e.status === 401 ? 'Your API key looks wrong. Please check Settings.' : /Settings first/.test(e.message) ? e.message.replace('Add', 'Please add') : 'Sorry, ' + e.message.charAt(0).toLowerCase() + e.message.slice(1);
-  } finally { trimHistory(); trimGHistory(); trimOHistory(); save('history', history); save('gHistory', gHistory); save('oHistory', oHistory); if (!stale(my) || liveReq === my) busy = false; }
+  } finally {
+    if (!stale(my)) {
+      busy = false;
+      trimHistory(); trimGHistory(); trimOHistory();
+      save('history', history); save('gHistory', gHistory); save('oHistory', oHistory);
+    }
+  }
 }
 async function submit(text) {
   text = text.trim(); if (!text || busy) return;
@@ -2160,7 +2269,11 @@ function speakPhone(text, onDone) {
   try { speechSynthesis.speak(u); } catch { onDone?.(); }
 }
 function speak(text, onDone) {
-  text = clean(text || '');
+  const preview = pendingDraft && liveReq?.draft === pendingDraft && liveReq.localReply === text;
+  const local = liveReq?.privateReply && liveReq.localReply === text;
+  // Draft read-back must keep links and punctuation that ordinary speech cleanup removes.
+  text = preview ? text : clean(text || '');
+  lastBotSaid = text;
   stopSpeaking();
   if (!settings.speak || !text) { onDone?.(); return; }
   if (camStream) window.SaazNative?.audioNormal?.(); // camera live: make sure the reply comes out of the speaker
@@ -2169,6 +2282,7 @@ function speak(text, onDone) {
     const t = setTimeout(() => { if (fired || my !== speakRun) return; fired = true; logStop('voice hung, moved on'); stopSpeaking(); orig(); }, 25000 + text.length * 180);
     onDone = () => { if (fired) return; fired = true; clearTimeout(t); orig(); };
   }
+  if (local || preview) return speakPhone(text, onDone);
   const latin = !/[^\u0000-ɏ -⁯₹°]/.test(text);
   const cached = [...ttsCache.keys()].some(k => k.endsWith('|' + text));
   const gem = (settings.voiceMode === 'gemini' || settings.voiceMode === 'eleven') && settings.geminiKey && Date.now() > geminiTtsOffUntil && (cached || !netSlow());
@@ -2228,7 +2342,7 @@ window.saazWake = (barge) => {
     if (audible || stuck < 4000) { logStop('ignored a wake word heard while speaking'); NATIVE?.idle(); return; } // keep the mic open: next "Saaz" must work
     logStop('was stuck in speaking, woke up anyway'); stopSpeaking(); // never stay deaf to "Saaz"
   }
-  if (mode === 'thinking' && stuck > 35000) { logStop('was stuck thinking, woke up anyway'); busy = false; setMode('idle'); } $('#tab-voice').click(); if (mode !== 'thinking') { beep(); listenCommand(); } else NATIVE?.idle(); };
+  if (mode === 'thinking' && stuck > 35000) { logStop('was stuck thinking, woke up anyway'); cancelReq(); setMode('idle'); } $('#tab-voice').click(); if (mode !== 'thinking') { beep(); listenCommand(); } else NATIVE?.idle(); };
 let listenWatch = null, inConversation = false;
 function listenCommand(followUp = false) {
   window.linkedWarm?.(); // wake the voice server while he is still talking
@@ -2278,33 +2392,43 @@ function startWake() {
   try { r.start(); } catch {}
 }
 
-// The real outcome from WhatsApp (the helper checked that the message left the box).
+// A cleared input is evidence of a click, not a delivery receipt.
 let sendPending = null;
 window.saazSendDone = (ok, why) => {
-  const p = sendPending; sendPending = null;
-  if (ok) { if (p) { memo.lastSent = { phone: p.phone, text: p.text }; save('memo', memo); } return; } // "भेज दिया" is said when Saaz comes back
+  if (!sendPending) return;
+  sendPending = null;
+  if (ok || why === 'cancelled') return;
   logStop('WhatsApp send not confirmed: ' + (why || ''));
-  const t = settings.lang?.startsWith('hi') ? 'Boss, message nahi gaya. WhatsApp me khud Send daba do.' : "Boss, the message didn't go. Please tap Send in WhatsApp.";
+  const t = settings.lang?.startsWith('hi') ? 'Boss, confirm nahi hua. Dobara bhejne se pehle WhatsApp check karo.' : "Could not confirm. Check WhatsApp before retrying.";
   toast(t); speak(t);
 };
 // What the order reader did, step by step ("open app → tap account → tap orders → open latest order → order details read").
 window.saazOrderLog = log => { orderLog = log; logStop('orders: ' + log); const el = document.getElementById('order-log'); if (el) el.textContent = 'Last order check: ' + log; };
 let orderLog = '';
-window.saazSent = () => { $('#tab-voice').click(); const t = settings.lang?.startsWith('hi') ? 'भेज दिया बॉस।' : 'Sent, boss.'; $('#v-reply').textContent = t; setMode('speaking'); speak(t, () => { inConversation = true; followTries = 0; listenCommand(true); }); };
-window.saazStop = src => { if (mode === 'speaking' && src !== 'final' && src !== 'voice') { logStop('ignored an unclear "stop" heard while speaking'); return; } if (mode === 'speaking' || mode === 'listening' || mode === 'thinking') { logStop('stopped by voice: ' + (src || 'stop')); if (mode === 'thinking') { cancelReq(); busy = false; } stopSpeaking(); window.SaazNative?.stopListening(); $('#v-reply').textContent = ''; backToIdle(); } };
+window.saazSent = () => { $('#tab-voice').click(); const t = settings.lang?.startsWith('hi') ? 'WhatsApp में ड्राफ्ट हट गया। डिलीवरी चैट में देखें।' : 'WhatsApp cleared the draft. Check the chat for delivery.'; $('#v-reply').textContent = t; setMode('speaking'); speak(t, () => { inConversation = true; followTries = 0; listenCommand(true); }); };
+window.saazStop = src => { if (mode === 'speaking' && src !== 'final' && src !== 'voice') { logStop('ignored an unclear "stop" heard while speaking'); return; } cancelReq(); inConversation = false; if (mode === 'speaking' || mode === 'listening' || mode === 'thinking') { logStop('stopped by voice: ' + (src || 'stop')); stopSpeaking(); window.SaazNative?.stopListening(); $('#v-reply').textContent = ''; backToIdle(); } };
 async function voiceAsk(text) {
   stopRec();
-  if (STOP_WORDS.test(text)) { cancelReq(); inConversation = false; stopSpeaking(); $('#v-heard').textContent = ''; backToIdle(); return; } // "stop", "bas", "ok" ends the conversation
+  if (STOP_WORDS.test(text) && !(pendingDraft && isYes(text))) { cancelReq(); inConversation = false; stopSpeaking(); $('#v-heard').textContent = ''; backToIdle(); return; } // "stop", "bas", "ok" ends the conversation
   // Drop a leading wake word ("Saaz, what's the time"); if only the wake word was said, just listen.
   const w = text.match(WAKE);
   if (w && w.index < 3) { text = text.slice(w.index + w[0].length).replace(/^[\s,.!?]+/, '').trim(); if (!text) { listenCommand(); return; } }
   setMode('thinking'); $('#v-reply').textContent = ''; $('#v-actions').innerHTML = ''; $('#view-voice').classList.remove('has-reply');
   addMsg('user', text); const bubble = addMsg('bot', '…');
   lapStart(); if (camStream) try { camShot = camFrame($('#cam-video')); } catch {} // the picture he pointed at; the camera stays live
-  const filler = setTimeout(() => { if (mode === 'thinking') sayFiller(); }, 1000);
-  const reply = await Promise.race([askAny(text, t => setMode('thinking', t)), new Promise(res => setTimeout(() => res('__slow__'), 45000))]).then(r => {
-    if (r !== '__slow__') return r; cancelReq(); busy = false; logStop('reply took over 45s, gave up'); return 'Sorry boss, jawab aane me bahut der ho gayi. Ek baar phir bolo.'; });
-  clearTimeout(filler); lap('reply ready');
+  const request = askAny(text, t => setMode('thinking', t));
+  const my = liveReq;
+  const filler = setTimeout(() => { if (!stale(my) && mode === 'thinking') sayFiller(); }, 1000);
+  let deadline;
+  const timeout = new Promise(res => { deadline = setTimeout(() => res(null), 45000); });
+  let reply = await Promise.race([request, timeout]);
+  clearTimeout(filler); clearTimeout(deadline);
+  if (stale(my)) { bubble.remove?.(); return; }
+  if (reply === null) {
+    cancelReq(); logStop('reply took over 45s, gave up');
+    reply = 'Sorry boss, jawab aane me bahut der ho gayi. Ek baar phir bolo.';
+  }
+  lap('reply ready');
   if (!reply || mode !== 'thinking') { pendingActions = []; pendingPicks = []; bubble.remove?.(); return; } // stopped while thinking: say and do nothing
   bubble.textContent = reply; typeReply(reply); renderLists(); $('#view-voice').classList.toggle('has-reply', !!reply);
   const opened = showActions($('#v-actions'));
@@ -2429,9 +2553,9 @@ window.saazDemo = m => m === 'word' ? formWord() : setMode(m);
 window.__saazTool = (n, i) => runTool(n, i); // test hook
 
 orb.onclick = () => {
-  if (mode === 'speaking') { logStop('stopped by tap'); stopSpeaking(); backToIdle(); return; }
-  if (mode === 'listening') { NATIVE ? NATIVE.stopListening() : stopRec(); backToIdle(); return; }
-  if (mode === 'thinking') { logStop('stopped while thinking'); cancelReq(); busy = false; stopSpeaking(); inConversation = false; backToIdle(); return; } // a late reply can't act now
+  if (mode === 'speaking') { logStop('stopped by tap'); cancelReq(); stopSpeaking(); backToIdle(); return; }
+  if (mode === 'listening') { cancelReq(); NATIVE ? NATIVE.stopListening() : stopRec(); backToIdle(); return; }
+  if (mode === 'thinking') { logStop('stopped while thinking'); cancelReq(); stopSpeaking(); inConversation = false; backToIdle(); return; } // a late reply can't act now
   beep(); listenCommand();
 };
 function syncHomeWake() { const on = $('#wake').checked, b = $('#home-wake'); if (!b) return; b.classList.toggle('off', !on); b.querySelector('span').textContent = on ? 'Saaz ON · sun raha hai' : 'Saaz OFF · mic band'; }
@@ -2567,9 +2691,9 @@ window.saazResume = checkWebUpdate;
 $('#contact-test').onclick = () => { const q = $('#contact-q').value.trim(); if (!q) return; try { searchContacts(q); } catch (e) { $('#contact-diag').textContent = e.message; } };
 renderContactDiag();
 
-window.saazVoiceNote = st => { if (st === 'ok') toast('🎙️ Voice note WhatsApp me bhej raha hoon'); else { toast('⚠️ ' + st); logStop('voice note: ' + st); } };
+window.saazVoiceNote = st => { if (st === 'ok') toast('🎙️ WhatsApp me chat check karke Send dabao'); else { toast('⚠️ ' + st); logStop('voice note: ' + st); } };
 window.saazWakeLog = w => logStop('wake word ' + w);
-window.saazCallEnded = () => { logStop('call ended, listening for "Saaz" again'); if (mode !== 'idle' && mode !== 'wake') { stopSpeaking(); inConversation = false; } busy = false; backToIdle(); };
+window.saazCallEnded = () => { logStop('call ended, listening for "Saaz" again'); if (mode !== 'idle' && mode !== 'wake') { stopSpeaking(); inConversation = false; } cancelReq(); backToIdle(); };
 // One-time: the old "Normal" (0.9) missed many first "Saaz" calls; Normal is now 0.8.
 if (!settings.wakeV2) { if (!settings.wakeStrict || +settings.wakeStrict === 0.9) settings.wakeStrict = '0.8'; if (+settings.wakeStrict === 0.97) settings.wakeStrict = '0.93'; if (+settings.wakeStrict === 0.75) settings.wakeStrict = '0.65'; settings.wakeV2 = true; save('settings', settings); $('#set-wake-strict').value = settings.wakeStrict; window.SaazNative?.setWakeStrict?.(+settings.wakeStrict); }
 if (!settings.wakeV3) { if (!settings.wakeStrict || +settings.wakeStrict === 0.8) settings.wakeStrict = '0.7'; settings.wakeV3 = true; save('settings', settings); $('#set-wake-strict').value = settings.wakeStrict; window.SaazNative?.setWakeStrict?.(+settings.wakeStrict); }

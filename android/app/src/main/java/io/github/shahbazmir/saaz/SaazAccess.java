@@ -13,8 +13,6 @@ import java.util.List;
 
 /** Presses WhatsApp's Send button once, right after the user confirmed a message in Saaz. Does nothing otherwise. */
 public class SaazAccess extends AccessibilityService {
-    static volatile long sendUntil = 0;
-    static volatile boolean backToSaaz = true;
     static volatile long captureUntil = 0;
     private long lastMailEvent = 0;
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -24,17 +22,33 @@ public class SaazAccess extends AccessibilityService {
         return s != null && s.contains(c.getPackageName() + "/");
     }
 
-    static volatile boolean mediaSend = false;
-    static volatile String expectText = null; // the exact draft he approved: Send is pressed only when the box holds it
-    static volatile long armedAt = 0;
-    static void armSend() { armSend(false); }
-    static void armSend(boolean media) { armSend(media, null); }
-    static void armSend(boolean media, String text) {
-        mediaSend = media; expectText = text == null ? null : norm(text); long at = System.currentTimeMillis(); armedAt = at; sendUntil = at + 25_000;
-        // Nothing pressed in time? Tell Saaz it was NOT sent, so it never says "sent" for a message that is still waiting.
-        new Handler(Looper.getMainLooper()).postDelayed(() -> { if (armedAt == at && sendUntil != 0) { sendUntil = 0; report(false, "timeout"); } }, 26_000);
+    // All state transitions are on the main thread. Old timeouts cannot complete a later send.
+    private static final class Pending {
+        final String pkg, phone, name, text;
+        final long deadline = android.os.SystemClock.elapsedRealtime() + 25000;
+        boolean clicked;
+        Pending(String pkg, String phone, String name, String text) {
+            this.pkg = pkg; this.phone = phone; this.name = name; this.text = text;
+        }
     }
-    static String norm(String t) { return t.replaceAll("\\s+", " ").trim(); }
+    private static Pending pending;
+
+    static void armSend(String pkg, String phone, String name, String text) {
+        Pending draft = new Pending(pkg, phone, name, text);
+        pending = draft;
+        new Handler(Looper.getMainLooper()).postDelayed(() -> finish(draft, false, "timeout"), 25000);
+    }
+
+    static void cancelSend() {
+        if (pending != null) finish(pending, false, "cancelled");
+    }
+
+    private static void finish(Pending draft, boolean ok, String why) {
+        if (pending != draft) return;
+        pending = null;
+        report(ok, why);
+    }
+
     /** Tell the web app the real outcome (and bring Saaz back on success). */
     static void report(boolean ok, String why) {
         MainActivity m = MainActivity.inst;
@@ -128,53 +142,51 @@ public class SaazAccess extends AccessibilityService {
             h.removeCallbacks(doCapture); h.postDelayed(doCapture, captureSettle); // read once the page finished loading
             return;
         }
-        if (System.currentTimeMillis() > sendUntil) return;
+        Pending draft = pending;
+        if (draft == null || draft.clicked || android.os.SystemClock.elapsedRealtime() >= draft.deadline) return;
         AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null) return;
-        String pkg = String.valueOf(root.getPackageName());
-        if (!pkg.startsWith("com.whatsapp")) return;
-        AccessibilityNodeInfo send = first(root.findAccessibilityNodeInfosByViewId(pkg + ":id/send"));
-        // Sharing an audio file shows a "Send to X?" dialog: its button is android:id/button1 (text SEND/भेजें).
-        if (send == null && mediaSend) send = first(root.findAccessibilityNodeInfosByViewId("android:id/button1"));
-        if (send == null) { // only a button whose whole label is Send, never the dialog title "Send to X?"
-            List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByText("Send");
-            List<AccessibilityNodeInfo> l2 = root.findAccessibilityNodeInfosByText("भेजें");
-            if (l2 != null) { if (l == null) l = l2; else l.addAll(l2); }
-            if (l != null) for (AccessibilityNodeInfo n : l) {
-                CharSequence t = n.getText(), d = n.getContentDescription();
-                String s = (t != null ? t : d != null ? d : "").toString().trim();
-                if (s.equalsIgnoreCase("send") || s.equals("भेजें")) { send = n; break; }
-            }
+        AccessibilityNodeInfo entry = verifiedEntry(root, draft);
+        if (entry == null || entry.isShowingHintText() || entry.getText() == null
+                || !draft.text.equals(entry.getText().toString())) return;
+        AccessibilityNodeInfo send = visibleNode(root, draft.pkg, "send");
+        if (send == null || !send.isEnabled() || !send.isClickable()) return;
+        draft.clicked = true; // consume before clicking, even if more accessibility events arrive
+        if (!send.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            finish(draft, false, "click");
+            return;
         }
-        AccessibilityNodeInfo entry = first(root.findAccessibilityNodeInfosByViewId(pkg + ":id/entry"));
-        if (send == null) return;
-        if (!mediaSend && (entry == null || entry.getText() == null || entry.getText().length() == 0)) return;
-        // Only press Send when the box holds exactly the draft he said yes to (not an old draft in some other chat).
-        if (!mediaSend && expectText != null && !norm(entry.getText().toString()).equals(expectText)) return;
-        AccessibilityNodeInfo target = send;
-        while (target != null && !target.isClickable()) target = target.getParent();
-        if (target == null) return;
-        sendUntil = 0;
-        if (!target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { report(false, "click"); return; }
-        final String sentPkg = pkg;
-        // Confirm it went: the typed box empties after a real send (media: the share dialog closes).
+        final int window = root.getWindowId();
         h.postDelayed(() -> {
-            AccessibilityNodeInfo r2 = getRootInActiveWindow();
-            boolean ok;
-            if (mediaSend) ok = r2 == null || first(r2.findAccessibilityNodeInfosByViewId("android:id/button1")) == null;
-            else { AccessibilityNodeInfo e2 = r2 == null ? null : first(r2.findAccessibilityNodeInfosByViewId(sentPkg + ":id/entry"));
-                   ok = e2 == null || e2.getText() == null || e2.getText().length() == 0 || !norm(e2.getText().toString()).equals(expectText == null ? "" : expectText); }
-            if (!ok) { report(false, "not confirmed"); return; }
-            report(true, "");
-            if (backToSaaz) h.postDelayed(() -> {
+            if (pending != draft) return;
+            AccessibilityNodeInfo current = getRootInActiveWindow();
+            AccessibilityNodeInfo after = verifiedEntry(current, draft);
+            // Missing window, switched chat, changed text or lost entry is an unknown outcome.
+            if (after == null || current.getWindowId() != window ||
+                    !(after.isShowingHintText() || (after.getText() != null && after.getText().length() == 0))) {
+                finish(draft, false, "not confirmed");
+                return;
+            }
+            finish(draft, true, "");
             Intent i = new Intent(this, MainActivity.class).putExtra("saaz_sent", true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
             try { startActivity(i); } catch (Exception ignored) {}
-        }, 400);
         }, 700);
     }
 
-    private static AccessibilityNodeInfo first(List<AccessibilityNodeInfo> l) { return l == null || l.isEmpty() ? null : l.get(0); }
+    private static AccessibilityNodeInfo visibleNode(AccessibilityNodeInfo root, String pkg, String id) {
+        List<AccessibilityNodeInfo> nodes = root.findAccessibilityNodeInfosByViewId(pkg + ":id/" + id);
+        return nodes != null && nodes.size() == 1 && nodes.get(0).isVisibleToUser() ? nodes.get(0) : null;
+    }
 
-    @Override public void onInterrupt() {}
+    private static AccessibilityNodeInfo verifiedEntry(AccessibilityNodeInfo root, Pending d) {
+        if (root == null || !d.pkg.contentEquals(String.valueOf(root.getPackageName()))) return null;
+        AccessibilityNodeInfo title = visibleNode(root, d.pkg, "conversation_contact_name");
+        if (title == null || title.getText() == null) return null;
+        String chat = title.getText().toString();
+        if (!chat.equals(d.name) && !d.phone.equals(Contacts.whatsappNumber(chat))) return null;
+        AccessibilityNodeInfo entry = visibleNode(root, d.pkg, "entry");
+        return entry != null && entry.isEditable() ? entry : null;
+    }
+
+    @Override public void onInterrupt() { cancelSend(); }
 }

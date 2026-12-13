@@ -3,6 +3,7 @@ package io.github.shahbazmir.saaz;
 import android.content.Context;
 import android.database.Cursor;
 import android.provider.ContactsContract;
+import android.provider.ContactsContract.CommonDataKinds.Phone;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.ArrayList;
@@ -14,6 +15,39 @@ import java.util.Set;
 /** Finds contacts by name (several spellings allowed, e.g. "Ammi|Mummy|Mom"). Stays on the phone. */
 final class Contacts {
     static String norm(String s) { return s == null ? "" : s.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N} ]", " ").replaceAll("\\s+", " ").trim(); }
+
+    // Same Indian local-number convention as waNum. Never match by a suffix alone.
+    static String whatsappNumber(String raw) {
+        if (raw == null || !raw.matches("[+0-9 ()-]+")) return "";
+        String digits = raw.replaceAll("[^0-9]", "");
+        if (!raw.trim().startsWith("+")) {
+            if (digits.length() == 10) return "91" + digits;
+            if (digits.length() == 11 && digits.startsWith("0")) return "91" + digits.substring(1);
+        }
+        return digits;
+    }
+
+    // Only use a name when every phone entry with that exact display name maps to this number.
+    static String uniqueName(Context c, String phone) {
+        String name = null;
+        try (Cursor cur = c.getContentResolver().query(
+                android.net.Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI,
+                        android.net.Uri.encode("+" + phone)),
+                new String[]{ContactsContract.PhoneLookup.DISPLAY_NAME}, null, null, null)) {
+            if (cur == null || !cur.moveToFirst()) return null;
+            name = cur.getString(0);
+            if (name == null || name.trim().isEmpty()) return null;
+            while (cur.moveToNext()) if (!name.equals(cur.getString(0))) return null;
+        } catch (Exception e) { return null; }
+        try (Cursor cur = c.getContentResolver().query(Phone.CONTENT_URI,
+                new String[]{Phone.NUMBER}, Phone.DISPLAY_NAME + " = ?", new String[]{name}, null)) {
+            if (cur == null || !cur.moveToFirst()) return null;
+            do {
+                if (!phone.equals(whatsappNumber(cur.getString(0)))) return null;
+            } while (cur.moveToNext());
+            return name;
+        } catch (Exception e) { return null; }
+    }
 
     static int score(String name, String q) {
         if (name.equals(q)) return 100;

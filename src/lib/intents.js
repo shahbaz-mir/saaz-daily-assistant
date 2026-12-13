@@ -27,37 +27,38 @@ export function quickOpen(text) {
   return app;
 }
 
-// "call uthao" / "call kaat do": answer or cut a ringing call with no AI call.
-// Safe by design: any negation ("call mat uthana", "don't pick up") does nothing, and a bare verb only counts
-// when it is the whole command ("uthao", "pick up") so "pick up the groceries" never answers a call.
-// The same patterns live in android/.../WakeService.java (ring listener): keep the two in step.
-export const NEG_RE = /\b(mat|matt|na|nahi|nahin|nhi|nai|don'?t|dont|do\s+not|not|never|no)\b|मत|नहीं|नही|(?:^|\s)ना(?=\s|$|[.!।])/i;
+// Match the whole final transcript. Keep these phrases in sync with WakeService.ringCommand.
+const normalize = text => (text || '').normalize('NFC').replace(/[‘’]/g, "'")
+  .trim().replace(/[.!।]+$/, '').replace(/[,\s]+/g, ' ').trim();
+const softNa = t => normalize(t).replace(/\s+(?:na|naa|ना)$/i, '');
+export const NEG_RE = /\b(mat|matt|na|nahi|nahin|nhi|nai|don'?t|do\s+not|not|never|no)\b|मत|नहीं|नही|(?:^|\s)ना(?=\s|$|[.!।])/i;
+export function negated(t) { return NEG_RE.test(softNa(t)); }
 const CALLW = '(?:call|कॉल|phone|फ़ोन|फोन)';
-const ANS = '(?:utha(?:o|a|\\s*lo|\\s*do)?|उठा(?:ओ|\\s*लो|\\s*दो)?|receive|recieve|रिसीव|answer|आंसर|pick(?:\\s*up)?|accept)';
+const ANS = '(?:utha(?:o|a|\\s*lo|\\s*do)?|उठा(?:ओ|\\s*लो|\\s*दो)?|receive|recieve|रिसीव|answer|आंसर|pick\\s*up|accept)';
 const DEC = '(?:kaat(?:o|\\s*do)?|kato|काट(?:ो|\\s*दो)?|cut|कट|reject|रिजेक्ट|decline)';
-const TAIL = '(?:\\s*(?:karo|kar\\s*do|kar\\s*lo|lo|do|please|it|करो|कर\\s*दो|लो|दो))?[\\s.!।]*$';
-export const RING_ANSWER_RE = new RegExp(`${CALLW}\\s*(?:ko\\s*|को\\s*)?${ANS}|${ANS}\\s*(?:kar(?:o|\\s*do)?\\s*)?(?:the\\s*|this\\s*)?${CALLW}|^(?:saaz[\\s,]*)?(?:haan?\\s*|हाँ\\s*)?${ANS}${TAIL}`, 'i');
-export const RING_DECLINE_RE = new RegExp(`${CALLW}\\s*(?:ko\\s*|को\\s*)?${DEC}|${DEC}\\s*(?:kar(?:o|\\s*do)?\\s*)?(?:the\\s*|this\\s*)?${CALLW}|^(?:saaz[\\s,]*)?${DEC}${TAIL}`, 'i');
-// A trailing "na" is a soft "please" ("uthao na", "bhej do na"), not a no.
-const softNa = t => (t || '').trim().replace(/[\s,]+(?:na|naa|ना)[\s.!।]*$/i, '');
-export function negated(text) { return NEG_RE.test(softNa(text)); }
+const ringPhrase = verb => new RegExp(
+  '^(?:(?:hey )?(?:saaz|साज़|साज) )?(?:please |haan |हाँ )?' +
+  '(?:' + CALLW + ' (?:(?:ko|को) )?' + verb + '|' + verb + '(?: (?:the |this )?' + CALLW + ')?)' +
+  '(?: (?:karo|kar do|kar lo|lo|do|it|करो|कर दो|लो|दो))?(?: please)?$', 'i');
+export const RING_ANSWER_RE = ringPhrase(ANS);
+export const RING_DECLINE_RE = ringPhrase(DEC);
 export function quickCall(text) {
   const t = softNa(text);
-  if (!t || t.length >= 40 || negated(t)) return '';
+  if (!t || negated(t)) return '';
   return RING_DECLINE_RE.test(t) ? 'decline_call' : RING_ANSWER_RE.test(t) ? 'answer_call' : '';
 }
 
-// Did he say yes / no (for confirming a message before it is sent)?
-export const YES_RE = /\b(haan?|ha|han|hn|yes|yeah|yep|yup|ok|okay|theek|thik|bhej|send|sent|kar\s*do|kardo|de\s*do|dedo|pakka|sure|ji)\b|हाँ|हां|हा\b|भेज|ठीक|जी|ओके|कर दो|दे दो|पक्का/i;
-// A send only goes out on a clear yes: a yes word and no negation anywhere ("do not send", "nahi mat bhejo" are a no).
-export function isYes(text) { const t = softNa(text); return !!t && YES_RE.test(t) && !NO_RE.test(t) && !negated(t); }
+// A yes answers one outstanding local preview. Never treat a word inside a question as consent.
 export const NO_RE = /\b(nahi|nahin|nhi|mat|no|nope|cancel|ruko|ruk)\b|नहीं|नही|मत|रुको/i;
-// Is this the draft Saaz just read out to him? (So a "haan" approves that exact text and nothing else.)
-const words = t => (t || '').toLowerCase().normalize('NFC').replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+const yes = '(?:haan?|han|hn|yes|yeah|yep|yup|ok|okay|theek(?: hai)?|thik(?: hai)?|pakka|sure|ji|हाँ|हां|जी|ठीक(?: है)?|ओके|पक्का)';
+const send = '(?:bhej(?:o| do)?|send(?: it| the message)?|kar ?do|भेज(?:ो| दो)?|कर दो)';
+export const YES_RE = new RegExp('^(?:' + yes + '(?: ' + send + ')?|' + send + ')(?: please)?$', 'i');
+export function isYes(text) { return YES_RE.test(softNa(text)); }
 export function draftMatches(text, said) {
-  const w = words(text), s = new Set(words(said));
-  if (!w.length || !s.size) return false;
-  return w.filter(x => s.has(x)).length / w.length >= 0.8;
+  // A quoted read-back must contain the whole draft, allowing a final read-back period.
+  const t = String(text || '').trim().normalize('NFC');
+  const s = String(said || '').trim().normalize('NFC');
+  return !!t && (s === t || [t, t + '.'].some(v => s.includes('"' + v + '"') || s.includes('“' + v + '”')));
 }
 // "stop", "bas", "ok" end a conversation.
 export const STOP_WORDS = /^\s*(stop|ok|okay|ok thanks|thanks|thank you|bas|bas karo|ruk|ruko|ruk jao|chup|chup karo|band karo|cancel|enough|no thanks|nothing|kuch nahi|rehne do|shukriya|धन्यवाद|शुक्रिया|बस|रुको|रुक जाओ|चुप|चुप करो|बंद करो|ओके|कुछ नहीं|रहने दो)[\s.!,]*$/i;

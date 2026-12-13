@@ -18,6 +18,7 @@ jobs:
           python - <<'PY'
           import os
           from huggingface_hub import HfApi
+          from tools.voice_check import valid_audio
           api = HfApi(token=os.environ["HF_TOKEN"])
           user = api.whoami()["name"]
           repo = f"{user}/saaz-voice"
@@ -47,7 +48,7 @@ jobs:
               try:
                   req = urllib.request.Request(url + "/linked", data=J.dumps({"text": "जी बॉस।", "voice": "tara"}).encode(), headers=hdr)
                   b = urllib.request.urlopen(req, timeout=180).read()
-                  if b[:4] == b"RIFF" and len(b) > 8000: print("Audio OK:", len(b), "bytes"); break
+                  if valid_audio(b): print("Audio OK:", len(b), "bytes"); break
                   print("not audio yet:", len(b))
               except Exception as e: print("try", attempt, e)
               time.sleep(30)

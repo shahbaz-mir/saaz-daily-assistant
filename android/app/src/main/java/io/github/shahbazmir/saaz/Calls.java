@@ -26,14 +26,14 @@ final class Calls {
         if (phoneRinging(c) && canAnswer(c)) {
             try { c.getSystemService(TelecomManager.class).acceptRingingCall(); return "ok"; } catch (SecurityException e) { return "NO_PERMISSION"; }
         }
-        // WhatsApp / other apps: press the "Answer" button on their call notification.
-        if ("ok".equals(NotifService.pressAction(c, "(?i).*(answer|accept|pick up|उठा|जवाब|स्वीकार|ریسیو).*"))) return "ok";
-        if (!canAnswer(c)) return "NO_PERMISSION";
-        try { c.getSystemService(TelecomManager.class).acceptRingingCall(); return "ok"; } catch (Exception e) { return "No call is ringing right now."; }
+        if ("ok".equals(NotifService.pressCallAction(true))) return "ok";
+        return phoneRinging(c) && !canAnswer(c) ? "NO_PERMISSION" : "No call is ringing right now.";
     }
 
     static String decline(Context c) {
-        if ("ok".equals(NotifService.pressAction(c, "(?i).*(decline|reject|मना|अस्वीकार|काटें).*"))) return "ok";
+        if ("ok".equals(NotifService.pressCallAction(false))) return "ok";
+        // endCall can otherwise hang up a conversation in progress.
+        if (!phoneRinging(c)) return "No call is ringing right now.";
         if (!canAnswer(c)) return "NO_PERMISSION";
         if (android.os.Build.VERSION.SDK_INT < 28) return "Ending calls needs Android 9 or newer.";
         try { return c.getSystemService(TelecomManager.class).endCall() ? "ok" : "No call to end."; } catch (Exception e) { return "Could not end the call."; }
