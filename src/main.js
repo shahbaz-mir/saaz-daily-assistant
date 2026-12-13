@@ -1652,6 +1652,11 @@ async function askAny(text, onStatus) {
     try { if (front !== undefined) { settings.camFront = front; save('settings', settings); if (camStream) closeCam(); } await openCam(); $('#cam-status').textContent = 'Bolo "ye kya hai?"'; oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: 'Camera on hai, boss.' }); return 'Camera on hai, boss. Kya dekhun?'; }
     catch (e) { return e.message; }
   }
+  // "call uthao" / "call kaato": answer or cut a ringing call at once, no AI call
+  const qc = window.SaazNative?.answerCall && text.length < 40 && (
+    /(call|कॉल|phone|फ़ोन|फोन).{0,10}(utha|उठा|receive|rec[ie]{2}ve|रिसीव|answer|आंसर|pick)|^(uthao|utha lo|उठाओ|उठा लो|receive karo|रिसीव करो|answer karo|pick up)(?![a-z])/i.test(text) ? 'answer_call'
+    : /(call|कॉल|phone|फ़ोन|फोन).{0,10}(kaat|काट|cut|कट|reject|decline)|^(kaat do|काट दो|cut karo|reject karo)(?![a-z])/i.test(text) ? 'decline_call' : '');
+  if (qc) { const out = await runTool('phone_action', { action: qc }).catch(e => ({ error: e.message })); if (out?.error) return out.error; lap(qc + ' with no AI call'); return qc === 'answer_call' ? 'Okay boss' : 'Kaat diya, boss.'; }
   const qt = window.SaazNative && quickClock(text);
   if (qt) { try { const out = await runTool('phone_action', qt.args); if (!out?.error) { oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: qt.say }); lap('clock with no AI call'); return qt.say; } } catch {} }
   const qApp = window.SaazNative && quickOpen(text);

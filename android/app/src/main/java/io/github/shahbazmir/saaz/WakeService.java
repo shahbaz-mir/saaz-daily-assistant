@@ -23,6 +23,9 @@ import org.vosk.Recognizer;
 import org.vosk.android.RecognitionListener;
 import org.vosk.android.SpeechService;
 import org.vosk.android.StorageService;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import java.util.ArrayList;
 import java.util.regex.Pattern;
 
 /**
@@ -146,7 +149,53 @@ public class WakeService extends Service implements RecognitionListener {
         try { int m = getSystemService(AudioManager.class).getMode(); return m == AudioManager.MODE_IN_CALL || (m == AudioManager.MODE_IN_COMMUNICATION && !camOpen); }
         catch (Exception e) { return false; }
     }
+    // While a call rings, listen in Hindi/English for "call uthao" / "kaat do" (the wake-word engine only knows English words).
+    static final Pattern RING_YES = Pattern.compile("(?i)(utha|uthao|uthaa|उठा|उठाओ|उठा लो|receive|recieve|रिसीव|answer|आंसर|pick|accept|baat karao|बात कराओ)");
+    static final Pattern RING_NO = Pattern.compile("(?i)(kaat|kato|काट|cut|कट|reject|रिजेक्ट|decline|mana|मना)");
+    private SpeechRecognizer ringSr = null; private boolean ringing = false;
+    private void ringListen() {
+        if (!ringing || !SpeechRecognizer.isRecognitionAvailable(this)) return;
+        try {
+            if (ringSr == null) ringSr = SpeechRecognizer.createSpeechRecognizer(this);
+            ringSr.setRecognitionListener(new android.speech.RecognitionListener() {
+                public void onReadyForSpeech(android.os.Bundle b) {} public void onBeginningOfSpeech() {} public void onRmsChanged(float v) {}
+                public void onBufferReceived(byte[] b) {} public void onEndOfSpeech() {} public void onEvent(int t, android.os.Bundle b) {}
+                public void onPartialResults(android.os.Bundle b) { handle(b, false); }
+                public void onResults(android.os.Bundle b) { if (!handle(b, true)) handler.postDelayed(WakeService.this::ringListen, 200); }
+                public void onError(int e) { handler.postDelayed(WakeService.this::ringListen, 400); }
+                private boolean done = false;
+                private boolean handle(android.os.Bundle b, boolean fin) {
+                    if (done) return true;
+                    ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (r == null) return false;
+                    for (String t : r) {
+                        if (RING_NO.matcher(t).find()) { done = true; Log.i(TAG, "ring: decline by voice: " + t); wakeLog("call kaata: " + t); Calls.decline(WakeService.this); stopRing(); return true; }
+                        if (RING_YES.matcher(t).find()) { done = true; Log.i(TAG, "ring: answer by voice: " + t); String res = Calls.answer(WakeService.this); wakeLog("call uthaya: " + t + " (" + res + ")"); stopRing(); return true; }
+                    }
+                    return false;
+                }
+            });
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "hi-IN")
+                    .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
+            ringSr.startListening(i);
+        } catch (Exception e) { Log.e(TAG, "ring listen failed", e); }
+    }
+    private void stopRing() {
+        ringing = false;
+        if (ringSr != null) { try { ringSr.cancel(); ringSr.destroy(); } catch (Exception ignored) {} ringSr = null; }
+    }
+
     private final Runnable callWatch = new Runnable() { @Override public void run() {
+        boolean ring = !paused && Calls.anyRinging(WakeService.this) && !inCall();
+        if (ring && !ringing) { // a call is ringing: hand the mic to the Hindi listener
+            ringing = true; Log.i(TAG, "call ringing: listening for 'call uthao'");
+            if (speech != null) { speech.stop(); speech.shutdown(); speech = null; }
+            ringListen();
+        } else if (!ring && ringing) { stopRing(); if (!paused && !callPaused && !inCall()) startRecognizer(); }
+        if (ringing) { handler.postDelayed(this, 1000); return; }
         boolean call = inCall();
         if (call && !callPaused) {
             callPaused = true; Log.i(TAG, "call started: mic released");
@@ -162,7 +211,7 @@ public class WakeService extends Service implements RecognitionListener {
     } };
 
     private void startRecognizer() {
-        if (model == null || speech != null || callPaused) return;
+        if (model == null || speech != null || callPaused || ringing) return;
         try {
             Recognizer rec = new Recognizer(model, 16000.0f, GRAMMAR);
             rec.setWords(true);
@@ -378,6 +427,7 @@ public class WakeService extends Service implements RecognitionListener {
 
     @Override
     public void onDestroy() {
+        stopRing();
         running = false;
         instance = null;
         handler.removeCallbacksAndMessages(null);

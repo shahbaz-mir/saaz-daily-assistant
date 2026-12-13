@@ -15,6 +15,8 @@ final class Calls {
         } catch (Exception e) { return false; }
     }
 
+    static boolean anyRinging(Context c) { return phoneRinging(c) || NotifService.callRinging(); }
+
     static boolean canAnswer(Context c) {
         return c.checkSelfPermission(Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED;
     }

@@ -227,6 +227,17 @@ public class NotifService extends NotificationListenerService {
         } catch (Exception e) { return "Could not open it."; }
     }
 
+    /** A call notification (WhatsApp, phone…) with an Answer button is showing: something is ringing. */
+    static boolean callRinging() {
+        NotifService me = instance; if (me == null) return false;
+        try { for (StatusBarNotification s : me.getActiveNotifications()) {
+            Notification n = s.getNotification();
+            if (!Notification.CATEGORY_CALL.equals(n.category) || n.actions == null) continue;
+            for (Notification.Action a : n.actions) if (a.title != null && a.title.toString().matches("(?i).*(answer|accept|pick up|उठा|जवाब|स्वीकार).*")) return true;
+        } } catch (Exception ignored) {}
+        return false;
+    }
+
     /** Press a button (like "Answer") on the newest notification that has one whose title matches. */
     static String pressAction(Context c, String regex) {
         ArrayList<StatusBarNotification> items;
