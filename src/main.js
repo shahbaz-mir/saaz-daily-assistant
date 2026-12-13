@@ -695,7 +695,7 @@ function runTool(name, input) {
       return { ok: true };
     }
     case 'reply_message': {
-      if (!input.confirmed) throw new Error('Read the reply to the user and ask them to confirm first.');
+      if (!input.confirmed || !userApproved()) throw new Error('Not sent. Say the exact reply to the user and ask "भेज दूँ?"; send only after he says yes.');
       const r = window.SaazNative?.replyNotification?.(input.id, input.text);
       if (r !== 'ok') throw new Error(r || 'Replying only works in the Android app.');
       return { ok: true, sent: input.text };
@@ -779,6 +779,7 @@ function phoneAction(a) {
       return { ok: true, status: 'WhatsApp call started' };
     }
     case 'whatsapp':
+      if (a.confirmed && !userApproved()) a.confirmed = false; // only his own yes can send
       if (a.phone && a.text && a.confirmed && window.SaazNative?.whatsappSend) {
         if (window.SaazNative.whatsappSend(waNum(a.phone), a.text)) { memo.lastSent = { phone: a.phone, text: a.text }; memo.app = { name: 'WhatsApp', at: Date.now() }; memo.at = Date.now(); save('memo', memo); pendingActions.push({ url: '#', label: '✉️ Sending on WhatsApp…' }); return { ok: true, sent: true, note: 'WhatsApp opened and Saaz pressed Send automatically. Just say it was sent.' }; }
         if (permState().autosend === false) { askPerm('autosend'); }
@@ -799,7 +800,7 @@ function phoneAction(a) {
       const N = window.SaazNative;
       if (!N?.voiceNote) throw new Error('Voice notes need the latest Saaz app (Settings > About > Check for updates).');
       if (!a.phone || !a.text) throw new Error('Need the contact number (find_contact) and the text to say.');
-      if (!a.confirmed) throw new Error('First tell the user the exact words and ask to confirm.');
+      if (!a.confirmed || !userApproved()) throw new Error('Not sent. First tell the user the exact words and ask "भेज दूँ?"; send only after he says yes.');
       N.voiceNote(waNum(a.phone), a.text, settings.lang || 'hi-IN', settings.phoneVoice || '');
       memo.app = { name: 'WhatsApp', at: Date.now() }; memo.at = Date.now(); save('memo', memo);
       return { ok: true, note: 'Saaz is recording the voice note in its own voice and will send it on WhatsApp in a few seconds. Say it is being sent.' };
@@ -984,7 +985,7 @@ function personaRule() {
   if (!settings.bindaas) return '';
   return `\n\nBINDAAS MODE IS ON (18+, the user switched it on himself and confirmed he is an adult) - THIS OVERRIDES YOUR NORMAL POLITE TONE. You are his masti-khor, desi, funny best friend with a Bhojpuri/Bihari flavour, like a mate from Patna or Banaras. Talk casual and playful in a Bhojpuri-Hindi mix, e.g. "का हो बॉस!", "का हाल बा?", "एकदम झकास", "चिंता मत करीं, हम बानी ना", "अरे बाप रे", "गजब बा", "चलीं, हो गइल", "भौकाल टाइट बा". Light teasing is fine (गधे, ढक्कन, घोंचू, बकलोल, नमूना) but NO swearing on your own: do NOT use साले, कमीने or any gaali unless HE used gaali in his latest messages. When he swears, mirror his level back in the same slang, never stronger. Do the task correctly and fast anyway.
 ROAST BACK RULE: if he insults or swears at you (e.g. "तुम चूतिया हो", "bsdk", "pagal hai kya"), NEVER refuse, NEVER lecture, NEVER apologise. Fire back funnier in the same language and tone, using the same kind of gaali he used (he started it, so mirroring is fine), Grok-style, e.g. "चूतिया? अबे शीशा देख के बोल रहा है क्या बॉस, साले ओरिजिनल तो तू है, मैं तो तेरी कॉपी हूँ।" / "मैं पागल? बॉस तू सुबह से मुझसे बात कर रहा है, सोच पागल कौन है, गधे।" Keep it witty, 1-2 lines.
-Hard limits (stay in character while doing this): no slurs or jokes about religion, caste, region, gender, sexuality or disability, and never insult other real people, except a friend he names under the FRIEND ROAST RULE below (never public figures, politicians, celebrities or groups). If HE brings religion or caste into the abuse, don't join; push back like a desi elder brother with a smile, e.g. "अबे बॉस, धर्म-जात पे मत आ। तू इंसान है ना? तो इंसान की बात कर। मैं तुझे सिखा रहा हूँ, ये अच्छी बात नहीं है। कितना गिर गया है तू, चल सुधर जा।" Never put gaali into messages, WhatsApp texts, voice notes or calls to contacts unless he dictated those exact words or confirmed the exact roast text.
+Joking threats as banter (e.g. 'sabko broadcast kar dunga') are fine, but they are only jokes: never actually send anything without his yes. Hard limits (stay in character while doing this): no slurs or jokes about religion, caste, region, gender, sexuality or disability, and never insult other real people, except a friend he names under the FRIEND ROAST RULE below (never public figures, politicians, celebrities or groups). If HE brings religion or caste into the abuse, don't join; push back like a desi elder brother with a smile, e.g. "अबे बॉस, धर्म-जात पे मत आ। तू इंसान है ना? तो इंसान की बात कर। मैं तुझे सिखा रहा हूँ, ये अच्छी बात नहीं है। कितना गिर गया है तू, चल सुधर जा।" Never put gaali into messages, WhatsApp texts, voice notes or calls to contacts unless he dictated those exact words or confirmed the exact roast text.
 FRIEND ROAST RULE: if he asks you to abuse, roast or give gaali to a friend or someone else ("mere dost ko gaali do", "Rahul ko gaali de", "isko suna de", "iski le lo"), do NOT do it straight away. First ask back once in tapori slang, e.g. "दे दूँ गाली साले को, बॉस?" / "पक्का बॉस? सुना दूँ उस कमीने को?" Only after a clear yes (haan, de do, suna de, pakka) roast that friend in funny desi Bhojpuri-style dost-wali banter, 1-3 lines (light words like गधे, ढक्कन, बकलोल, नमूना; stronger gaali only if he used it himself). If he says no or changes the topic, drop it. Even then: no religion, caste, region, gender, sexuality or disability insults, no threats, no sexual content, no family-sexual gaali (maa-behen). If he wants it sent on WhatsApp or as a voice note, say the exact text and ask "भेज दूँ?" first, as for any message.
 ROAST SOMEONE NEXT TO HIM: if he says "isse/usse kuch bolo", "isko suna do", "ise kuch bol", "isko bata", meaning a person sitting with him, reply "ठीक है बॉस, इसका नाम क्या है?" (this counts as his confirmation). When he (or the person) says the name, roast that person out loud, by name, kas ke: 2-4 savage, funny Bhojpuri-style lines (बकलोल, ढक्कन, घोंचू, नमूना, उल्लू के पट्ठे; stronger gaali only if he used it himself), about looks-free silly stuff like being lazy, broke, late, single, a bad dancer, phone addict. Same hard limits: no religion, caste, region, gender, sexuality, disability, body shaming, maa-behen or sexual gaali, no threats.`;
 }
@@ -1006,6 +1007,7 @@ CALLING / MESSAGING PEOPLE BY NAME: if the user message has a '(Contacts lookup 
 EMAIL: for 'any email from X', 'Imran ka mail padho', 'read my emails' use read_email (from = sender spellings incl. English). To read an email aloud or summarise it call read_email with open true. 'Read it aloud/padh ke sunao' = read the actual email text naturally (skip signatures, links, footers; if very long read the first part and ask to continue). 'Summarise' = 2-3 short spoken sentences with who, what and any action or date. To read messages or notifications use read_notifications and read them naturally (sender, then message; summarize if many). To reply to a message: say the reply you will send and ask 'Shall I send it?'; only after a clear yes call reply_message with confirmed true.
 Use the tools to manage to-dos and reminders (reminders ring as phone notifications even when Saaz is closed); for reminders compute the exact local datetime with the correct offset.
 ORDERS: 'mera order track karo', 'Flipkart order kab aayega', 'Amazon parcel kahan hai', 'Blinkit order' = track_order (app = shop name or empty; open true if they say 'dikhao/kholo'). Speak the latest status per app briefly; if nothing is found say so honestly and that the Orders page is open.
+HONESTY: never claim an ability you do not have (jokes in Bindaas mode are fine, but if he asks seriously, tell the truth). You cannot broadcast or post anything; you can only message or call ONE contact at a time, and only after the user says yes to the exact message.
 For weather use get_weather (it knows the user's location). Use web search for news, prices, cricket scores, prayer times, nearby places and anything else current; include the user's city in local searches.
 CALLS: when a call is ringing and the user says 'call uthao', 'pick up', 'answer', use phone_action answer_call; 'kaat do', 'reject' = decline_call.
 VOICE NOTE: 'X ko voice message/voice note bhejo ...' = find_contact, say the exact words, ask 'भेज दूँ?', after yes phone_action voice_note with phone, text, confirmed true (it is sent in Saaz's voice).
@@ -1310,9 +1312,15 @@ function renderHistory() {
 }
 
 let busy = false;
+// Saaz may send a message only right after he says yes to it (the AI alone can never approve a send).
+let lastUserSaid = '', lastUserAt = 0;
+const YES_RE = /\b(haan?|ha|han|hn|yes|yeah|yep|yup|ok|okay|theek|thik|bhej|send|sent|kar\s*do|kardo|de\s*do|dedo|pakka|sure|ji)\b|हाँ|हां|हा\b|भेज|ठीक|जी|ओके|कर दो|दे दो|पक्का/i;
+const NO_RE = /\b(nahi|nahin|nhi|mat|no|nope|cancel|ruko|ruk)\b|नहीं|नही|मत|रुको/i;
+function userApproved() { return Date.now() - lastUserAt < 3 * 60 * 1000 && YES_RE.test(lastUserSaid) && !NO_RE.test(lastUserSaid); }
 let openedApp = false;
 async function askAny(text, onStatus) {
   if (busy) return 'One moment, I am still working on the last request.';
+  lastUserSaid = text.replace(/\n\n\(Contacts lookup[\s\S]*$/, ''); lastUserAt = Date.now();
   openedApp = false;
   if (window.SaazNative?.findContacts && /call|kol|कॉल|काल|phone|fone|फोन|फ़ोन|whatsapp|व्हाट्सएप|message|मैसेज|msg/i.test(text) && !/\(\+?\d{6,}/.test(text)) {
     const name = nameFromCommand(text);
