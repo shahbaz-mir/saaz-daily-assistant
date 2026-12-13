@@ -18,7 +18,7 @@ const $ = s => document.querySelector(s);
 const uid = () => Math.random().toString(36).slice(2, 9);
 
 // ---------- tabs ----------
-$('#tab-alarm').onclick = () => { if (window.SaazNative?.showAlarms) window.SaazNative.showAlarms(); else $('#tab-tasks').click(); };
+$('#tasks-alarms').onclick = () => { if (window.SaazNative?.showAlarms) window.SaazNative.showAlarms(); else toast('Alarms open in the phone Clock app (Android app only)'); };
 let curTab = 'voice';
 function syncBars() { const dark = curTab === 'voice' && !document.body.classList.contains('drawer-open'); try { window.SaazNative?.setBars?.(dark ? '#08080C' : '#FBF6F1', !dark); } catch {} }
 function showTab(name) {
