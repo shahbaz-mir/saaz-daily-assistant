@@ -112,7 +112,7 @@ function fillSettings() {
   $('#set-bindaas').checked = !!settings.bindaas;
   $('#set-bindaas').onchange = e => { if (e.target.checked && !confirm('Bindaas mode (18+): Saaz will use slang and roast you with gaali. Are you 18 or older and want this on?')) { e.target.checked = false; return; } settings.bindaas = e.target.checked; save('settings', settings); oHistory = []; gHistory = []; history = []; save('oHistory', oHistory); save('gHistory', gHistory); save('history', history); toast(settings.bindaas ? 'Bindaas mode ON 😎' : 'Bindaas mode OFF'); };
   $('#set-autoloc').checked = settings.autoLoc !== false; $('#loc-now').textContent = geo?.city ? '📍 ' + geo.city + (geo.region ? ', ' + geo.region : '') : '';
-  $('#set-wake-strict').value = settings.wakeStrict || '0.9'; $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Sulafat'; $('#set-vibe').value = settings.vibe || 'coach'; renderVoicePicker(); $('#set-elkey').value = settings.elKey || ''; $('#el-desc').value = settings.elDesc || EL_DESC; elStatus(); $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
+  $('#set-wake-strict').value = settings.wakeStrict || '0.9'; $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Sulafat'; $('#set-vibe').value = settings.vibe || 'coach'; renderVoicePicker(); $('#set-elkey').value = settings.elKey || ''; $('#el-desc').value = settings.elDesc || EL_DESC; elStatus(); $('#set-off-speed').value = settings.offSpeed || '1'; $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
   $('#set-provider').value = settings.provider; $('#set-gkey').value = settings.geminiKey; $('#set-qkey').value = settings.groqKey || ''; showProvider();
   $('#set-key').value = settings.key; $('#set-name').value = settings.name; $('#set-city').value = settings.city;
   $('#set-model').value = settings.model; $('#set-speak').checked = settings.speak; $('#set-lang').value = settings.lang;
@@ -126,6 +126,49 @@ function fillPhoneVoices() {
   const sel = $('#set-phone-voice'); sel.innerHTML = '<option value="">Best available</option>';
   for (const v of phoneVoices()) { const o = document.createElement('option'); o.value = v.name; o.textContent = v.label; sel.append(o); }
   sel.value = settings.phoneVoice || '';
+}
+// ---------- free offline voice (Piper on the phone) ----------
+let offVoices = [], offBusy = '';
+const offLine = () => /^hi|^ur/.test(settings.lang) ? 'हाय बॉस! मैं साज़ हूँ। ये मेरी फ्री आवाज़ है, बिना इंटरनेट के भी चलती है।' : "Hi boss! I'm Saaz. This is my free voice, and it works even without internet.";
+function offCatalog() {
+  const N = window.SaazNative;
+  if (!N?.piperCatalog) { $('#off-list').innerHTML = '<p class="hint">Needs the latest Saaz Android app: Settings > Check for updates.</p>'; return; }
+  if (!N.piperEngine()) { $('#off-list').innerHTML = '<p class="hint">The offline voice engine is missing in this app build. Update Saaz.</p>'; return; }
+  N.piperCatalog();
+}
+function offRender() {
+  const box = $('#off-list'); if (!box) return;
+  if (!offVoices.length) { box.innerHTML = '<p class="hint">No voices found right now. Check internet and open this page again.</p>'; return; }
+  box.innerHTML = offVoices.map(v => {
+    const on = settings.offVoice === v.id, mb = Math.round(v.size / 1048576);
+    const act = v.installed ? `<button type="button" class="vplay" data-offplay="${v.id}" aria-label="Play"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></button>`
+      : offBusy === v.id ? `<span class="offpct" id="offpct">0%</span>` : `<button type="button" class="offdl" data-offdl="${v.id}">⬇ ${mb} MB</button>`;
+    return `<div class="vcard${on ? ' on' : ''}" data-off="${v.id}"><span class="vav ${v.gender}">${v.name[0]}</span><span class="vtx"><b>${v.name}</b><small>${v.lang === 'hi' ? 'Hindi' : 'English'} · ${v.gender === 'f' ? 'female' : 'male'}${v.installed ? ' · on phone' : ''}</small></span>${act}</div>`;
+  }).join('');
+}
+window.saazPiper = (ev, a, b) => {
+  if (ev === 'catalog') { try { const j = JSON.parse(a); if (j.error) throw new Error(j.error); offVoices = j; } catch (e) { offVoices = []; $('#off-status').textContent = 'Could not load voices: ' + e.message; } offRender(); return; }
+  if (ev === 'progress') { const el = $('#offpct'); if (el) el.textContent = (b >= 0 ? b : '…') + '%'; return; }
+  if (ev === 'installed') { offBusy = ''; const v = offVoices.find(x => x.id === a); if (v) v.installed = true; settings.offVoice = a; settings.voiceMode = 'offline'; $('#set-voice-mode').value = 'offline'; save('settings', settings); offRender(); $('#off-status').textContent = '✅ Voice ready. Saaz now speaks with it.'; speak(offLine()); return; }
+  if (ev === 'done') { const f = offDone; offDone = null; f?.(); return; }
+  if (ev === 'error') {
+    if (/^download/.test(a)) { offBusy = ''; offRender(); $('#off-status').textContent = '❌ ' + a; return; }
+    logStop('offline voice failed (' + a + '), used phone voice'); const f = offDone; offDone = null; if (f) speakPhone(offText, f);
+  }
+};
+$('#off-list').addEventListener('click', e => {
+  const N = window.SaazNative, dl = e.target.closest('[data-offdl]'), pl = e.target.closest('[data-offplay]'), card = e.target.closest('[data-off]');
+  if (dl) { if (offBusy) return; const r = N.piperDownload(dl.dataset.offdl); if (r === 'started') { offBusy = dl.dataset.offdl; offRender(); $('#off-status').textContent = 'Downloading… keep Saaz open.'; } return; }
+  if (pl) { settings.offVoice = pl.dataset.offplay; save('settings', settings); offRender(); stopSpeaking(); speakOffline(offLine(), null, true); return; }
+  if (card) { const v = offVoices.find(x => x.id === card.dataset.off); if (v?.installed) { settings.offVoice = v.id; settings.voiceMode = 'offline'; save('settings', settings); offRender(); stopSpeaking(); speakOffline(offLine(), null, true); } }
+});
+$('#set-off-speed').onchange = () => { settings.offSpeed = $('#set-off-speed').value; save('settings', settings); };
+let offDone = null, offText = '';
+function speakOffline(text, onDone, force) {
+  const N = window.SaazNative;
+  offText = text; offDone = onDone || (() => {});
+  const r = N?.piperSpeak ? N.piperSpeak(settings.offVoice, text, parseFloat(settings.offSpeed || '1')) : 'noengine';
+  if (r !== 'ok') { offDone = null; if (force) toast(r === 'missing' ? 'Download the voice first' : 'Offline voice not available in this app build'); speakPhone(text, onDone); }
 }
 // ---------- ElevenLabs signature voice ----------
 const EL_DESC = 'A young Indian woman in her mid-20s with a clean, sweet and warm voice. Speaks natural Hinglish, Hindi mixed with English, with a soft North Indian accent. Friendly, smiling and caring, like a close friend helping you. Clear studio-quality recording, relaxed conversational pace, gentle and expressive, never robotic.';
@@ -220,6 +263,8 @@ function showVoiceMode() {
   $('#natural-box').style.display = m === 'natural' ? '' : 'none';
   $('#gemini-voice-box').style.display = m === 'gemini' ? '' : 'none';
   $('#eleven-box').style.display = m === 'eleven' ? '' : 'none';
+  $('#offline-box').style.display = m === 'offline' ? '' : 'none';
+  if (m === 'offline') offCatalog();
   try { $('#tts-engine').textContent = window.SaazNative?.ttsEngine ? 'Phone speech engine: ' + window.SaazNative.ttsEngine() + '. For the best phone voice pick an "(online, most natural)" voice below.' : ''; } catch {}
 }
 $('#get-voices').onclick = () => window.SaazNative?.installVoices ? window.SaazNative.installVoices() : window.SaazNative?.openUrl?.('market://details?id=com.google.android.tts');
@@ -1087,7 +1132,7 @@ let curAudio = null, speakToken = 0;
 function stopSpeaking() {
   speakToken++;
   if (curAudio) { curAudio.pause(); curAudio = null; }
-  nativeSpoken = null;
+  nativeSpoken = null; offDone = null;
   NATIVE ? NATIVE.stopSpeaking() : window.speechSynthesis?.cancel();
 }
 const clean = t => t.replace(/[*#_`~>]/g, '').replace(/https?:\/\/\S+/g, '').trim();
@@ -1216,6 +1261,7 @@ function speak(text, onDone) {
   stopSpeaking();
   if (!settings.speak || !text) { onDone?.(); return; }
   const latin = !/[^\u0000-ɏ -⁯₹°]/.test(text);
+  if (settings.voiceMode === 'offline' && settings.offVoice && NATIVE?.piperSpeak) return speakOffline(text, onDone);
   if (settings.voiceMode === 'eleven' && settings.elKey && settings.elVoiceId && Date.now() > elOffUntil) return speakEleven(text, onDone);
   if ((settings.voiceMode === 'gemini' || settings.voiceMode === 'eleven') && settings.geminiKey && Date.now() > geminiTtsOffUntil) return speakGemini(text, onDone);
   if (settings.voiceMode === 'natural' && settings.groqKey && latin && text.length <= 900 && Date.now() > naturalOffUntil) return speakNatural(text, onDone);

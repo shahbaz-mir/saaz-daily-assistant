@@ -159,6 +159,7 @@
         <select id="set-voice-mode">
           <option value="natural">Natural human voice (English only, ~100/day)</option>
           <option value="phone">Phone voice (unlimited, all languages)</option>
+          <option value="offline">🆓 Offline voice: free forever, works without internet (Android app)</option>
           <option value="eleven">💎 Saaz signature voice (ElevenLabs): sweetest, made only for Saaz</option>
           <option value="gemini">✨ Saaz voice (Gemini): warm, human, Hindi + English (needs Gemini key)</option>
         </select>
@@ -177,6 +178,14 @@
           <select id="set-vm-level"><option value="0.35">Easy</option><option value="0.45">Normal</option><option value="0.55">Strict</option></select>
         </label>
         <p class="hint" id="vm-status"></p>
+      </div>
+      <div id="offline-box">
+        <div class="vp-head"><b>Free offline voices</b><small>Download a voice once (about 60 MB). It runs on your phone: free forever, no key, no internet needed.</small></div>
+        <div id="off-list" class="vpick"><p class="hint">Loading voices…</p></div>
+        <label>Speed
+          <select id="set-off-speed"><option value="0.9">Slower</option><option value="1">Normal</option><option value="1.1">Faster</option></select>
+        </label>
+        <p class="hint" id="off-status"></p>
       </div>
       <div id="eleven-box">
         <div class="vp-head"><b>Saaz signature voice</b><small>ElevenLabs designs a brand-new voice from your description. Free plan: about 20 minutes of speech a month, then Saaz uses the Gemini or phone voice.</small></div>

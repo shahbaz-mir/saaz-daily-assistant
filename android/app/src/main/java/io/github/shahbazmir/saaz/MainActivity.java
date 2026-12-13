@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
     static boolean visible = false;
     static MainActivity inst;
     static volatile TextToSpeech ttsRef;
-    static boolean speakingNow() { TextToSpeech t = ttsRef; return t != null && t.isSpeaking(); }
+    static boolean speakingNow() { TextToSpeech t = ttsRef; return Piper.playing || (t != null && t.isSpeaking()); }
     private WebView web;
     private FrameLayout rootView;
     private WebView reader;
@@ -460,7 +460,14 @@ public class MainActivity extends Activity {
                 }
             });
         }
-        @JavascriptInterface public void stopSpeaking() { runOnUiThread(() -> { if (tts != null) tts.stop(); }); }
+        @JavascriptInterface public void stopSpeaking() { Piper.stop(); runOnUiThread(() -> { if (tts != null) tts.stop(); }); }
+        // ---- free offline voice (Piper / sherpa-onnx) ----
+        @JavascriptInterface public boolean piperEngine() { return Piper.engineOk(); }
+        @JavascriptInterface public void piperCatalog() { Piper.catalog(MainActivity.this); }
+        @JavascriptInterface public String piperDownload(String id) { return Piper.download(MainActivity.this, id); }
+        @JavascriptInterface public boolean piperInstalled(String id) { return Piper.installed(MainActivity.this, id); }
+        @JavascriptInterface public void piperRemove(String id) { Piper.remove(MainActivity.this, id); }
+        @JavascriptInterface public String piperSpeak(String id, String text, float speed) { if (tts != null) runOnUiThread(() -> tts.stop()); return Piper.speak(MainActivity.this, id, text, speed); }
         @JavascriptInterface public void openUrl(String url) { openExternal(url); }
         @JavascriptInterface public void startVoiceEnroll() { Prefs.setWakeOn(MainActivity.this, true); WakeService.startEnroll(MainActivity.this); }
         @JavascriptInterface public void setVoiceMatch(boolean on, double min) { Prefs.setVoiceMatch(MainActivity.this, on); Prefs.setVoiceMatchMin(MainActivity.this, min); }
@@ -618,7 +625,7 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void readPages(String urlsJson, String pattern, int perPageMs) { MainActivity.this.readPages(urlsJson, pattern, perPageMs); }
         @JavascriptInterface public String openNotification(String id) { return NotifService.open(MainActivity.this, id); }
-        @JavascriptInterface public boolean isSpeaking() { return tts != null && tts.isSpeaking(); }
+        @JavascriptInterface public boolean isSpeaking() { return Piper.playing || (tts != null && tts.isSpeaking()); }
         @JavascriptInterface public String replyNotification(String id, String text) { return NotifService.reply(MainActivity.this, id, text); }
         // ---- updates ----
         @JavascriptInterface public String appVersion() {

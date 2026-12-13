@@ -438,3 +438,5 @@ body:not(.drawer-open) .drow{animation:none}
 .orb-shadow{display:none}
 #view-settings textarea{width:100%;box-sizing:border-box;margin-top:6px;padding:12px 14px;border-radius:16px;border:1.5px solid #f1e7dd;background:#fff;font:inherit;font-size:14px;line-height:1.45;color:#1c1917;resize:vertical}
 #view-settings textarea:focus{outline:none;border-color:#f97316}
+.offdl{flex:none;width:auto!important;min-height:0!important;margin:0!important;padding:7px 11px!important;border-radius:999px!important;border:0;background:#1c1917!important;color:#fff!important;font-size:12px;font-weight:700}
+.offpct{flex:none;font-weight:800;color:#ea580c;font-size:13px;padding:0 6px}
