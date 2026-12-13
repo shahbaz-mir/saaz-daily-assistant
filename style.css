@@ -435,3 +435,4 @@ body:not(.drawer-open) .drow{animation:none}
 #v-reply em.hl{font-style:normal;color:#ea580c;font-weight:700}
 #v-reply .tcur{display:inline-block;width:2px;height:1em;margin-left:2px;vertical-align:-2px;background:#f97316;border-radius:1px;animation:tblink .8s steps(2) infinite}
 @keyframes tblink{50%{opacity:0}}
+.orb-shadow{display:none}

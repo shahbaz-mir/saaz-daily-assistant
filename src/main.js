@@ -1254,7 +1254,12 @@ const octx = orbCanvas.getContext('2d');
 let level = 0, levelTarget = 0, analyser = null, anaData = null;
 window.saazNativeRms = v => { levelTarget = Math.max(0, Math.min(1, (v + 2) / 10)); };
 // Particle orb: a few hundred dots that flow between shapes for each state.
-const DOT_COLS = ['#f97316', '#e11d48', '#1c1917', '#fb923c', '#f43f5e', '#a8a29e'];
+const DOT_COLS = ['#f97316', '#e11d48', '#9f1239', '#fb923c', '#f43f5e', '#fbbf24'];
+// Pre-rendered glowing dot: bright core with a soft coloured halo.
+const SPRITES = DOT_COLS.map(col => { const c = document.createElement('canvas'); c.width = c.height = 48; const x = c.getContext('2d');
+  const g = x.createRadialGradient(24, 24, 0, 24, 24, 24); g.addColorStop(0, '#fff3e6'); g.addColorStop(0.16, col); g.addColorStop(0.3, col); g.addColorStop(0.36, col + '55'); g.addColorStop(0.6, col + '18'); g.addColorStop(1, col + '00');
+  x.fillStyle = g; x.fillRect(0, 0, 48, 48); return c; });
+let NW = 300; // dots that make the word (one per grid point); the rest orbit around it
 const NP = 560, parts = [];
 for (let i = 0; i < NP; i++) parts.push({ x: 0, y: 0, vx: 0, vy: 0, u: i / NP, j: Math.random(), k: Math.random(), c: i % 7 < 2 ? 0 : i % 7 < 4 ? 1 : i % 7 === 4 ? 2 : i % 7 === 5 ? 3 : (i % 14 === 6 ? 5 : 4), s: 0.7 + Math.random() * 0.6 });
 let wordPts = null, formUntil = 0, dotsReady = false;
@@ -1264,17 +1269,19 @@ function sizeOrb() {
   const css = w * 1.5;
   Object.assign(orbCanvas.style, { width: css + 'px', height: css + 'px', left: (w - css) / 2 + 'px', top: (w - css) / 2 + 'px' });
   orbCanvas.width = orbCanvas.height = Math.round(css * dpr);
-  wordPts = textPoints('Saaz', orbCanvas.width);
+  wordPts = textPoints('Saaz', orbCanvas.width); NW = Math.min(wordPts.length, NP - 140);
   if (!dotsReady) { dotsReady = true; const W = orbCanvas.width; for (const p of parts) { const a = Math.random() * 6.283, r = W * (0.6 + Math.random() * 0.4); p.x = W / 2 + Math.cos(a) * r; p.y = W / 2 + Math.sin(a) * r; } }
 }
 addEventListener('resize', sizeOrb);
 function textPoints(word, W) {
   const c = document.createElement('canvas'); c.width = W; c.height = W; const x = c.getContext('2d');
   x.fillStyle = '#000'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.font = `800 ${Math.round(W * 0.3)}px Inter, system-ui, sans-serif`; x.fillText(word, W / 2, W / 2);
-  const d = x.getImageData(0, 0, W, W).data, pts = [], step = Math.max(2, Math.round(W / 110));
-  for (let yy = 0; yy < W; yy += step) for (let xx = 0; xx < W; xx += step) if (d[(yy * W + xx) * 4 + 3] > 128) pts.push([xx, yy]);
-  return pts.sort(() => Math.random() - 0.5);
+  x.font = `900 ${Math.round(W * 0.28)}px Inter, system-ui, sans-serif`; try { x.letterSpacing = Math.round(W * 0.03) + 'px'; } catch {}
+  x.fillText(word, W / 2, W / 2);
+  const d = x.getImageData(0, 0, W, W).data, pts = [], step = Math.max(4, Math.round(W / 50)); // airy grid: every dot stands apart
+  const on = (xx, yy) => xx >= 0 && yy >= 0 && xx < W && yy < W && d[(yy * W + xx) * 4 + 3] > 128;
+  for (let yy = 0; yy < W; yy += step) for (let xx = 0; xx < W; xx += step) if (on(xx, yy)) pts.push([xx, yy, !(on(xx - step, yy) && on(xx + step, yy) && on(xx, yy - step) && on(xx, yy + step))]);
+  return pts;
 }
 function formWord(ms = 1800) { formUntil = performance.now() + ms; }
 let lastFrame = 0;
@@ -1291,12 +1298,11 @@ function drawOrb(ts) {
   const forming = ts < formUntil && wordPts?.length;
   octx.clearRect(0, 0, W, W);
   const glow = octx.createRadialGradient(c, c, R * 0.2, c, c, R * 1.6);
-  glow.addColorStop(0, mode === 'idle' && !forming ? '#fdba7422' : '#fb923c38'); glow.addColorStop(1, '#fb923c00');
+  glow.addColorStop(0, '#fb923c40'); glow.addColorStop(1, '#fb923c00');
   octx.fillStyle = glow; octx.fillRect(0, 0, W, W);
-  const paths = DOT_COLS.map(() => new Path2D());
   for (let i = 0; i < NP; i++) {
     const p = parts[i]; let tx, ty;
-    if (forming) { const q = wordPts[i % wordPts.length]; tx = q[0] + (p.j - 0.5) * 2 * dpr; ty = q[1] + (p.k - 0.5) * 2 * dpr; }
+    if (forming && i < NW) { const q = wordPts[i]; tx = q[0]; ty = q[1]; }
     else if (mode === 'speaking') { // dotted sound wave
       const cols = 70, col = i % cols, row = Math.floor(i / cols), rows = Math.ceil(NP / cols), xn = col / (cols - 1);
       const env = Math.sin(xn * Math.PI) ** 0.8, wav = 0.35 + 0.65 * Math.abs(Math.sin(xn * 9 + t * 7) * Math.sin(xn * 4.3 - t * 4.1));
@@ -1309,20 +1315,35 @@ function drawOrb(ts) {
     } else if (mode === 'listening') { // full ring that ripples with your voice
       const a = p.u * 6.283 + t * 0.6, rr = R * (0.92 + level * 0.3 * Math.sin(a * 6 + t * 5) + (p.j - 0.5) * (0.1 + level * 0.25));
       tx = c + Math.cos(a) * rr; ty = c + Math.sin(a) * rr;
-    } else { // idle / wake: a ring drawn by a comet, with a tail of loose dots
-      const head = t * (mode === 'wake' ? 1.1 : 0.7), arc = p.u < 0.82 ? p.u / 0.82 : 1;
-      const a = head - arc * 5.2, tail = p.u >= 0.82 ? (p.u - 0.82) / 0.18 : 0;
-      const rr = R * (1 + (p.j - 0.5) * 0.08 + tail * (0.15 + p.k * 0.5)) * (1 + 0.03 * Math.sin(t * 1.6));
-      const ta = a - 5.2 - tail * 0.9;
-      tx = c + Math.cos(tail ? ta : a) * rr; ty = c + Math.sin(tail ? ta : a) * rr;
+    } else { // idle / wake: "Saaz" in glowing dots, turning in 3D, with a ring of dots orbiting it
+      const F = W * 1.6; let X, Y, Z;
+      if (i < NW && wordPts?.length) {
+        const q = wordPts[i];
+        X = q[0] - c; Y = q[1] - c; Z = 0;
+        // gentle sway, plus a full spin every 9 seconds; a quick vortex swirl in between
+        const cyc = t % 9, spin = cyc < 1.8 ? (1 - Math.cos(cyc / 1.8 * Math.PI)) * Math.PI : 0;
+        const th = 0.5 * Math.sin(t * 0.9) * (mode === 'wake' ? 1.3 : 1) + spin;
+        const x2 = X * Math.cos(th) + Z * Math.sin(th); Z = -X * Math.sin(th) + Z * Math.cos(th); X = x2;
+        const sw = cyc > 4.5 && cyc < 6 ? Math.sin((cyc - 4.5) / 1.5 * Math.PI) : 0;
+        if (sw) { const e = sw * sw, da = p.j * 6.283; X += Math.cos(da) * e * W * (0.05 + p.k * 0.12); Y += Math.sin(da) * e * W * (0.05 + p.k * 0.12); } // dots burst apart and come back together
+        Y += Math.sin(t * 2 + q[0] / W * 6) * W * 0.008;
+      } else {
+        const a = p.u * 6.283 * 2 + t * (mode === 'wake' ? 1.6 : 1.0), Rr = W * (0.445 + (p.j - 0.5) * 0.025);
+        X = Math.cos(a) * Rr; Z = Math.sin(a) * Rr; Y = Z * 0.3 + (p.k - 0.5) * W * 0.012;
+      }
+      const f = F / (F + Z); tx = c + X * f; ty = c + Y * f; p.z = Z / (W * 0.45);
     }
-    const k = forming ? 0.09 : mode === 'speaking' ? 0.22 : 0.075;
+    const k = forming ? 0.09 : mode === 'speaking' ? 0.22 : mode === 'idle' || mode === 'wake' ? 0.16 : 0.075;
     p.vx = (p.vx + (tx - p.x) * k) * 0.72; p.vy = (p.vy + (ty - p.y) * k) * 0.72;
     p.x += p.vx; p.y += p.vy;
-    const r = (mode === 'speaking' ? 1.25 : 1.15) * p.s * dpr * (p.u >= 0.82 && mode === 'idle' ? 0.8 : 1);
-    paths[p.c].moveTo(p.x + r, p.y); paths[p.c].arc(p.x, p.y, r, 0, 6.283);
+    const idleish = !forming && (mode === 'idle' || mode === 'wake'), depth = idleish ? Math.max(-1, Math.min(1, p.z || 0)) : 0;
+    const tw = 0.75 + 0.25 * Math.sin(t * 3 + p.j * 20); // twinkle
+    const r = (mode === 'speaking' ? 1.25 : idleish && i < NW ? 1.35 : 1.05) * (idleish && i < NW ? 1 : idleish ? p.s * 0.8 : p.s) * dpr * (1 - depth * 0.25);
+    octx.globalAlpha = Math.max(0.25, Math.min(1, (idleish ? 0.95 - depth * 0.45 : 0.95) * tw));
+    const sp = idleish || forming ? (i < NW ? (wordPts[i][2] ? 1 : (i % 3 ? 3 : 5)) : p.c) : p.c; // word: red outline, warm inside
+    octx.drawImage(SPRITES[sp], p.x - r * 3.3, p.y - r * 3.3, r * 6.6, r * 6.6);
   }
-  paths.forEach((ph, n) => { octx.fillStyle = DOT_COLS[n]; octx.fill(ph); });
+  octx.globalAlpha = 1;
 }
 requestAnimationFrame(drawOrb);
 setTimeout(() => formWord(2000), 250);
