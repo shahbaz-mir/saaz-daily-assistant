@@ -58,6 +58,48 @@ public class NotifService extends NotificationListenerService {
         } catch (Exception ignored) {}
     }
 
+    static final String[] SHOPS = {"in.amazon.mShop.android.shopping", "com.amazon.mShop.android.shopping", "com.flipkart.android", "com.grofers.customerapp", "com.bigbasket.mobileapp", "com.bigbasket.bb2coreModule",
+            "com.zeptoconsumerapp", "com.myntra.android", "com.meesho.supply", "in.swiggy.android", "com.application.zomato", "com.jio.rilmart", "com.dmart", "com.citymall.app", "com.citymall"};
+    static final java.util.regex.Pattern ORDER = java.util.regex.Pattern.compile("(?i)order|shipped|dispatched|out for delivery|delivered|delivery|arriving|arrive|track|packed|refund|return|डिलीवर|ऑर्डर|पहुँच");
+    static final java.util.regex.Pattern SHOP_WORD = java.util.regex.Pattern.compile("(?i)amazon|amzn|flipkart|flpkrt|fkrt|blinkit|bigbasket|bgbskt|zepto|myntra|meesho|swiggy|instamart|jiomart|dmart|city ?ma(ll|rt)|ajio|nykaa|ekart|delhivery|bluedart|shadowfax|xpressbees");
+    /** Remember order / delivery updates from shopping apps (and order SMS) even after the notification is cleared. */
+    private void archiveOrder(StatusBarNotification sbn) {
+        try {
+            String pkg = sbn.getPackageName(), app = label(this, pkg);
+            Bundle e = sbn.getNotification().extras;
+            CharSequence title = e.getCharSequence(Notification.EXTRA_TITLE), text = e.getCharSequence(Notification.EXTRA_BIG_TEXT);
+            if (text == null) text = e.getCharSequence(Notification.EXTRA_TEXT);
+            String t = (title == null ? "" : title.toString()), x = (text == null ? "" : text.toString()), all = t + " " + x + " " + app;
+            boolean shop = false; for (String s : SHOPS) if (s.equals(pkg)) shop = true;
+            if (!shop && !SHOP_WORD.matcher(all).find()) return; // other apps: only messages that name a shop or courier (e.g. order SMS)
+            if (!ORDER.matcher(t + " " + x).find()) return;
+            JSONObject o = new JSONObject().put("app", app).put("pkg", pkg).put("title", t).put("text", x).put("time", sbn.getPostTime());
+            android.content.SharedPreferences sp = getSharedPreferences("saaz_orders", 0);
+            JSONArray old = new JSONArray(sp.getString("list", "[]")), out = new JSONArray();
+            out.put(o);
+            for (int i = 0; i < old.length() && out.length() < 80; i++) {
+                JSONObject y = old.getJSONObject(i);
+                if (!(y.optString("title").equals(t) && y.optString("text").equals(x))) out.put(y);
+            }
+            sp.edit().putString("list", out.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+    /** Order updates newest first; app = optional shop name filter. */
+    static String orders(Context c, String app) {
+        JSONArray out = new JSONArray();
+        try {
+            JSONArray all = new JSONArray(c.getSharedPreferences("saaz_orders", 0).getString("list", "[]"));
+            String f = app == null ? "" : app.toLowerCase(Locale.ROOT).trim();
+            for (int i = 0; i < all.length() && out.length() < 20; i++) {
+                JSONObject x = all.getJSONObject(i);
+                String hay = (x.optString("app") + " " + x.optString("pkg") + " " + x.optString("title") + " " + x.optString("text")).toLowerCase(Locale.ROOT);
+                if (!f.isEmpty() && !hay.contains(f)) continue;
+                out.put(x);
+            }
+        } catch (Exception ignored) {}
+        return out.toString();
+    }
+
     /** Emails newest first; from = optional sender words (any spelling list separated by |). */
     static String emails(Context c, String from) {
         JSONArray out = new JSONArray();
@@ -82,6 +124,7 @@ public class NotifService extends NotificationListenerService {
         Notification n = sbn.getNotification();
         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
         if (isMail(sbn.getPackageName())) archiveMail(sbn);
+        archiveOrder(sbn);
         synchronized (recent) {
             recent.remove(sbn.getKey());
             recent.put(sbn.getKey(), sbn);

@@ -643,6 +643,7 @@ public class MainActivity extends Activity {
         // ---- notifications (read / reply) ----
         @JavascriptInterface public String notifications(String app) { return NotifService.list(MainActivity.this, app); }
         @JavascriptInterface public String emails(String from) { return NotifService.emails(MainActivity.this, from); }
+        @JavascriptInterface public String orders(String app) { return NotifService.orders(MainActivity.this, app); }
         /** Open an email from its notification and (with the accessibility helper on) read its text back to Saaz. */
         @JavascriptInterface public String openEmailAndRead(String id) {
             boolean can = SaazAccess.enabled(MainActivity.this);

@@ -556,6 +556,8 @@ const tools = [
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false } },
   { name: 'read_notifications', description: "Read the phone's recent notifications (messages, WhatsApp, new emails from Gmail, etc.), newest first. Optional app filter like WhatsApp or Gmail. Android app only.", strict: true,
     input_schema: { type: 'object', properties: { app: { type: 'string' } }, required: [], additionalProperties: false } },
+  { name: 'track_order', description: "Order and delivery status from shopping apps (Amazon, Flipkart, Blinkit, BigBasket, Zepto, Myntra, Meesho, JioMart, CityMall...). Uses the order notifications, order SMS and order emails Saaz has seen. app = shop name or empty for all. open = true to also open that app's Orders page on screen. Android app only.", strict: true,
+    input_schema: { type: 'object', properties: { app: { type: 'string' }, open: { type: 'boolean' } }, required: ['app', 'open'], additionalProperties: false } },
   { name: 'read_email', description: 'Find emails (Gmail, Outlook...) on the phone, newest first. from = sender name with spellings separated by | (e.g. "Imran|इमरान"), empty for all recent emails. open = true to open that email on the phone and get its FULL text (to read aloud or summarise). Android app only.', strict: true,
     input_schema: { type: 'object', properties: { from: { type: 'string' }, open: { type: 'boolean' }, index: { type: 'number' } }, required: [], additionalProperties: false } },
   { name: 'train_seats', description: 'Get LIVE train seat availability (how many seats are available, RAC or waiting list number, per class) between two stations on a date, by reading train booking sites in the background. from_code / to_code = Indian Railways station codes (e.g. NDLS New Delhi, BCT Mumbai Central, CSMT, JAT Jammu Tawi, SVDK Katra, LKO, PNBE, HWH, MAS, SBC); date = YYYY-MM-DD; train = optional train number or name to focus on; cls = optional class like SL, 3A, 2A, 1A, CC, 3E. Android app only. Takes about 10-30 seconds.', strict: true,
@@ -601,6 +603,31 @@ async function trainSeats({ from_code, to_code, date, train = '', cls = '' }) {
 }
 let captureWait = null;
 window.saazCaptured = t => { const f = captureWait; captureWait = null; f?.(t); };
+const ORDER_PAGES = {
+  amazon: 'https://www.amazon.in/gp/css/order-history', flipkart: 'https://www.flipkart.com/account/orders', blinkit: 'https://blinkit.com/account/orders',
+  bigbasket: 'https://www.bigbasket.com/order/list/', zepto: 'app:Zepto', myntra: 'https://www.myntra.com/my/orders', meesho: 'app:Meesho', jiomart: 'https://www.jiomart.com/customer/orderhistory',
+  citymall: 'app:CityMall', 'city mart': 'app:CityMall', citymart: 'app:CityMall', swiggy: 'app:Swiggy', zomato: 'app:Zomato',
+};
+const ORDER_WORDS = /order|shipped|dispatched|out for delivery|delivered|delivery|arriving|packed|refund|डिलीवर|ऑर्डर/i;
+function trackOrder({ app = '', open = false }) {
+  const N = window.SaazNative;
+  if (!N?.notifications) throw new Error('Order tracking only works in the Android app.');
+  if (permState().notifread === false) { openSettings('perms'); askPerm('notifread'); throw new Error('Notification access is off (Saaz learns order updates from notifications). I opened the steps on screen.'); }
+  const q = app.toLowerCase().replace(/\s+/g, ' ').trim(), key = q.replace('city mart', 'citymall').replace(/\s/g, '');
+  const want = x => !q || (x.app + ' ' + (x.pkg || '') + ' ' + x.title + ' ' + x.text).toLowerCase().replace(/\s/g, '').includes(key);
+  let updates = N.orders ? JSON.parse(N.orders('') || '[]') : [];
+  // also live notifications (older app builds) and order emails
+  try { for (const n of JSON.parse(N.notifications('') || '[]')) if (ORDER_WORDS.test(n.title + ' ' + n.text) && /amazon|flipkart|blinkit|bigbasket|zepto|myntra|meesho|jiomart|city ?ma(ll|rt)|swiggy|instamart|ajio|nykaa/i.test(n.app + ' ' + n.title + ' ' + n.text)) updates.push({ app: n.app, title: n.title, text: n.text, time: n.time }); } catch {}
+  try { if (N.emails) for (const m of JSON.parse(N.emails('amazon|flipkart|blinkit|bigbasket|zepto|myntra|meesho|jiomart|citymall|city mart|swiggy') || '[]')) if (ORDER_WORDS.test(m.subject + ' ' + m.text)) updates.push({ app: 'Email: ' + m.from, title: m.subject, text: (m.text || '').slice(0, 300), time: m.time }); } catch {}
+  const seen = new Set();
+  updates = updates.filter(want).filter(u => { const k = u.title + '|' + u.text; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => b.time - a.time).slice(0, 10);
+  const page = Object.entries(ORDER_PAGES).find(([k]) => key && (key.includes(k.replace(/\s/g, '')) || k.replace(/\s/g, '').includes(key)))?.[1];
+  if (open || !updates.length) {
+    if (page) pendingActions.push({ url: page.startsWith('app:') ? 'app:' + encodeURIComponent(page.slice(4)) : page, label: '📦 ' + (app || 'Orders') + ' orders' });
+  }
+  if (!updates.length) return { updates: [], opened_orders_page: !!page, note: `No order or delivery update from ${app || 'any shopping app'} has reached Saaz yet. Saaz learns order status from the shop's notifications, order SMS and emails that arrive while notification access is on (old ones from before cannot be seen). ${page ? 'The Orders page of that app was opened on screen so the user can see the status.' : 'Ask which app, or tell the user to open the app\'s Orders page.'}` };
+  return { updates: updates.map(u => ({ app: u.app, title: u.title, text: (u.text || '').slice(0, 240), when: new Date(u.time).toLocaleString() })), how_to_answer: 'Say the latest status per app in one short spoken line each (e.g. "Flipkart ka order kal tak aa jayega", "Amazon wala parcel deliver ho gaya"), newest first. Mention the item if the text names it. Never invent a status.' };
+}
 async function readEmail({ from = '', open = false, index = 0 }) {
   const N = window.SaazNative;
   if (!N?.notifications) throw new Error('Emails only work in the Android app.');
@@ -653,6 +680,7 @@ function runTool(name, input) {
       return { count: list.length, notifications: list.map(n => ({ ...n, time: new Date(n.time).toLocaleString() })) };
     }
     case 'read_email': return readEmail(input);
+    case 'track_order': return trackOrder(input);
     case 'train_seats': return trainSeats(input);
     case 'open_notification': {
       if (!window.SaazNative?.openNotification) throw new Error('Opening notifications needs the latest app: Settings > Check for updates.');
@@ -970,6 +998,7 @@ For 'play X' use phone_action play_music (songs) or play_youtube (videos). For c
 CALLING / MESSAGING PEOPLE BY NAME: if the user message has a '(Contacts lookup ...)' note, use those matches (do not say the contact is missing if it lists matches); otherwise first call find_contact with several spellings (e.g. Ammi|Mummy|Mom|Maa). Contacts are usually saved in English letters, so ALWAYS include the English/Latin spelling of the name, the full name and the first name, e.g. for इमरान अख्तर pass 'Imran Akhtar|Imran|Akhtar|इमरान अख्तर'. Only say a contact is not saved after find_contact returned no matches. If several matches, ask which one (say the names). If the user did NOT say which kind of call (WhatsApp or normal/phone/mobile), ask exactly one short question naming the contact, e.g. 'Ammi ko WhatsApp call karun ya normal call?' - their answer is also the confirmation: 'WhatsApp' -> phone_action whatsapp_call (or whatsapp_video_call if they say video), 'normal/phone/simple/mobile/haan' -> phone_action call. If they already said the kind (e.g. 'Ammi ko WhatsApp call karo' or 'normal call karo'), just confirm once (e.g. 'Ammi ko WhatsApp call karun?') and after a yes place that kind of call. Never ask the call-type question twice. For 'send WhatsApp message to X' / 'X ko WhatsApp pe bolo ...', find the contact, say the exact text and ask 'भेज दूँ?', and after a yes call phone_action whatsapp with phone, text and confirmed true (Saaz opens the chat and sends it), or reply_message if replying to a notification.
 EMAIL: for 'any email from X', 'Imran ka mail padho', 'read my emails' use read_email (from = sender spellings incl. English). To read an email aloud or summarise it call read_email with open true. 'Read it aloud/padh ke sunao' = read the actual email text naturally (skip signatures, links, footers; if very long read the first part and ask to continue). 'Summarise' = 2-3 short spoken sentences with who, what and any action or date. To read messages or notifications use read_notifications and read them naturally (sender, then message; summarize if many). To reply to a message: say the reply you will send and ask 'Shall I send it?'; only after a clear yes call reply_message with confirmed true.
 Use the tools to manage to-dos and reminders (reminders ring as phone notifications even when Saaz is closed); for reminders compute the exact local datetime with the correct offset.
+ORDERS: 'mera order track karo', 'Flipkart order kab aayega', 'Amazon parcel kahan hai', 'Blinkit order' = track_order (app = shop name or empty; open true if they say 'dikhao/kholo'). Speak the latest status per app briefly; if nothing is found say so honestly and that the Orders page is open.
 For weather use get_weather (it knows the user's location). Use web search for news, prices, cricket scores, prayer times, nearby places and anything else current; include the user's city in local searches.
 CALLS: when a call is ringing and the user says 'call uthao', 'pick up', 'answer', use phone_action answer_call; 'kaat do', 'reject' = decline_call.
 VOICE NOTE: 'X ko voice message/voice note bhejo ...' = find_contact, say the exact words, ask 'भेज दूँ?', after yes phone_action voice_note with phone, text, confirmed true (it is sent in Saaz's voice).
@@ -1185,6 +1214,35 @@ async function webSearch(query, onStatus) {
   }
   return { error: 'Web search is unavailable right now.' };
 }
+// Simple phone actions need no second AI round: answer right away with a short line.
+function quickReply(calls, outs) {
+  if (outs.some(m => /"error"/.test(m.content))) return '';
+  const hi = (settings.lang || 'hi').startsWith('hi'), said = [];
+  for (let i = 0; i < calls.length; i++) {
+    let a; try { a = JSON.parse(calls[i].function.arguments || '{}'); } catch { return ''; }
+    if (calls[i].function.name !== 'phone_action') return '';
+    const out = outs[i].content || '';
+    const line = {
+      open_app: 'Okay boss', close_app: 'Okay boss',
+      whatsapp: /"sent":true/.test(out) ? (hi ? 'भेज दिया, बॉस।' : 'Sent, boss.') : '',
+      call: hi ? 'कॉल लगा रहा हूँ, बॉस।' : 'Calling, boss.', whatsapp_call: hi ? 'व्हाट्सऐप कॉल लगा रहा हूँ, बॉस।' : 'WhatsApp calling, boss.', whatsapp_video_call: hi ? 'वीडियो कॉल लगा रहा हूँ, बॉस।' : 'Video calling, boss.',
+      play_music: hi ? 'चला रहा हूँ, बॉस।' : 'Playing it, boss.', play_youtube: hi ? 'यूट्यूब पे चला रहा हूँ, बॉस।' : 'Playing on YouTube, boss.',
+      search_in_app: hi ? 'ढूँढ रहा हूँ, बॉस।' : 'Searching, boss.', answer_call: hi ? 'कॉल उठा ली, बॉस।' : 'Answered, boss.', decline_call: hi ? 'कॉल काट दी, बॉस।' : 'Declined, boss.',
+      navigate: hi ? 'रास्ता खोल रहा हूँ, बॉस।' : 'Opening directions, boss.',
+    }[a.action];
+    if (!line) return '';
+    said.push(line);
+  }
+  return [...new Set(said)].join(' ');
+}
+// "YouTube kholo" / "open Instagram": open straight away, no AI call at all.
+const OPEN_RE = /^(?:(?:hey\s+)?saaz[\s,]+)?(?:open\s+(.+?)|(.+?)\s+(?:kholo|khol\s*do|khol\s*de|kholiye|open\s*kar(?:o|\s*do|\s*de)?|open|चालू\s*करो|खोलो|खोल\s*दो|खोल\s*दे|ओपन\s*करो))(?:\s+(?:please|plz|na|zara|जरा|ना))?[\s.!।]*$/i;
+function quickOpen(text) {
+  const m = text.trim().match(OPEN_RE); if (!m) return '';
+  const app = (m[1] || m[2] || '').replace(/^(?:zara|please|जरा)\s+/i, '').trim();
+  if (!app || app.split(/\s+/).length > 3 || /\b(ko|ke|ki|me|mein|aur|and|se|par|pe|chat|message|msg|order|email|mail|notification)\b|को|में|और|से|पर/i.test(app)) return '';
+  return app;
+}
 async function askGroq(text, onStatus) {
   if (!settings.groqKey) throw new Error('Add your free Groq key in Settings first.');
   oHistory.push({ role: 'user', content: text });
@@ -1208,9 +1266,8 @@ async function askGroq(text, onStatus) {
     }
     renderLists();
     // Opening/closing an app needs no second AI round: answer "Okay boss" right away.
-    const simple = msg.tool_calls.every(c => { try { const a = JSON.parse(c.function.arguments || '{}'); return c.function.name === 'phone_action' && ['open_app', 'close_app'].includes(a.action); } catch { return false; } });
-    const okAll = oHistory.slice(-msg.tool_calls.length).every(m => !/"error"/.test(m.content));
-    if (simple && okAll) { oHistory.push({ role: 'assistant', content: 'Okay boss' }); lap('app action, skipped 2nd AI call'); return 'Okay boss'; }
+    const quick = quickReply(msg.tool_calls, oHistory.slice(-msg.tool_calls.length));
+    if (quick) { oHistory.push({ role: 'assistant', content: quick }); lap('simple action, skipped 2nd AI call'); return quick; }
   }
   return 'That took too many steps. Please try again.';
 }
@@ -1259,6 +1316,14 @@ async function askAny(text, onStatus) {
         text += list.length ? `\n\n(Contacts lookup for "${name}" [${level}]: ${list.slice(0, 5).map(c => c.name + ' ' + c.number).join('; ')})` : `\n\n(Contacts lookup for "${name}": no match in the phone contacts.)`;
       } catch (e) { text += `\n\n(Contacts lookup failed: ${e.message})`; }
     }
+  }
+  const qApp = window.SaazNative && quickOpen(text);
+  if (qApp) {
+    try {
+      await runTool('phone_action', { action: 'open_app', query: qApp });
+      oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: 'Okay boss' }); lap('opened ' + qApp + ' with no AI call');
+      return 'Okay boss';
+    } catch {}
   }
   const r = await askAny0(text, onStatus);
   return openedApp && typeof r === 'string' && r.length < 160 && !/[?？]/.test(r) ? 'Okay boss' : r; // user wants just this when an app opens
