@@ -651,9 +651,24 @@ async function openCam() {
   loadFaceApi().catch(() => {}); // warm up face models while he points the camera
   return v;
 }
-function closeCam() { camStream?.getTracks().forEach(t => t.stop()); camStream = null; $('#cam')?.classList.remove('show'); window.SaazNative?.setCamOpen?.(false); }
+function closeCam() { camStream?.getTracks().forEach(t => t.stop()); camStream = null; camFrozen = false; const fz = $('#cam-freeze'); if (fz) fz.hidden = true; $('#cam')?.classList.remove('show'); window.SaazNative?.setCamOpen?.(false); }
+// While Saaz thinks and talks, the camera freezes on the picture he pointed at and the live camera stops.
+// (A live camera puts the phone audio in "call" mode, which made replies silent and could hang them.)
+let camFrozen = false, camShot = null;
+function camFreeze() {
+  if (!camStream) return;
+  const v = $('#cam-video'); try { camShot = camFrame(v); } catch {}
+  let fz = $('#cam-freeze'); if (!fz) { fz = document.createElement('img'); fz.id = 'cam-freeze'; $('#cam').prepend(fz); }
+  if (camShot) { fz.src = camShot.toDataURL('image/jpeg', 0.85); fz.style.transform = settings.camFront ? 'scaleX(-1)' : ''; fz.hidden = false; }
+  camStream.getTracks().forEach(t => t.stop()); camStream = null; camFrozen = true;
+}
+function camUnfreeze() {
+  if (!camFrozen) return; camFrozen = false;
+  if (!$('#cam').classList.contains('show')) return;
+  openCam().then(() => { const fz = $('#cam-freeze'); if (fz) fz.hidden = true; }).catch(() => {});
+}
 // While the camera is open, just talk: no wake word needed.
-function camListen() { if (!camStream || mode === 'speaking' || mode === 'thinking' || mode === 'listening') return; inConversation = true; followTries = 0; listenCommand(true); }
+function camListen() { if ((!camStream && !camFrozen) || mode === 'speaking' || mode === 'thinking' || mode === 'listening') return; inConversation = true; followTries = 0; listenCommand(true); }
 function camFrame(v) {
   const c = document.createElement('canvas'), k = Math.min(1, 768 / (v.videoWidth || 768));
   c.width = Math.round((v.videoWidth || 640) * k); c.height = Math.round((v.videoHeight || 480) * k);
@@ -683,8 +698,8 @@ function renderFaces() {
 }
 async function cameraTool({ action, question = '', name = '' }) {
   if (action === 'close') { closeCam(); return { ok: true }; }
-  const v = await openCam(); $('#cam-status').textContent = action === 'remember_face' ? 'Chehra yaad kar raha hoon…' : 'Dekh raha hoon…';
-  const frame = camFrame(v);
+  const v = camFrozen ? null : await openCam(); $('#cam').classList.add('show'); $('#cam-status').textContent = action === 'remember_face' ? 'Chehra yaad kar raha hoon…' : 'Dekh raha hoon…';
+  const frame = camFrozen && camShot ? camShot : camFrame(v);
   let found = [];
   try { found = await facesIn(frame); } catch (e) { if (action === 'remember_face') throw new Error('Face models could not load (' + e.message + '). Check internet once.'); }
   if (action === 'remember_face') {
@@ -692,7 +707,7 @@ async function cameraTool({ action, question = '', name = '' }) {
     if (!found.length) { $('#cam-status').textContent = 'Koi chehra nahi dikha'; return { saved: false, note: 'No face in view. Ask him to point the camera at the face, close and well lit.' }; }
     const big = found.sort((a, b) => b.detection.box.area - a.detection.box.area)[0];
     const descs = [Array.from(big.descriptor)];
-    for (let i = 0; i < 2; i++) { await new Promise(r => setTimeout(r, 350)); try { const more = await facesIn(camFrame(v)); const m = more.sort((a, b) => b.detection.box.area - a.detection.box.area)[0]; if (m && fdist(m.descriptor, big.descriptor) < 0.6) descs.push(Array.from(m.descriptor)); } catch {} }
+    for (let i = 0; i < 2; i++) { await new Promise(r => setTimeout(r, 350)); if (!v) break; try { const more = await facesIn(camFrame(v)); const m = more.sort((a, b) => b.detection.box.area - a.detection.box.area)[0]; if (m && fdist(m.descriptor, big.descriptor) < 0.6) descs.push(Array.from(m.descriptor)); } catch {} }
     let f = faces.find(x => x.name.toLowerCase() === name.toLowerCase());
     if (!f) { f = { id: uid(), name, desc: [], at: Date.now() }; faces.push(f); }
     f.desc = [...f.desc, ...descs].slice(-12); f.at = Date.now(); save('faces', faces); renderFaces();
@@ -1204,6 +1219,10 @@ FRIEND ROAST RULE: if he asks you to abuse, roast or give gaali to a friend or s
 ROAST SOMEONE NEXT TO HIM: if he says "isse/usse kuch bolo", "isko suna do", "ise kuch bol", "isko bata", meaning a person sitting with him, reply "ठीक है बॉस, इसका नाम क्या है?" (this counts as his confirmation). When he (or the person) says the name, roast that person out loud, by name, kas ke: 2-4 savage, funny Bhojpuri-style lines (बकलोल, ढक्कन, घोंचू, नमूना, उल्लू के पट्ठे; stronger gaali only if he used it himself), about looks-free silly stuff like being lazy, broke, late, single, a bad dancer, phone addict. Same hard limits: no religion, caste, region, gender, sexuality, disability, body shaming, maa-behen or sexual gaali, no threats.`;
 }
 function memoText() {
+  const camCtx = (camStream || camFrozen) ? '\nCAMERA IS OPEN: the user is showing you things through the camera. Follow-ups like "aur kya dikh raha hai", "ye kaun hai", "iska colour kya hai", "ye kaisa hai" are about what is in front of the camera: call camera look again with his question (the view may have changed). "ye mera dost X hai" = camera remember_face. Keep the conversation going; after answering, wait for his next question.' : '';
+  return camCtx + memoText0();
+}
+function memoText0() {
   const appCtx = memo.app?.name && Date.now() - memo.app.at < 5 * 60 * 1000 ? `\nACTIVE APP: the user recently opened ${memo.app.name} through you. Follow-ups like "ye song search karo", "isme X dhundo", "X chalao/bajao", "search karo" without another app named refer to ${memo.app.name}: use phone_action search_in_app with app "${memo.app.name}" and the query (never ask which app). If they name a different app, use that one. Any command that makes sense on its own (weather, call someone, open another app, a question, a reminder...) is a NEW topic: ignore ${memo.app.name} for it.` : '';
   if (!memo.at || Date.now() - memo.at > 10 * 60 * 1000) return appCtx;
   let t = '\nCONVERSATION MEMORY (use this to resolve words like "usko", "ise", "wo wala", "khol ke dekho", "reply karo", "call karo"):';
@@ -1621,7 +1640,7 @@ function setMode(m, status) {
 
 let nativeSpoken = null;
 window.saazNativeSpoken = () => { const f = nativeSpoken; f?.(); };
-let curAudio = null, speakToken = 0;
+let curAudio = null, speakToken = 0, speakRun = 0;
 function stopSpeaking() {
   speakToken++;
   if (curAudio) { curAudio.pause(); curAudio = null; }
@@ -1774,6 +1793,11 @@ function speak(text, onDone) {
   text = clean(text || '');
   stopSpeaking();
   if (!settings.speak || !text) { onDone?.(); return; }
+  if (onDone) { // watchdog: if a voice engine hangs, finish anyway so Saaz never gets stuck
+    const orig = onDone, my = ++speakRun; let fired = false;
+    const t = setTimeout(() => { if (fired || my !== speakRun) return; fired = true; logStop('voice hung, moved on'); stopSpeaking(); orig(); }, 25000 + text.length * 180);
+    onDone = () => { if (fired) return; fired = true; clearTimeout(t); orig(); };
+  }
   const latin = !/[^\u0000-ɏ -⁯₹°]/.test(text);
   const gem = (settings.voiceMode === 'gemini' || settings.voiceMode === 'eleven') && settings.geminiKey && Date.now() > geminiTtsOffUntil;
   if (!gem) lapEnd((/gemini|eleven/.test(settings.voiceMode) ? 'backup' : settings.voiceMode) + ' voice starts');
@@ -1797,7 +1821,7 @@ let followTries = 0, appFollow = false;
 window.saazNativeEnd = () => {
   clearTimeout(listenWatch);
   if (mode !== 'listening') return;
-  if (inConversation && followTries < (camStream ? 6 : appFollow ? 2 : 1)) { followTries++; listenCommand(true); return; } // stay in the conversation a bit longer (until silence)
+  if (inConversation && followTries < ((camStream || camFrozen) ? 20 : appFollow ? 2 : 1)) { followTries++; listenCommand(true); return; } // stay in the conversation a bit longer (until silence)
   logStop('follow-up ended after silence');
   inConversation = false; backToIdle();
 };
@@ -1844,7 +1868,7 @@ function listenCommand(followUp = false) {
   try { r.start(); } catch { backToIdle(); }
 }
 
-function backToIdle() { if (wakeOn()) startWake(); else setMode('idle'); NATIVE?.idle(); }
+function backToIdle() { camUnfreeze(); if (wakeOn()) startWake(); else setMode('idle'); NATIVE?.idle(); }
 
 // Wake word: listen continuously while the app is open, and wake up on "Saaz" (or "Hey Saaz").
 const WAKE = /(?:\b(?:hey|hi|ok|okay|hello)\s+)?\b(saaz|saz|saaj|saj|sauz|sauce|saas|sas|sass|sars|soz|alexa)\b|साज़|साज|ساز/i;
@@ -1878,14 +1902,16 @@ async function voiceAsk(text) {
   if (w && w.index < 3) { text = text.slice(w.index + w[0].length).replace(/^[\s,.!?]+/, '').trim(); if (!text) { listenCommand(); return; } }
   setMode('thinking'); $('#v-reply').textContent = ''; $('#v-actions').innerHTML = ''; $('#view-voice').classList.remove('has-reply');
   addMsg('user', text); const bubble = addMsg('bot', '…');
-  lapStart();
-  const reply = await askAny(text, t => setMode('thinking', t));
+  lapStart(); camFreeze();
+  const reply = await Promise.race([askAny(text, t => setMode('thinking', t)), new Promise(res => setTimeout(() => res('__slow__'), 45000))]).then(r => {
+    if (r !== '__slow__') return r; busy = false; logStop('reply took over 45s, gave up'); return 'Sorry boss, jawab aane me bahut der ho gayi. Ek baar phir bolo.'; });
   lap('reply ready');
   bubble.textContent = reply; typeReply(reply); renderLists(); $('#view-voice').classList.toggle('has-reply', !!reply);
   const opened = showActions($('#v-actions'));
   setMode('speaking');
   NATIVE?.idle(); // listen for "stop" or "Saaz" while talking
   speak(reply, () => {
+    camUnfreeze();
     if (mode !== 'speaking') return;
     if (opened && !followAfter) { inConversation = false; backToIdle(); return; } // music/calls: stop listening so the mic doesn't hear them
     // Keep the conversation going without the wake word (also while the opened app is on screen) until "stop" or silence.

@@ -568,3 +568,5 @@ body.dr-jump .drawer{transition:none!important}
 #ask-cam{width:40px;height:40px;border:0;background:none;color:inherit;display:grid;place-items:center;flex:none;opacity:.85}
 #ask-cam svg{width:22px;height:22px}
 body.home-dark #ask-cam{color:#d9cfc9}
+#cam-freeze{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1}
+#cam .cam-top,#cam-status{z-index:2}
