@@ -483,3 +483,6 @@ body:not(.drawer-open) .drow{animation:none}
 #view-settings select,#view-settings input:not([type=checkbox]),#view-settings textarea{border-radius:14px!important;border:0!important;background:#fff!important;box-shadow:0 1px 2px #1c19170d,inset 0 0 0 1px #efe5db!important;font-weight:600;color:#1c1917}
 .vp-head b{font-size:17px!important;font-weight:800;letter-spacing:-.4px}
 .vp-head small{font-size:12.5px!important;line-height:1.5;color:#8a7d72!important}
+.drow span{display:flex;flex-direction:column;justify-content:center;gap:3px;padding:2px 0}
+.drow b{line-height:1.2!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.drow small{line-height:1.3!important;white-space:normal!important;overflow:visible!important;text-overflow:clip!important;margin:0!important}
