@@ -150,17 +150,32 @@
         <button type="button" data-vm="offline"><i>🆓</i><b>Offline</b><small>Free forever, no internet</small></button>
         <button type="button" data-vm="gemini"><i>✨</i><b>Gemini</b><small>Very natural, free limit</small></button>
         <button type="button" data-vm="eleven"><i>💎</i><b>ElevenLabs</b><small>Own voice, small free limit</small></button>
+        <button type="button" data-vm="cartoon"><i>🧸</i><b>Cartoon</b><small>Cute little girl, clear</small></button>
         <button type="button" data-vm="phone"><i>📱</i><b>Phone</b><small>Unlimited, basic</small></button>
       </div>
       <label hidden>Voice style
         <select id="set-voice-mode">
           <option value="natural">Natural human voice (English only, ~100/day)</option>
           <option value="phone">Phone voice (unlimited, all languages)</option>
+          <option value="cartoon">🧸 Cartoon</option>
           <option value="offline">🆓 Offline voice: free forever, works without internet (Android app)</option>
           <option value="eleven">💎 Saaz signature voice (ElevenLabs): sweetest, made only for Saaz</option>
           <option value="gemini">✨ Saaz voice (Gemini): warm, human, Hindi + English (needs Gemini key)</option>
         </select>
       </label>
+      <div id="cartoon-box">
+        <div class="vp-head"><b>🧸 Cartoon voice</b><small>Saaz's own cute little-girl cartoon voice: playful, but every word clear.</small></div>
+        <label>Made with
+          <select id="set-cartoon-engine">
+            <option value="auto">Best available (Gemini, else offline, else phone)</option>
+            <option value="gemini">Gemini: cutest, needs free Gemini key</option>
+            <option value="offline">Offline voice: free forever (download Priyamvada first)</option>
+            <option value="phone">Phone voice: unlimited</option>
+          </select>
+        </label>
+        <button id="cartoon-test" class="secondary" type="button">▶ Suno</button>
+        <p class="hint" id="cartoon-status"></p>
+      </div>
       <div id="offline-box">
         <div class="vp-head"><b>Free offline voices</b><small>Download a voice once (about 60 MB). It runs on your phone: free forever, no key, no internet needed.</small></div>
         <div id="off-list" class="vpick"><p class="hint">Loading voices…</p></div>

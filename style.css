@@ -446,3 +446,4 @@ body:not(.drawer-open) .drow{animation:none}
 .vm-tiles button i{font-style:normal;font-size:20px;line-height:1}.vm-tiles button b{font-size:14px;margin-top:4px}.vm-tiles button small{font-size:11px;color:#a8a29e;line-height:1.25}
 .vm-tiles button.on{border-color:#f97316!important;background:linear-gradient(135deg,#fff7ed,#fff)!important;box-shadow:0 6px 18px -8px rgba(249,115,22,.55)!important}
 #view-settings label[hidden]{display:none!important}.vm-sep{border:0;border-top:1px solid #f1e7dd;margin:14px 0}
+#view-settings .dbody{overflow-x:hidden}#view-settings small{overflow-wrap:anywhere}

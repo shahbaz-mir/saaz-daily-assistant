@@ -91,7 +91,7 @@ public class Piper {
     static void remove(Context c, String id) { speakExec.submit(() -> { if (loaded.equals(id)) { try { tts.release(); } catch (Throwable ignored) {} tts = null; loaded = ""; } deleteAll(dir(c, id)); }); }
 
     /** Speaks text sentence by sentence so the first words start quickly. */
-    static String speak(Context c, String id, String text, float speed) {
+    static String speak(Context c, String id, String text, float speed, float pitch) {
         if (!engineOk()) return "noengine";
         if (!installed(c, id)) return "missing";
         stop();
@@ -110,6 +110,7 @@ public class Piper {
                         .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
                         .setBufferSizeInBytes(Math.max(min, rate * 4)).setTransferMode(AudioTrack.MODE_STREAM).build();
                 synchronized (Piper.class) { if (my != gen) { t.release(); return; } track = t; }
+                if (pitch != 1.0f) try { t.setPlaybackParams(new android.media.PlaybackParams().setPitch(pitch).setSpeed(1.0f)); } catch (Throwable ignored) {}
                 t.play();
                 long frames = 0, voiced = 0; float peak = 0;
                 for (String part : text.split("(?<=[.!?।|\\n])\\s+")) {

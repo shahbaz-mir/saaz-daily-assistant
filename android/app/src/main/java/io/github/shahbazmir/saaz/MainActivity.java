@@ -419,6 +419,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void speak(String text, String lang) {
             runOnUiThread(() -> {
                 if (!ttsReady) { js("window.saazNativeSpoken && window.saazNativeSpoken()"); return; }
+                tts.setPitch(1.0f); tts.setSpeechRate(1.0f);
                 int ok = tts.setLanguage(Locale.forLanguageTag(lang));
                 if (ok < 0) tts.setLanguage(Locale.ENGLISH);
                 if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "saaz") != TextToSpeech.SUCCESS)
@@ -429,9 +430,22 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void speakWith(String text, String lang, String voiceName) {
             runOnUiThread(() -> {
                 if (!ttsReady) { js("window.saazNativeSpoken && window.saazNativeSpoken()"); return; }
+                tts.setPitch(1.0f); tts.setSpeechRate(1.0f);
                 android.speech.tts.Voice v = pickVoice(lang, voiceName);
                 if (v != null) tts.setVoice(v);
                 else if (tts.setLanguage(Locale.forLanguageTag(lang)) < 0) tts.setLanguage(Locale.ENGLISH);
+                if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "saaz") != TextToSpeech.SUCCESS)
+                    js("window.saazNativeSpoken && window.saazNativeSpoken()");
+            });
+        }
+        /** Phone voice with a changed pitch and speed (used for the cartoon voice). */
+        @JavascriptInterface public void speakPitched(String text, String lang, String voiceName, float pitch, float rate) {
+            runOnUiThread(() -> {
+                if (!ttsReady) { js("window.saazNativeSpoken && window.saazNativeSpoken()"); return; }
+                android.speech.tts.Voice v = pickVoice(lang, voiceName);
+                if (v != null) tts.setVoice(v);
+                else if (tts.setLanguage(Locale.forLanguageTag(lang)) < 0) tts.setLanguage(Locale.ENGLISH);
+                tts.setPitch(pitch); tts.setSpeechRate(rate);
                 if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "saaz") != TextToSpeech.SUCCESS)
                     js("window.saazNativeSpoken && window.saazNativeSpoken()");
             });
@@ -468,7 +482,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean piperInstalled(String id) { return Piper.installed(MainActivity.this, id); }
         @JavascriptInterface public void piperWarm(String id) { Piper.warm(MainActivity.this, id); }
         @JavascriptInterface public void piperRemove(String id) { Piper.remove(MainActivity.this, id); }
-        @JavascriptInterface public String piperSpeak(String id, String text, float speed) { if (tts != null) runOnUiThread(() -> tts.stop()); return Piper.speak(MainActivity.this, id, text, speed); }
+        @JavascriptInterface public String piperSpeak(String id, String text, float speed) { if (tts != null) runOnUiThread(() -> tts.stop()); return Piper.speak(MainActivity.this, id, text, speed, 1.0f); }
+        @JavascriptInterface public String piperSpeakPitch(String id, String text, float speed, float pitch) { if (tts != null) runOnUiThread(() -> tts.stop()); return Piper.speak(MainActivity.this, id, text, speed, pitch); }
         @JavascriptInterface public void openUrl(String url) { openExternal(url); }
         @JavascriptInterface public void startVoiceEnroll() { Prefs.setWakeOn(MainActivity.this, true); WakeService.startEnroll(MainActivity.this); }
         @JavascriptInterface public void setVoiceMatch(boolean on, double min) { Prefs.setVoiceMatch(MainActivity.this, on); Prefs.setVoiceMatchMin(MainActivity.this, min); }
