@@ -39,6 +39,23 @@ jobs:
           LIST
           echo ']' >> packs/voices.json
           cat packs/voices.json; ls -la packs
+      - name: Kokoro Hindi pack (Tara = hf_beta, Veer = hm_psi)
+        run: |
+          set -e
+          base=https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models
+          if curl -fsSL -o k.tar.bz2 $base/kokoro-int8-multi-lang-v1_0.tar.bz2; then d=kokoro-int8-multi-lang-v1_0; else curl -fsSL -o k.tar.bz2 $base/kokoro-multi-lang-v1_0.tar.bz2; d=kokoro-multi-lang-v1_0; fi
+          tar xjf k.tar.bz2; ls -la $d
+          mkdir -p kk; m=$(ls $d/*.onnx | head -1); cp "$m" kk/model.onnx
+          cp $d/voices.bin $d/tokens.txt kk/; cp $d/lexicon-*.txt kk/ 2>/dev/null || true; cp -r $d/espeak-ng-data kk/
+          (cd kk && zip -qr ../packs/kokoro-hi.zip .)
+          python3 - <<'PY'
+          import json, os
+          j = json.load(open("packs/voices.json")); size = os.path.getsize("packs/kokoro-hi.zip")
+          j = [{"id": "kokoro-hi:32", "name": "Tara (Kokoro, Saaz Linked style)", "lang": "hi", "gender": "f", "size": size},
+               {"id": "kokoro-hi:34", "name": "Veer (Kokoro, Saaz Linked style)", "lang": "hi", "gender": "m", "size": size}] + j
+          json.dump(j, open("packs/voices.json", "w"))
+          PY
+          cat packs/voices.json; ls -la packs
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: voices

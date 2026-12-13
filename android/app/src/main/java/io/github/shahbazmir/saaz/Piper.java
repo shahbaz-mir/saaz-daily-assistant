@@ -30,7 +30,10 @@ public class Piper {
     static boolean engineOk() {
         try { Class.forName("com.k2fsa.sherpa.onnx.OfflineTts"); return true; } catch (Throwable t) { return false; }
     }
-    static File dir(Context c, String id) { return new File(new File(c.getFilesDir(), "piper"), id); }
+    /** "kokoro-hi:32" = voice pack "kokoro-hi", speaker 32 (one download, several voices). */
+    static String pack(String id) { int k = id.indexOf(':'); return k < 0 ? id : id.substring(0, k); }
+    static int sid(String id) { int k = id.indexOf(':'); try { return k < 0 ? 0 : Integer.parseInt(id.substring(k + 1)); } catch (Exception e) { return 0; } }
+    static File dir(Context c, String id) { return new File(new File(c.getFilesDir(), "piper"), pack(id)); }
     static boolean installed(Context c, String id) { return new File(dir(c, id), "model.onnx").exists() && new File(dir(c, id), "tokens.txt").exists(); }
 
     private static void js(String code) { MainActivity m = MainActivity.inst; if (m != null) m.js(code); }
@@ -52,11 +55,12 @@ public class Piper {
     static String download(Context c, String id) {
         if (!downloading.isEmpty()) return "busy";
         downloading = id;
+        final String zipId = pack(id);
         new Thread(() -> {
-            File tmp = new File(new File(c.getFilesDir(), "piper"), id + ".part");
+            File tmp = new File(new File(c.getFilesDir(), "piper"), zipId + ".part");
             try {
                 deleteAll(tmp); tmp.mkdirs();
-                HttpURLConnection con = open(BASE + id + ".zip");
+                HttpURLConnection con = open(BASE + zipId + ".zip");
                 long total = con.getContentLengthLong(); int lastPct = -1;
                 try (InputStream raw = con.getInputStream()) {
                     CountingStream in = new CountingStream(raw);
@@ -88,7 +92,7 @@ public class Piper {
         return "started";
     }
 
-    static void remove(Context c, String id) { speakExec.submit(() -> { if (loaded.equals(id)) { try { tts.release(); } catch (Throwable ignored) {} tts = null; loaded = ""; } deleteAll(dir(c, id)); }); }
+    static void remove(Context c, String id) { speakExec.submit(() -> { if (pack(loaded).equals(pack(id))) { try { tts.release(); } catch (Throwable ignored) {} tts = null; loaded = ""; } deleteAll(dir(c, id)); }); }
 
     /** Speaks text sentence by sentence so the first words start quickly. */
     static String speak(Context c, String id, String text, float speed, float pitch) {
@@ -102,6 +106,7 @@ public class Piper {
             try {
                 long t0 = System.currentTimeMillis();
                 ensure(c, id);
+                final boolean kokoro = isKokoro;
                 long loadMs = System.currentTimeMillis() - t0;
                 int rate = tts.sampleRate();
                 int min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT);
@@ -116,10 +121,11 @@ public class Piper {
                 for (String part : text.split("(?<=[.!?।|\\n])\\s+")) {
                     if (my != gen) break;
                     String s = part.trim(); if (s.isEmpty()) continue;
-                    GeneratedAudio a = PiperKt.generate(tts, s, speed);
+                    GeneratedAudio a = kokoro ? PiperKt.generateSid(tts, s, sid(id), speed) : PiperKt.generate(tts, s, speed);
                     if (my != gen) break;
                     float[] smp = a.getSamples();
                     if (smp == null || smp.length == 0) continue;
+                    if (kokoro) smp = Polish.apply(smp, rate);
                     frames += smp.length; voiced += smp.length;
                     for (float f : smp) { float v = Math.abs(f); if (v > peak) peak = v; }
                     t.write(smp, 0, smp.length, AudioTrack.WRITE_BLOCKING);
@@ -143,11 +149,18 @@ public class Piper {
         return "ok";
     }
 
+    private static volatile boolean isKokoro = false;
     private static synchronized void ensure(Context c, String id) {
-        if (loaded.equals(id) && tts != null) return;
+        if (pack(loaded).equals(pack(id)) && tts != null) return;
         if (tts != null) try { tts.release(); } catch (Throwable ignored) {}
         tts = null; loaded = "";
         File d = dir(c, id);
+        isKokoro = new File(d, "voices.bin").exists();
+        if (isKokoro) {
+            StringBuilder lex = new StringBuilder();
+            for (String n : new String[]{"lexicon-us-en.txt", "lexicon-zh.txt"}) if (new File(d, n).exists()) { if (lex.length() > 0) lex.append(','); lex.append(new File(d, n).getAbsolutePath()); }
+            tts = PiperKt.createKokoro(new File(d, "model.onnx").getAbsolutePath(), new File(d, "voices.bin").getAbsolutePath(), new File(d, "tokens.txt").getAbsolutePath(), new File(d, "espeak-ng-data").getAbsolutePath(), lex.toString());
+        } else
         tts = PiperKt.create(new File(d, "model.onnx").getAbsolutePath(), new File(d, "tokens.txt").getAbsolutePath(), new File(d, "espeak-ng-data").getAbsolutePath());
         loaded = id;
     }
