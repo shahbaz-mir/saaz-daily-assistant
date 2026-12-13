@@ -101,6 +101,8 @@ public class WakeService extends Service implements RecognitionListener {
         if (model == null || speech != null) return;
         try {
             Recognizer rec = new Recognizer(model, 16000.0f, GRAMMAR);
+            rec.setWords(true);
+            rec.setPartialWords(true); // confidence on partial words too, so "stop" works while Saaz is talking // per-word confidence, to ignore sounds that are only close to "Saaz"
             speech = new SpeechService(rec, 16000.0f);
             speech.startListening(this);
             if (paused) speech.setPause(true);
@@ -129,7 +131,17 @@ public class WakeService extends Service implements RecognitionListener {
             String text = new JSONObject(json).optString(key, "");
             // While Saaz is on screen and talking, "stop" interrupts it.
             // Only a final, clear "stop" counts (partial guesses fire on Saaz's own voice).
-            if (MainActivity.visible && "text".equals(key) && text.trim().matches("(stop|cancel|enough|quiet)( (stop|cancel|enough|quiet))*")) {
+            // "stop" interrupts Saaz at once (from partial results, so it works mid-sentence) when heard with good confidence.
+            boolean stopHeard = false;
+            if (MainActivity.visible && STOP.matcher(text).find()) {
+                org.json.JSONArray ws = new JSONObject(json).optJSONArray("text".equals(key) ? "result" : "partial_result");
+                if (ws == null) stopHeard = text.trim().matches("(stop|cancel|enough|quiet)( (stop|cancel|enough|quiet))*");
+                else for (int k = 0; k < ws.length(); k++) {
+                    JSONObject w = ws.getJSONObject(k);
+                    if (STOP.matcher(w.optString("word")).find() && w.optDouble("conf", 0) >= 0.75) stopHeard = true;
+                }
+            }
+            if (stopHeard) {
                 long now = System.currentTimeMillis();
                 if (now - lastWake < 1500) return;
                 lastWake = now;
@@ -139,7 +151,15 @@ public class WakeService extends Service implements RecognitionListener {
                 return;
             }
             if (STOP.matcher(text).find() && MainActivity.visible) return;
-            if (!WAKE.matcher(text).find()) return;
+            // Wake only on a finished phrase where "Saaz" was heard with high confidence (stops random activations).
+            if (!"text".equals(key) || !WAKE.matcher(text).find()) return;
+            double best = 0;
+            org.json.JSONArray words = new JSONObject(json).optJSONArray("result");
+            if (words != null) for (int k = 0; k < words.length(); k++) {
+                JSONObject w = words.getJSONObject(k);
+                if (WAKE.matcher(w.optString("word")).find()) best = Math.max(best, w.optDouble("conf", 0));
+            }
+            if (best < Prefs.wakeConf(this)) { Log.i(TAG, "weak wake ignored: " + text + " " + best); return; }
             if (MainActivity.visible && MainActivity.speakingNow()) return; // Saaz's own voice, not the user
             long now = System.currentTimeMillis();
             if (now - lastWake < 3000) return;

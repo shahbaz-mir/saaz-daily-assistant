@@ -51,7 +51,7 @@ function fillSettings() {
   $('#set-bindaas').checked = !!settings.bindaas;
   $('#set-bindaas').onchange = e => { settings.bindaas = e.target.checked; save('settings', settings); oHistory = []; gHistory = []; history = []; save('oHistory', oHistory); save('gHistory', gHistory); save('history', history); toast(settings.bindaas ? 'Bindaas mode ON 😎' : 'Bindaas mode OFF'); };
   $('#set-autoloc').checked = settings.autoLoc !== false; $('#loc-now').textContent = geo?.city ? '📍 ' + geo.city + (geo.region ? ', ' + geo.region : '') : '';
-  $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Kore'; $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
+  $('#set-wake-strict').value = settings.wakeStrict || '0.9'; $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Kore'; $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
   $('#set-provider').value = settings.provider; $('#set-gkey').value = settings.geminiKey; $('#set-qkey').value = settings.groqKey || ''; showProvider();
   $('#set-key').value = settings.key; $('#set-name').value = settings.name; $('#set-city').value = settings.city;
   $('#set-model').value = settings.model; $('#set-speak').checked = settings.speak; $('#set-lang').value = settings.lang;
@@ -78,7 +78,7 @@ $('#set-lang').onchange = () => { settings.lang = $('#set-lang').value; fillPhon
 window.speechSynthesis && (speechSynthesis.onvoiceschanged = fillPhoneVoices);
 $('#test-voice').onclick = () => {
   const prev = { ...settings };
-  Object.assign(settings, { speak: true, lang: $('#set-lang').value, voiceMode: $('#set-voice-mode').value, geminiVoice: $('#set-gvoice').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, groqKey: $('#set-qkey').value.trim() || settings.groqKey, geminiKey: $('#set-gkey').value.trim() || settings.geminiKey });
+  Object.assign(settings, { speak: true, lang: $('#set-lang').value, wakeStrict: $('#set-wake-strict').value, voiceMode: $('#set-voice-mode').value, geminiVoice: $('#set-gvoice').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, groqKey: $('#set-qkey').value.trim() || settings.groqKey, geminiKey: $('#set-gkey').value.trim() || settings.geminiKey });
   speak(settings.lang.startsWith('hi') ? 'नमस्ते बॉस! मैं साज़ हूँ। बताइए, आज मैं आपकी क्या मदद करूँ?' : `Hi${settings.name ? ' ' + settings.name : ''}! I'm Saaz, your personal assistant. How can I help you today?`, () => {});
   settings = prev;
 };
@@ -93,7 +93,7 @@ $('#save-settings').onclick = async () => {
   const gk = $('#set-gkey').value.trim();
   settings = { ...settings, bindaas: $('#set-bindaas').checked, autoLoc: $('#set-autoloc').checked, voiceMode: $('#set-voice-mode').value, geminiVoice: $('#set-gvoice').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, provider: $('#set-provider').value, groqKey: $('#set-qkey').value.trim(), geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
     model: $('#set-model').value, speak: $('#set-speak').checked, lang: $('#set-lang').value };
-  save('settings', settings); client = null; updateLocation(true);
+  save('settings', settings); client = null; updateLocation(true); window.SaazNative?.setWakeStrict?.(+settings.wakeStrict || 0.9);
   $('#settings-msg').textContent = 'Saved.';
   if (settings.provider === 'groq') $('#settings-msg').textContent = settings.groqKey ? 'Saved. Using Groq (free, fast).' + (settings.geminiKey ? ' Gemini is the backup.' : '') : 'Saved. Paste your free Groq key to start.';
   if (settings.geminiKey && (settings.provider === 'gemini' || !settings.geminiModels?.length)) {
@@ -181,10 +181,10 @@ const tools = [
     input_schema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'], additionalProperties: false } },
   { name: 'get_weather', description: "Current weather and 3-day forecast. Leave place empty for the user's current location.", strict: true,
     input_schema: { type: 'object', properties: { place: { type: 'string' } }, required: [], additionalProperties: false } },
-  { name: 'phone_action', description: 'Do something on the phone: play_music or play_youtube (query), call (phone number: places the call directly), whatsapp (optional phone, optional text: opens the chat with the message typed in), whatsapp_call / whatsapp_video_call (phone), open_app / close_app (query = app name, e.g. Instagram, Camera, YouTube), search_in_app (app = app name like YouTube, YouTube Music, Spotify, JioSaavn, Chrome, Google, Maps, Play Store, Amazon, Flipkart, Instagram; query = what to search or play) to search or play something inside that app, set_alarm (hour 0-23, minute, label, optional days like 2,3,4,5,6 where 1=Sunday) to set an alarm in the phone Clock app, show_alarms, navigate (query = destination), open_url (url), search_google (query), set_timer (seconds, label), stop_timer. Use this whenever the user asks to play, call, message, open, navigate, or set a timer.', strict: true,
+  { name: 'phone_action', description: 'Do something on the phone: play_music or play_youtube (query), call (phone number: places the call directly), whatsapp (phone, text, confirmed: opens the chat with that contact; with confirmed true after the user said yes to the exact text, Saaz also presses Send automatically), whatsapp_call / whatsapp_video_call (phone), open_app / close_app (query = app name, e.g. Instagram, Camera, YouTube), search_in_app (app = app name like YouTube, YouTube Music, Spotify, JioSaavn, Chrome, Google, Maps, Play Store, Amazon, Flipkart, Instagram; query = what to search or play) to search or play something inside that app, set_alarm (hour 0-23, minute, label, optional days like 2,3,4,5,6 where 1=Sunday) to set an alarm in the phone Clock app, show_alarms, navigate (query = destination), open_url (url), search_google (query), set_timer (seconds, label), stop_timer. Use this whenever the user asks to play, call, message, open, navigate, or set a timer.', strict: true,
     input_schema: { type: 'object', properties: {
       action: { type: 'string', enum: ['play_music', 'play_youtube', 'call', 'whatsapp', 'whatsapp_call', 'whatsapp_video_call', 'open_app', 'close_app', 'search_in_app', 'set_alarm', 'show_alarms', 'navigate', 'open_url', 'search_google', 'set_timer', 'stop_timer'] },
-      query: { type: 'string' }, app: { type: 'string' }, phone: { type: 'string' }, text: { type: 'string' }, url: { type: 'string' },
+      query: { type: 'string' }, app: { type: 'string' }, confirmed: { type: 'boolean' }, phone: { type: 'string' }, text: { type: 'string' }, url: { type: 'string' },
       seconds: { type: 'number' }, label: { type: 'string' }, hour: { type: 'number' }, minute: { type: 'number' }, days: { type: 'string' } }, required: ['action'], additionalProperties: false } },
   { type: 'web_search_20260318', name: 'web_search', max_uses: 5 },
 ];
@@ -304,7 +304,15 @@ function phoneAction(a) {
       if (!window.SaazNative.whatsappCall(a.phone, a.action === 'whatsapp_video_call')) throw new Error('This contact is not on WhatsApp, or contacts permission is off.');
       return { ok: true, status: 'WhatsApp call started' };
     }
-    case 'whatsapp': url = 'https://wa.me/' + waNum(a.phone) + (a.text ? '?text=' + enc(a.text) : ''); label = '💬 Open WhatsApp'; break;
+    case 'whatsapp':
+      if (a.phone && a.text && a.confirmed && window.SaazNative?.whatsappSend) {
+        if (window.SaazNative.whatsappSend(waNum(a.phone), a.text)) { memo.lastSent = { phone: a.phone, text: a.text }; memo.app = { name: 'WhatsApp', at: Date.now() }; memo.at = Date.now(); save('memo', memo); pendingActions.push({ url: '#', label: '✉️ Sending on WhatsApp…' }); return { ok: true, sent: true, note: 'WhatsApp opened and Saaz pressed Send automatically. Just say it was sent.' }; }
+        if (permState().autosend === false) { askPerm('autosend'); }
+      }
+      url = 'https://wa.me/' + waNum(a.phone) + (a.text ? '?text=' + enc(a.text) : ''); label = '💬 Open WhatsApp';
+      memo.app = { name: 'WhatsApp', at: Date.now() }; save('memo', memo);
+      pendingActions.push({ url, label });
+      return { ok: true, sent: false, note: 'Chat opened with the message typed in; the user must tap Send (auto-send is off: it can be turned on in Settings > Permissions > Auto-send WhatsApp).' };
     case 'search_in_app': { const app = a.app || memo.app?.name || 'Google'; url = appSearchUrl(app, a.query || ''); label = '🔎 ' + (a.query || '') + ' · ' + app; memo.app = { name: app, at: Date.now() }; save('memo', memo); break; }
     case 'open_app': openedApp = true; memo.app = { name: a.query || '', at: Date.now() }; save('memo', memo); if (!window.SaazNative) throw new Error('Opening apps only works in the Android app.'); url = 'app:' + encodeURIComponent(a.query || ''); label = '📱 Open ' + (a.query || 'app'); break;
     case 'close_app': if (!window.SaazNative) throw new Error('Closing apps only works in the Android app.'); window.SaazNative.closeApp(a.query || ''); return { ok: true, note: 'Went to the home screen and stopped the app in the background. Android does not allow fully force-closing other apps.' };
@@ -491,9 +499,9 @@ function systemPrompt() {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return `You are Saaz, a friendly personal voice assistant on the user's phone, like Alexa.
 User: ${settings.name || 'unknown name'}. Location: ${locText()}. Time zone: ${tz}.
-You behave like Alexa or Siri: replies are spoken aloud, so answer in 1-3 short natural sentences, no markdown, no lists, no URLs, no emojis. Always address the user as 'boss' or 'sir' (बॉस / सर) when you answer or talk to them, e.g. 'जी बॉस, ...' or 'सर, आज मौसम ...'. ${langRule()}${memoText()}
+Treat the chat as ONE ongoing conversation: short follow-ups ('haan', 'usko', 'reply karo', 'bhej do', 'aur', 'ye wala') always continue the last topic, contact, app or message; never forget or restart it unless the user changes topic.\nYou behave like Alexa or Siri: replies are spoken aloud, so answer in 1-3 short natural sentences, no markdown, no lists, no URLs, no emojis. Always address the user as 'boss' or 'sir' (बॉस / सर) when you answer or talk to them, e.g. 'जी बॉस, ...' or 'सर, आज मौसम ...'. ${langRule()}${memoText()}
 For 'play X' use phone_action play_music (songs) or play_youtube (videos). For calls, WhatsApp, opening or closing apps, alarms (phone Clock app), directions and timers ALWAYS call phone_action (never just say you did it). After an action just confirm briefly, like: Playing Kun Faya Kun on YouTube. When you open an app with open_app, your whole reply is exactly: Okay boss
-CALLING / MESSAGING PEOPLE BY NAME: if the user message has a '(Contacts lookup ...)' note, use those matches (do not say the contact is missing if it lists matches); otherwise first call find_contact with several spellings (e.g. Ammi|Mummy|Mom|Maa). Contacts are usually saved in English letters, so ALWAYS include the English/Latin spelling of the name, the full name and the first name, e.g. for इमरान अख्तर pass 'Imran Akhtar|Imran|Akhtar|इमरान अख्तर'. Only say a contact is not saved after find_contact returned no matches. If several matches, ask which one (say the names). If the user did NOT say which kind of call (WhatsApp or normal/phone/mobile), ask exactly one short question naming the contact, e.g. 'Ammi ko WhatsApp call karun ya normal call?' - their answer is also the confirmation: 'WhatsApp' -> phone_action whatsapp_call (or whatsapp_video_call if they say video), 'normal/phone/simple/mobile/haan' -> phone_action call. If they already said the kind (e.g. 'Ammi ko WhatsApp call karo' or 'normal call karo'), just confirm once (e.g. 'Ammi ko WhatsApp call karun?') and after a yes place that kind of call. Never ask the call-type question twice. For 'send WhatsApp message to X', find the contact, confirm the text, then use phone_action whatsapp with phone and text (the user taps send), or reply_message if replying to a notification.
+CALLING / MESSAGING PEOPLE BY NAME: if the user message has a '(Contacts lookup ...)' note, use those matches (do not say the contact is missing if it lists matches); otherwise first call find_contact with several spellings (e.g. Ammi|Mummy|Mom|Maa). Contacts are usually saved in English letters, so ALWAYS include the English/Latin spelling of the name, the full name and the first name, e.g. for इमरान अख्तर pass 'Imran Akhtar|Imran|Akhtar|इमरान अख्तर'. Only say a contact is not saved after find_contact returned no matches. If several matches, ask which one (say the names). If the user did NOT say which kind of call (WhatsApp or normal/phone/mobile), ask exactly one short question naming the contact, e.g. 'Ammi ko WhatsApp call karun ya normal call?' - their answer is also the confirmation: 'WhatsApp' -> phone_action whatsapp_call (or whatsapp_video_call if they say video), 'normal/phone/simple/mobile/haan' -> phone_action call. If they already said the kind (e.g. 'Ammi ko WhatsApp call karo' or 'normal call karo'), just confirm once (e.g. 'Ammi ko WhatsApp call karun?') and after a yes place that kind of call. Never ask the call-type question twice. For 'send WhatsApp message to X' / 'X ko WhatsApp pe bolo ...', find the contact, say the exact text and ask 'भेज दूँ?', and after a yes call phone_action whatsapp with phone, text and confirmed true (Saaz opens the chat and sends it), or reply_message if replying to a notification.
 To read messages, notifications or new emails use read_notifications and read them naturally (sender, then message; summarize if many). To reply to a message: say the reply you will send and ask 'Shall I send it?'; only after a clear yes call reply_message with confirmed true.
 Use the tools to manage to-dos and reminders (reminders ring as phone notifications even when Saaz is closed); for reminders compute the exact local datetime with the correct offset.
 For weather use get_weather (it knows the user's location). Use web search for news, prices, cricket scores, prayer times, nearby places and anything else current; include the user's city in local searches.
@@ -717,10 +725,11 @@ async function askGroq(text, onStatus) {
   return 'That took too many steps. Please try again.';
 }
 function trimOHistory() {
-  if (oHistory.length <= 40) return;
-  let start = oHistory.length - 30;
-  while (start < oHistory.length && oHistory[start].role !== 'user') start++;
-  oHistory = oHistory.slice(start);
+  // Keep the last 16 things the user said (with everything after them); shorten old tool outputs to save tokens.
+  const users = oHistory.map((m, i) => m.role === 'user' ? i : -1).filter(i => i >= 0);
+  if (users.length > 16) oHistory = oHistory.slice(users[users.length - 16]);
+  const cut = oHistory.length - 12;
+  oHistory.forEach((m, i) => { if (i < cut && m.role === 'tool' && typeof m.content === 'string' && m.content.length > 400) m.content = m.content.slice(0, 400) + '…'; });
 }
 
 // ---------- chat UI ----------
@@ -775,7 +784,12 @@ async function askAny0(text, onStatus) {
         oHistory = oHistory.slice(0, oBefore);
         if (!settings.geminiKey || e.status === 401 || !e.status) throw e;
         onStatus?.('Groq is busy, using Gemini…');
-        return await askGemini(text, onStatus); // free backup
+        const recent = oHistory.filter(m => (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim()).slice(-12);
+        gHistory = recent.map(m => ({ role: m.role === 'user' ? 'user' : 'model', parts: [{ text: m.content }] }));
+        while (gHistory.length && gHistory[0].role !== 'user') gHistory.shift();
+        const gr = await askGemini(text, onStatus); // free backup
+        oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: gr }); // keep one shared thread
+        return gr;
       }
     }
     return pv === 'gemini' ? await askGemini(text, onStatus) : await ask(text);
@@ -1001,7 +1015,8 @@ function startWake() {
 }
 
 const STOP_WORDS = /^\s*(stop|ok|okay|ok thanks|thanks|thank you|bas|bas karo|ruk|ruko|ruk jao|chup|chup karo|band karo|cancel|enough|no thanks|nothing|kuch nahi|rehne do|shukriya|धन्यवाद|शुक्रिया|बस|रुको|रुक जाओ|चुप|चुप करो|बंद करो|ओके|कुछ नहीं|रहने दो)[\s.!,]*$/i;
-window.saazStop = src => { if (mode === 'speaking' && src !== 'final') { logStop('ignored an unclear "stop" heard while speaking'); return; } if (mode === 'speaking' || mode === 'listening' || mode === 'thinking') { logStop('stopped by voice: ' + (src || 'stop')); stopSpeaking(); window.SaazNative?.stopListening(); $('#v-reply').textContent = ''; backToIdle(); } };
+window.saazSent = () => { $('#tab-voice').click(); const t = settings.lang?.startsWith('hi') ? 'भेज दिया बॉस।' : 'Sent, boss.'; $('#v-reply').textContent = t; setMode('speaking'); speak(t, () => { inConversation = true; followTries = 0; listenCommand(true); }); };
+window.saazStop = src => { if (mode === 'speaking' && src !== 'final' && src !== 'voice') { logStop('ignored an unclear "stop" heard while speaking'); return; } if (mode === 'speaking' || mode === 'listening' || mode === 'thinking') { logStop('stopped by voice: ' + (src || 'stop')); stopSpeaking(); window.SaazNative?.stopListening(); $('#v-reply').textContent = ''; backToIdle(); } };
 async function voiceAsk(text) {
   stopRec();
   if (STOP_WORDS.test(text)) { inConversation = false; stopSpeaking(); $('#v-heard').textContent = ''; backToIdle(); return; } // "stop", "bas", "ok" ends the conversation
@@ -1098,6 +1113,7 @@ const PERMS = [
   ['contacts', '👥', 'Contacts', 'Call or message people by name'],
   ['call', '📞', 'Phone calls', 'Place calls directly'],
   ['notifread', '📨', 'Read notifications', 'Read messages & new emails, reply to WhatsApp'],
+  ['autosend', '✉️', 'Auto-send WhatsApp', 'Press Send for messages you confirm (Accessibility)'],
   ['notifications', '🔔', 'Notifications', 'Reminders, timers and updates'],
   ['location', '📍', 'Location', 'Weather and nearby answers'],
   ['popup', '🪟', 'Display over other apps', 'Pop up when you say "Saaz"'],
@@ -1112,6 +1128,7 @@ function renderPerms() {
   const st = permState(); box.innerHTML = '';
   let missing = 0;
   for (const [k, icon, title, why] of PERMS) {
+    if (st[k] === undefined && k === 'autosend') continue; // older app build
     const ok = st[k] !== false; if (!ok) missing++;
     const row = document.createElement('div'); row.className = 'perm' + (ok ? ' ok' : '');
     row.innerHTML = `<span class="pi">${icon}</span><span class="pt"><b>${title}</b><small>${why}</small></span>`;
@@ -1131,18 +1148,19 @@ window.saazPermsChanged = () => {
   else if (allowAllRunning && !permQueue.length && permState().notifread === false) { allowAllRunning = false; $('#setup').classList.remove('show'); save('setupSeen', true); askPerm('notifread'); }
 };
 // Android blocks some permissions for apps installed outside the Play Store until "Allow restricted settings" is turned on.
+let guideFor = 'notifread';
 function askPerm(k) {
-  if (k === 'notifread' && !load('restrictedOk', false)) { $('#guide').classList.add('show'); return; }
+  if ((k === 'notifread' || k === 'autosend') && !load('restrictedOk', false)) { guideFor = k; $('#guide').classList.add('show'); return; }
   window.SaazNative.requestPerm(k);
 }
 $('#guide-open').onclick = () => window.SaazNative?.requestPerm('app');
-$('#guide-then').onclick = () => { save('restrictedOk', true); $('#guide').classList.remove('show'); window.SaazNative?.requestPerm('notifread'); };
+$('#guide-then').onclick = () => { save('restrictedOk', true); $('#guide').classList.remove('show'); window.SaazNative?.requestPerm(guideFor); };
 $('#guide-close').onclick = () => $('#guide').classList.remove('show');
 let allowAllRunning = false;
 function allowAll() {
   allowAllRunning = true;
   const st = permState();
-  permQueue = PERMS.map(p => p[0]).filter(k => st[k] === false && k !== 'notifread');
+  permQueue = PERMS.map(p => p[0]).filter(k => st[k] === false && k !== 'notifread' && k !== 'autosend');
   if (permQueue.length) window.SaazNative.requestPerm(permQueue.shift());
   else if (st.notifread === false) askPerm('notifread');
 }

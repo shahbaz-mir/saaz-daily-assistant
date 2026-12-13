@@ -152,6 +152,7 @@ public class MainActivity extends Activity {
 
     private void handleIntent(Intent intent) {
         if (intent == null) return;
+        if (intent.getBooleanExtra("saaz_sent", false)) { js("window.saazSent && window.saazSent()"); return; }
         if (intent.getBooleanExtra(WakeService.EXTRA_STOP, false)) { js("window.saazStop && window.saazStop('final')"); return; }
         boolean wake = intent.getBooleanExtra(WakeService.EXTRA_WAKE, false) || Intent.ACTION_ASSIST.equals(intent.getAction());
         if (!wake) return;
@@ -384,6 +385,7 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void stopSpeaking() { runOnUiThread(() -> { if (tts != null) tts.stop(); }); }
         @JavascriptInterface public void openUrl(String url) { openExternal(url); }
+        @JavascriptInterface public void setWakeStrict(double conf) { Prefs.setWakeConf(MainActivity.this, conf); }
         @JavascriptInterface public boolean wakeOn() { return Prefs.wakeOn(MainActivity.this); }
         @JavascriptInterface public void setWake(boolean on) {
             Prefs.setWakeOn(MainActivity.this, on);
@@ -445,6 +447,7 @@ public class MainActivity extends Activity {
             try {
                 org.json.JSONObject o = new org.json.JSONObject();
                 o.put("mic", hasMic());
+                o.put("autosend", SaazAccess.enabled(MainActivity.this));
                 o.put("contacts", checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED);
                 o.put("call", checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED);
                 String enabled = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
@@ -476,6 +479,7 @@ public class MainActivity extends Activity {
                         case "contacts": requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 5); break;
                         case "call": requestPermissions(new String[]{Manifest.permission.CALL_PHONE}, 6); break;
                         case "notifread": startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); break;
+                        case "autosend": startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); break;
                         case "install": startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, pkg)); break;
                         case "app": startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)); break;
                     }
@@ -485,6 +489,13 @@ public class MainActivity extends Activity {
             });
         }
         // ---- contacts & calls ----
+        /** Open the WhatsApp chat with the text typed in, and let the accessibility helper press Send. */
+        @JavascriptInterface public boolean whatsappSend(String phone, String text) {
+            if (!SaazAccess.enabled(MainActivity.this)) return false;
+            SaazAccess.armSend();
+            openExternal("https://wa.me/" + phone.replaceAll("[^0-9]", "") + "?text=" + Uri.encode(text));
+            return true;
+        }
         @JavascriptInterface public String contactCount() {
             if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return "no permission";
             return String.valueOf(Contacts.count(MainActivity.this));
