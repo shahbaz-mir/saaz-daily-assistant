@@ -237,7 +237,7 @@
           </select>
         </label>
         <label id="indic-desc-box">Describe the voice <textarea id="indic-desc" rows="3"></textarea></label>
-        <label>Fast server for Tara/Veer (Modal, optional) <input id="set-linked-url" type="url" placeholder="https://yourname--saaz-voice-voice-web.modal.run" autocomplete="off"></label>
+        <label>Paid GPU server (optional, skip it: the free server above is enough) <input id="set-linked-url" type="url" placeholder="https://yourname--saaz-voice-voice-web.modal.run" autocomplete="off"></label>
         <label>Server address <input id="set-indic-url" type="url" placeholder="https://yourname-saaz-voice.hf.space" autocomplete="off"></label>
         <label>Server key (optional) <input id="set-indic-key" type="password" autocomplete="off"></label>
         <button id="indic-test" class="secondary" type="button">▶ Suno</button>
@@ -245,7 +245,7 @@
         <details class="howto"><summary>How to set up the free server (one time, 5 minutes)</summary>
           <ol>
             <li>Make a free account on huggingface.co.</li>
-            <li>Open huggingface.co/ai4bharat/indic-parler-tts and tap "Agree and access".</li>
+            <li>(Only for Divya/Rohit/kid voices) open huggingface.co/ai4bharat/indic-parler-tts and tap "Agree and access". Tara and Veer do not need this.</li>
             <li>Profile → Settings → Access Tokens → Create token → type "Write" → copy it.</li>
             <li>On GitHub open your saaz-daily-assistant repo → Settings → Secrets and variables → Actions → New secret: name HF_TOKEN, paste the token.</li>
             <li>Actions tab → "Deploy free Hindi voice server" → Run workflow. The run summary shows your server address: paste it above.</li>

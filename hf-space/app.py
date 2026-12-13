@@ -34,7 +34,18 @@ def load():
         state["error"] = repr(e)
 
 
-threading.Thread(target=load, daemon=True).start()
+# Divya/Rohit (Parler, big and slow) load only when first asked for, so Tara/Veer get the whole free CPU.
+_parler_started = threading.Event()
+
+
+def start_parler():
+    if not _parler_started.is_set():
+        _parler_started.set()
+        threading.Thread(target=load, daemon=True).start()
+
+
+if os.environ.get("LOAD_PARLER_AT_START") == "1":
+    start_parler()
 
 
 @functools.lru_cache(maxsize=64)
@@ -52,7 +63,7 @@ def synth(text: str, desc: str) -> bytes:
 
 @app.get("/")
 def health():
-    return {"ready": state["model"] is not None, "error": state["error"], "up_seconds": int(time.time() - state["started"])}
+    return {"ready": state["model"] is not None or bool(linked.get("ready")), "parler": state["model"] is not None, "linked": bool(linked.get("ready")), "error": state["error"], "up_seconds": int(time.time() - state["started"])}
 
 
 @app.post("/tts")
@@ -60,6 +71,7 @@ async def tts(req: Request):
     if KEY and req.headers.get("x-saaz-key") != KEY:
         raise HTTPException(401, "wrong key")
     if state["model"] is None:
+        start_parler()
         return JSONResponse({"error": state["error"] or "still loading, try again in a minute"}, status_code=503)
     j = await req.json()
     text = (j.get("text") or "").strip()[:400]
@@ -93,6 +105,7 @@ def linked_synth(text: str, voice: str) -> bytes:
     return linked_voice.render(text, voice)
 
 
+@app.get("/warm")
 @app.get("/linked")
 def linked_health():
     return {"ready": bool(linked.get("ready")), "error": linked["error"]}
