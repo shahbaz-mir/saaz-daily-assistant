@@ -436,3 +436,5 @@ body:not(.drawer-open) .drow{animation:none}
 #v-reply .tcur{display:inline-block;width:2px;height:1em;margin-left:2px;vertical-align:-2px;background:#f97316;border-radius:1px;animation:tblink .8s steps(2) infinite}
 @keyframes tblink{50%{opacity:0}}
 .orb-shadow{display:none}
+#view-settings textarea{width:100%;box-sizing:border-box;margin-top:6px;padding:12px 14px;border-radius:16px;border:1.5px solid #f1e7dd;background:#fff;font:inherit;font-size:14px;line-height:1.45;color:#1c1917;resize:vertical}
+#view-settings textarea:focus{outline:none;border-color:#f97316}

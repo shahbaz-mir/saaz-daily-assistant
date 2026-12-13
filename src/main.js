@@ -112,7 +112,7 @@ function fillSettings() {
   $('#set-bindaas').checked = !!settings.bindaas;
   $('#set-bindaas').onchange = e => { if (e.target.checked && !confirm('Bindaas mode (18+): Saaz will use slang and roast you with gaali. Are you 18 or older and want this on?')) { e.target.checked = false; return; } settings.bindaas = e.target.checked; save('settings', settings); oHistory = []; gHistory = []; history = []; save('oHistory', oHistory); save('gHistory', gHistory); save('history', history); toast(settings.bindaas ? 'Bindaas mode ON 😎' : 'Bindaas mode OFF'); };
   $('#set-autoloc').checked = settings.autoLoc !== false; $('#loc-now').textContent = geo?.city ? '📍 ' + geo.city + (geo.region ? ', ' + geo.region : '') : '';
-  $('#set-wake-strict').value = settings.wakeStrict || '0.9'; $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Sulafat'; $('#set-vibe').value = settings.vibe || 'coach'; renderVoicePicker(); $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
+  $('#set-wake-strict').value = settings.wakeStrict || '0.9'; $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Sulafat'; $('#set-vibe').value = settings.vibe || 'coach'; renderVoicePicker(); $('#set-elkey').value = settings.elKey || ''; $('#el-desc').value = settings.elDesc || EL_DESC; elStatus(); $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
   $('#set-provider').value = settings.provider; $('#set-gkey').value = settings.geminiKey; $('#set-qkey').value = settings.groqKey || ''; showProvider();
   $('#set-key').value = settings.key; $('#set-name').value = settings.name; $('#set-city').value = settings.city;
   $('#set-model').value = settings.model; $('#set-speak').checked = settings.speak; $('#set-lang').value = settings.lang;
@@ -126,6 +126,63 @@ function fillPhoneVoices() {
   const sel = $('#set-phone-voice'); sel.innerHTML = '<option value="">Best available</option>';
   for (const v of phoneVoices()) { const o = document.createElement('option'); o.value = v.name; o.textContent = v.label; sel.append(o); }
   sel.value = settings.phoneVoice || '';
+}
+// ---------- ElevenLabs signature voice ----------
+const EL_DESC = 'A young Indian woman in her mid-20s with a clean, sweet and warm voice. Speaks natural Hinglish, Hindi mixed with English, with a soft North Indian accent. Friendly, smiling and caring, like a close friend helping you. Clear studio-quality recording, relaxed conversational pace, gentle and expressive, never robotic.';
+const EL_SAMPLE = 'हाय बॉस! मैं साज़ हूँ, आपकी अपनी assistant. बताइए, आज क्या करना है? Alarm लगाना हो, किसी को call करना हो, या बस थोड़ी सी बातें करनी हों, मैं हमेशा आपके साथ हूँ। चलिए, आज का दिन शानदार बनाते हैं!';
+let elOffUntil = 0, elPrev = [];
+const elKey = () => $('#set-elkey')?.value.trim() || settings.elKey || '';
+function elStatus(t) { const el = $('#el-status'); if (el) el.textContent = t || (settings.elVoiceId ? '✅ Saaz voice is set' + (settings.elVoiceName ? ': ' + settings.elVoiceName : '') + '. Create new ones any time.' : 'No voice yet: add the key and tap Create.'); }
+async function elFetch(path, body) {
+  const r = await fetch('https://api.elevenlabs.io' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'xi-api-key': elKey() }, body: JSON.stringify(body) });
+  if (!r.ok) { let m = ''; try { const j = await r.json(); m = j.detail?.message || j.detail?.status || (typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail || j)); } catch {} throw new Error(r.status + (m ? ': ' + m : '')); }
+  return r;
+}
+$('#set-elkey').onchange = () => { settings.elKey = $('#set-elkey').value.trim(); save('settings', settings); };
+$('#el-desc').onchange = () => { settings.elDesc = $('#el-desc').value.trim(); save('settings', settings); };
+$('#el-design').onclick = async () => {
+  if (!elKey()) { toast('Paste your ElevenLabs key first'); return; }
+  settings.elKey = elKey(); settings.elDesc = $('#el-desc').value.trim() || EL_DESC; save('settings', settings);
+  const btn = $('#el-design'); btn.disabled = true; elStatus('Designing 3 voices… (10-30 seconds)'); $('#el-previews').innerHTML = '';
+  try {
+    const r = await elFetch('/v1/text-to-voice/design?output_format=mp3_44100_128', { voice_description: settings.elDesc, text: EL_SAMPLE, model_id: 'eleven_multilingual_ttv_v2', guidance_scale: 4 });
+    const j = await r.json(); elPrev = j.previews || [];
+    $('#el-previews').innerHTML = elPrev.map((p, i) => `<div class="vcard" data-el="${i}"><span class="vav f">${i + 1}</span><span class="vtx"><b>Voice ${i + 1}</b><small>Tap ▶ to hear, tap card to choose</small></span><button type="button" class="vplay" data-elplay="${i}"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></button></div>`).join('');
+    elStatus(elPrev.length ? 'Listen to all 3, then tap the one you like.' : 'No voices came back, try again.');
+  } catch (e) { elStatus('❌ ' + (/401/.test(e.message) ? 'Key not accepted. Check the key and its permissions.' : e.message)); }
+  btn.disabled = false;
+};
+$('#el-previews').addEventListener('click', async e => {
+  const pl = e.target.closest('[data-elplay]'), card = e.target.closest('[data-el]');
+  if (pl) { const p = elPrev[+pl.dataset.elplay]; stopSpeaking(); document.querySelectorAll('.vplay.busy').forEach(b => b.classList.remove('busy')); pl.classList.add('busy');
+    const a = curAudio = new Audio(`data:${p.media_type || 'audio/mpeg'};base64,${p.audio_base_64}`); a.onended = a.onerror = () => pl.classList.remove('busy'); a.play().catch(() => pl.classList.remove('busy')); return; }
+  if (!card) return;
+  const i = +card.dataset.el, p = elPrev[i]; elStatus('Saving voice ' + (i + 1) + '…');
+  try {
+    const r = await elFetch('/v1/text-to-voice', { voice_name: 'Saaz ' + new Date().toISOString().slice(0, 10) + ' #' + (i + 1), voice_description: settings.elDesc || EL_DESC, generated_voice_id: p.generated_voice_id });
+    const j = await r.json(); settings.elVoiceId = j.voice_id; settings.elVoiceName = 'Voice ' + (i + 1); settings.voiceMode = 'eleven'; $('#set-voice-mode').value = 'eleven'; save('settings', settings);
+    document.querySelectorAll('#el-previews .vcard').forEach(c => c.classList.toggle('on', c === card)); elStatus(); toast('Saaz has a new voice'); speak(settings.lang?.startsWith('hi') ? 'हाय बॉस! अब मैं इसी आवाज़ में बोलूँगी।' : 'Hi boss! I will speak in this voice from now on.');
+  } catch (e) { elStatus('❌ ' + (/voice.?limit|maximum|slots/i.test(e.message) ? 'Your ElevenLabs voice slots are full. Delete an old voice on elevenlabs.io and try again.' : e.message)); }
+});
+async function speakEleven(text, onDone) {
+  const token = ++speakToken;
+  try {
+    const ck = 'el|' + settings.elVoiceId + '|' + text; let url = text.length <= 40 ? ttsCache.get(ck) : null;
+    if (!url) {
+      const r = await elFetch(`/v1/text-to-speech/${settings.elVoiceId}?output_format=mp3_44100_128`, { text, model_id: 'eleven_flash_v2_5', voice_settings: { stability: 0.45, similarity_boost: 0.8, style: 0.25, use_speaker_boost: true } });
+      url = URL.createObjectURL(await r.blob());
+      if (text.length <= 40) { ttsCache.set(ck, url); if (ttsCache.size > 40) ttsCache.delete(ttsCache.keys().next().value); }
+    }
+    if (token !== speakToken) return;
+    await new Promise(res => { const a = curAudio = new Audio(url); a.onended = a.onerror = () => { if (![...ttsCache.values()].includes(url)) URL.revokeObjectURL(url); res(); }; a.play().catch(res); });
+    if (token !== speakToken) return;
+    curAudio = null; onDone?.();
+  } catch (e) {
+    if (token !== speakToken) return;
+    if (/^(401|402|429)|quota|credits/i.test(e.message)) { elOffUntil = Date.now() + 6 * 3600 * 1000; toast('ElevenLabs free limit reached, using backup voice'); }
+    logStop('ElevenLabs voice failed (' + e.message + '), used backup voice');
+    if (settings.geminiKey && Date.now() > geminiTtsOffUntil) speakGemini(text, onDone); else speakPhone(text, onDone);
+  }
 }
 const GVOICES = [
   ['Sulafat', 'Warm', 'f'], ['Achird', 'Friendly', 'm'], ['Leda', 'Youthful', 'f'], ['Aoede', 'Breezy', 'f'], ['Autonoe', 'Bright', 'f'],
@@ -162,6 +219,7 @@ function showVoiceMode() {
   const m = $('#set-voice-mode').value;
   $('#natural-box').style.display = m === 'natural' ? '' : 'none';
   $('#gemini-voice-box').style.display = m === 'gemini' ? '' : 'none';
+  $('#eleven-box').style.display = m === 'eleven' ? '' : 'none';
   try { $('#tts-engine').textContent = window.SaazNative?.ttsEngine ? 'Phone speech engine: ' + window.SaazNative.ttsEngine() + '. For the best phone voice pick an "(online, most natural)" voice below.' : ''; } catch {}
 }
 $('#get-voices').onclick = () => window.SaazNative?.installVoices ? window.SaazNative.installVoices() : window.SaazNative?.openUrl?.('market://details?id=com.google.android.tts');
@@ -1158,7 +1216,8 @@ function speak(text, onDone) {
   stopSpeaking();
   if (!settings.speak || !text) { onDone?.(); return; }
   const latin = !/[^\u0000-ɏ -⁯₹°]/.test(text);
-  if (settings.voiceMode === 'gemini' && settings.geminiKey && Date.now() > geminiTtsOffUntil) return speakGemini(text, onDone);
+  if (settings.voiceMode === 'eleven' && settings.elKey && settings.elVoiceId && Date.now() > elOffUntil) return speakEleven(text, onDone);
+  if ((settings.voiceMode === 'gemini' || settings.voiceMode === 'eleven') && settings.geminiKey && Date.now() > geminiTtsOffUntil) return speakGemini(text, onDone);
   if (settings.voiceMode === 'natural' && settings.groqKey && latin && text.length <= 900 && Date.now() > naturalOffUntil) return speakNatural(text, onDone);
   speakPhone(text, onDone);
 }

@@ -159,6 +159,7 @@
         <select id="set-voice-mode">
           <option value="natural">Natural human voice (English only, ~100/day)</option>
           <option value="phone">Phone voice (unlimited, all languages)</option>
+          <option value="eleven">💎 Saaz signature voice (ElevenLabs): sweetest, made only for Saaz</option>
           <option value="gemini">✨ Saaz voice (Gemini): warm, human, Hindi + English (needs Gemini key)</option>
         </select>
       </label>
@@ -176,6 +177,17 @@
           <select id="set-vm-level"><option value="0.35">Easy</option><option value="0.45">Normal</option><option value="0.55">Strict</option></select>
         </label>
         <p class="hint" id="vm-status"></p>
+      </div>
+      <div id="eleven-box">
+        <div class="vp-head"><b>Saaz signature voice</b><small>ElevenLabs designs a brand-new voice from your description. Free plan: about 20 minutes of speech a month, then Saaz uses the Gemini or phone voice.</small></div>
+        <label>ElevenLabs API key <input id="set-elkey" type="password" autocomplete="off" placeholder="sk_..."></label>
+        <p class="hint">Free key: elevenlabs.io → Sign up → profile icon → API keys → Create (allow Text to Speech, Voices and Voice Generation).</p>
+        <label>Describe the voice
+          <textarea id="el-desc" rows="4"></textarea>
+        </label>
+        <button id="el-design" class="secondary" type="button">✨ Create 3 voices to choose from</button>
+        <p class="hint" id="el-status"></p>
+        <div id="el-previews" class="vpick"></div>
       </div>
       <div id="gemini-voice-box">
         <div class="vp-head"><b>Pick Saaz's voice</b><small>Tap ▶ to hear it. Tap a card to choose.</small></div>
