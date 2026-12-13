@@ -210,7 +210,7 @@ function offRender() {
 window.saazPiper = (ev, a, b) => {
   if (ev === 'catalog') { try { const j = JSON.parse(a); if (j.error) throw new Error(j.error); offVoices = j; } catch (e) { offVoices = []; $('#off-status').textContent = 'Could not load voices: ' + e.message; } offRender(); return; }
   if (ev === 'progress') { const el = $('#offpct'); if (el) el.textContent = (b >= 0 ? b : '…') + '%'; return; }
-  if (ev === 'installed') { window.SaazNative?.piperWarm?.(a); offBusy = ''; offVoices.forEach(x => { if (x.id.split(':')[0] === String(a).split(':')[0]) x.installed = true; }); // Tara + Veer share one download settings.offVoice = a; settings.voiceMode = 'offline'; $('#set-voice-mode').value = 'offline'; save('settings', settings); offRender(); $('#off-status').textContent = '✅ Voice ready. Saaz now speaks with it.'; speak(offLine()); return; }
+  if (ev === 'installed') { window.SaazNative?.piperWarm?.(a); offBusy = ''; offVoices.forEach(x => { if (x.id.split(':')[0] === String(a).split(':')[0]) x.installed = true; }); /* Tara + Veer share one download */ settings.offVoice = a; settings.voiceMode = 'offline'; $('#set-voice-mode').value = 'offline'; save('settings', settings); offRender(); $('#off-status').textContent = '✅ Voice ready. Saaz now speaks with it.'; speak(offLine()); return; }
   if (ev === 'done') { clearTimeout(offTimer); if (a) logStop('offline voice ok: ' + a); const f = offDone; offDone = null; f?.(); return; }
   if (ev === 'warnload') { logStop('offline voice could not load: ' + a); return; }
   if (ev === 'error') {
