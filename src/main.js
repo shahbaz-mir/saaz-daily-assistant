@@ -1,5 +1,6 @@
 import { quickClock, quickOpen, quickCall, isYes, draftMatches, STOP_WORDS } from './lib/intents.js';
 import { parseDebit, summarize } from './lib/expenses.js';
+import { newEyeState, eyeDecide, hiName } from './lib/eye.js';
 import Anthropic from '@anthropic-ai/sdk';
 
 // ---------- storage ----------
@@ -709,25 +710,84 @@ async function openCam() {
   v.srcObject = camStream; await v.play().catch(() => {});
   await new Promise(res => { if (v.readyState >= 2) res(); else v.onloadeddata = res; setTimeout(res, 2500); });
   await new Promise(res => setTimeout(res, 600)); // let exposure settle
-  if (!faceApi) toast('Chehra pehchanne ka model load ho raha hai…');
-  loadFaceApi().then(async fa => { try { const c = document.createElement('canvas'); c.width = c.height = 64; await fa.detectAllFaces(c, new fa.TinyFaceDetectorOptions({ inputSize: 160 })).withFaceLandmarks(true).withFaceDescriptors(); } catch {} startFaceLoop(); }).catch(() => {}); // warm up once so the first face is instant; face models load, then known people are greeted automatically
+  eyeState = newEyeState(); loadObjDet(); startFaceLoop(); // the eye starts watching at once; objects and faces join when their models have loaded
+  loadFaceApi().then(async fa => { try { const c = document.createElement('canvas'); c.width = c.height = 64; await fa.detectAllFaces(c, new fa.TinyFaceDetectorOptions({ inputSize: 160 })).withFaceLandmarks(true).withFaceDescriptors(); } catch {} }).catch(() => {}); // warm up once so the first face is instant; face models load, then known people are greeted automatically
   return v;
 }
 // Scene change: a tiny 16x12 grey picture; when it changes a lot and then holds still, Saaz takes a look.
 function sceneSig(v) { const c = document.createElement('canvas'); c.width = 16; c.height = 12; const x = c.getContext('2d'); x.drawImage(v, 0, 0, 16, 12); const d = x.getImageData(0, 0, 16, 12).data, o = []; for (let i = 0; i < d.length; i += 4) o.push((d[i] + d[i + 1] + d[i + 2]) / 3); return o; }
 const sigDiff = (a, b) => { if (!a || !b) return 255; let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; };
 let seenSig = null, prevSig = null, lastComment = 0, lastSeenText = '', noKeyTold = false;
-async function noticeScene() {
-  if (settings.camTalk === false || Date.now() - lastComment < 6000) return;
-  if (!settings.geminiKey) { if (!noKeyTold) { noKeyTold = true; lastComment = Date.now(); camSay('Boss, cheezein pehchan ke batane ke liye Settings me free Gemini key daal do.'); } return; }
-  const v = $('#cam-video'), sig = sceneSig(v), still = sigDiff(sig, prevSig) < 6; prevSig = sig;
-  if (!still || sigDiff(sig, seenSig) < 14) return; // only a new view that is held steady
-  seenSig = sig; lastComment = Date.now();
-  const b64 = camFrame(v).toDataURL('image/jpeg', 0.7).split(',')[1];
-  const j = await gGenerate({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64 } }, { text: `You are the eyes of a voice assistant. Something new just came in front of the camera. In ONE short spoken Hinglish sentence (max 16 words) say what the main object is and describe it: colour, type/brand if readable, and one useful detail, like "Ye ek kaala Dell laptop hai, screen on hai, boss" or "Laal rang ki Coca-Cola ki bottle hai, aadhi bhari hui". If it is mostly the same as before ("${lastSeenText}") or nothing interesting (blur, wall, ceiling, dark), reply exactly SKIP. Never name or guess who a person is.` }] }] });
-  const t = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim().replace(/^"|"$/g, '');
-  if (!t || /^skip/i.test(t) || t.length > 160 || !camStream || mode === 'speaking' || mode === 'thinking') return;
-  lastSeenText = t; camSay(t);
+// ---- Robot eye: always watching; movement or a new view triggers a look at once (no waiting for the view to hold still) ----
+let eyeBusy = false, eyeRecent = [], moveSince = 0, eyeBackoff = 0;
+const geminiThink = m => /gemini-2\.5/.test(m) ? { thinkingBudget: 0 } : /gemini-[3-9]/.test(m) ? { thinkingLevel: 'minimal' } : null;
+// Fastest free vision call: a Flash-Lite model with thinking off and small pictures (about 1 second).
+async function visionFast(parts, maxTokens = 120) {
+  if (!settings.geminiModels?.length) await pickGeminiModel();
+  const list = settings.geminiModels || [], lite = list.filter(m => /lite/.test(m));
+  for (const m of [...lite.slice(0, 2), settings.geminiModel].filter(Boolean)) {
+    const th = geminiThink(m), body = { contents: [{ role: 'user', parts }], generationConfig: { maxOutputTokens: maxTokens, temperature: 0.7, ...(th ? { thinkingConfig: th } : {}) } };
+    try { return await gFetch(`/models/${m}:generateContent`, body); }
+    catch (e) {
+      if (e.status === 400 && th) { try { delete body.generationConfig.thinkingConfig; return await gFetch(`/models/${m}:generateContent`, body); } catch {} }
+      if (e.status === 429) eyeBackoff = Date.now() + 45000;
+    }
+  }
+  return gGenerate({ contents: [{ role: 'user', parts }] });
+}
+const jpg = (c, q = 0.6) => ({ inline_data: { mime_type: 'image/jpeg', data: c.toDataURL('image/jpeg', q).split(',')[1] } });
+const gText = j => (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim().replace(/^"|"$/g, '');
+// ---- Layer 1, perception: on-device object detector (MediaPipe EfficientDet-Lite0, runs on the phone, no internet) ----
+let objDet = null, objDetLoading = null, objLabels = [], objAt = 0;
+function loadObjDet() {
+  objDetLoading ||= (async () => {
+    const u = './vendor/mediapipe/vision_bundle.mjs'; const mp = await import(u); // loaded at runtime, not bundled
+    const files = await mp.FilesetResolver.forVisionTasks('./vendor/mediapipe');
+    const opts = d => ({ baseOptions: { modelAssetPath: './vendor/mediapipe/efficientdet_lite0.tflite', delegate: d }, runningMode: 'VIDEO', scoreThreshold: 0.45, maxResults: 6 });
+    try { objDet = await mp.ObjectDetector.createFromOptions(files, opts('GPU')); } catch { objDet = await mp.ObjectDetector.createFromOptions(files, opts('CPU')); }
+    return objDet;
+  })().catch(e => { logStop('object detector not available: ' + e.message); objDetLoading = null; return null; });
+  return objDetLoading;
+}
+function detectObjects(v) {
+  if (!objDet || v.readyState < 2 || Date.now() - objAt < 400) return objLabels;
+  try { objAt = Date.now(); objLabels = [...new Set(objDet.detectForVideo(v, performance.now()).detections.map(d => d.categories?.[0]?.categoryName).filter(Boolean))]; } catch {}
+  return objLabels;
+}
+// ---- Layer 2, events: lib/eye.js decides when something worth saying happened ----
+let eyeState = newEyeState();
+// ---- Layer 3, reasoning: called about 4 times a second by the camera loop with who it recognised ----
+async function noticeScene(known = [], strangers = 0) {
+  if (settings.camTalk === false || eyeBusy || !camStream) return;
+  const v = $('#cam-video'), sig = sceneSig(v), move = sigDiff(sig, prevSig), changed = sigDiff(sig, seenSig); prevSig = sig;
+  const labels = detectObjects(v), now = Date.now();
+  const busy = mode === 'speaking' || mode === 'thinking' || (mode === 'listening' && (levelTarget > 0.35 || level > 0.35)) || now < eyeBackoff;
+  const ev = eyeDecide(eyeState, { now, move, changed, labels, busy });
+  $('#cam-objs') && ($('#cam-objs').textContent = labels.map(hiName).join(' · '));
+  if (!ev.look) return;
+  const seenHi = labels.filter(l => l !== 'person').map(hiName);
+  if (!settings.geminiKey) { // no AI key: still say what the on-device eye sees
+    if (ev.reason === 'new-object' && seenHi.length) { lastComment = now; camSay(`Saamne ${seenHi.join(', ')} dikh raha hai, boss.`); }
+    else if (!noKeyTold) { noKeyTold = true; lastComment = now; camSay('Boss, kaam pehchan ke tips dene ke liye Settings me free Gemini key daal do.'); }
+    return;
+  }
+  eyeBusy = true; seenSig = sig; lastComment = now; $('#cam-status').textContent = '👁 Dekh raha hoon…';
+  try {
+    const f1 = camFrame(v, 448); await new Promise(r => setTimeout(r, 350)); const f2 = camStream ? camFrame(v, 448) : f1; // two frames: Saaz sees the movement
+    const who = known.length ? `People recognised on the phone: ${known.join(', ')} (you may call them by name). ` : '';
+    const what = labels.length ? `The on-device detector sees: ${labels.join(', ')}. ` : '';
+    const why = { 'new-object': `Something new just came in view (${ev.fresh.join(', ')}).`, 'new-view': 'The camera just turned to a new view.', activity: 'Someone is moving / doing something.' }[ev.reason] || '';
+    const prompt = `You are the eyes of Saaz, a friendly humanoid robot assistant, looking through a phone camera at your owner's surroundings. These are two frames about 0.35 s apart, so you can see movement. ${why} ${what}${who}${strangers ? 'There are also people you do not know: never guess who they are. ' : ''}
+Talk like a calm, warm person standing nearby, in natural spoken Hinglish (Roman script), 1-2 short sentences, max 25 words, no lists, no emojis.
+- If someone is doing something (cooking, making chai, working on a laptop, exercising, writing, cleaning, eating, on the phone...), say what they are doing in a natural way ("Arre, chai bana rahe ho? Adrak daal dena, mast banegi.") and add ONE short useful tip or friendly comment for that activity (safety, posture, a better way, a health tip).
+- If a new object came in view, say what it is with one detail (colour, brand if readable, state).
+- Do not repeat what you already said: ${JSON.stringify(eyeRecent.slice(-3))}.
+- If nothing new or interesting (blur, wall, ceiling, dark, same scene, same activity with nothing new to add), reply exactly: SKIP`;
+    const t = gText(await visionFast([jpg(f1), jpg(f2), { text: prompt }]));
+    if (!t || /^skip/i.test(t) || t.length > 220 || !camStream || mode === 'speaking' || mode === 'thinking') return;
+    lastSeenText = t; eyeRecent = [...eyeRecent, t].slice(-5); lastComment = Date.now(); camSay(t);
+  } catch (e) { logStop('camera look failed: ' + e.message); }
+  finally { eyeBusy = false; if ($('#cam-status').textContent === '👁 Dekh raha hoon…') $('#cam-status').textContent = ''; }
 }
 function camSay(line) {
   addMsg('bot', line); typeReply(line); window.SaazNative?.stopListening?.(); setMode('speaking');
@@ -735,18 +795,20 @@ function camSay(line) {
 }
 // While the camera is live, look for faces about twice a second and greet people he taught Saaz.
 let faceLoop = 0, greeted = {}, newFaceAsked = false, unknownSince = 0;
-let faceTick = 0;
+let faceTick = 0, lastNames = [];
 function startFaceLoop() {
   clearInterval(faceLoop); newFaceAsked = false; unknownSince = 0;
   if (!faces.length && !settings.askNewFaces) { /* still run: a new face can be asked about */ }
   let busyF = false;
   faceLoop = setInterval(async () => {
-    if (!camStream || busyF || document.hidden) return;
+    if (!camStream || document.hidden) return;
+    if (busyF) { if (mode !== 'speaking' && mode !== 'thinking') noticeScene(lastNames).catch(() => {}); return; } // face model still busy: the eye keeps watching
     if (mode === 'speaking' || mode === 'thinking') return;
+    if (!faceApi) { noticeScene([], 0).catch(() => {}); return; } // face model still loading: the eye already works
     busyF = true;
     try {
       const found = await facesIn(camFrame($('#cam-video'), 416), 320);
-      const names = [...new Set(found.map(d => whoIs(d.descriptor)?.name).filter(Boolean))];
+      const names = [...new Set(found.map(d => whoIs(d.descriptor)?.name).filter(Boolean))]; lastNames = names;
       const fresh = names.filter(n => Date.now() - (greeted[n] || 0) > 10 * 60 * 1000);
       $('#cam-status').textContent = names.length ? '🙂 ' + names.join(', ') : found.length ? 'Naya chehra' : '';
       if (fresh.length) {
@@ -759,7 +821,7 @@ function startFaceLoop() {
         if (!newFaceAsked && Date.now() - unknownSince > 700) {
           newFaceAsked = true; lastComment = Date.now(); const big = found.slice().sort((a, b) => b.detection.box.area - a.detection.box.area)[0]; pendingFace = { desc: Array.from(big.descriptor), at: Date.now() }; camSay('Boss, ye kaun hai? Iska naam kya hai? Bata do, yaad rakh lunga.');
         }
-      } else { if (!found.length && unknownSince && Date.now() - unknownSince > 5000) newFaceAsked = false; /* the next new person gets asked too */ if (!found.length) unknownSince = 0; if (!found.length) noticeScene().catch(() => {}); }
+      } else { if (!found.length && unknownSince && Date.now() - unknownSince > 5000) newFaceAsked = false; /* the next new person gets asked too */ if (!found.length) unknownSince = 0; noticeScene(names, found.length - names.length).catch(() => {}); }
     } catch {}
     busyF = false;
   }, 250);
@@ -836,11 +898,10 @@ async function cameraTool({ action, question = '', name = '', about = '' }) {
   for (const d of found) { const w = whoIs(d.descriptor); w ? known.push(w.name) : unknown.push(1); }
   $('#cam-status').textContent = known.length ? '🙂 ' + [...new Set(known)].join(', ') : 'Soch raha hoon…';
   if (!settings.geminiKey) return { recognised: [...new Set(known)], unknown_faces: unknown.length, note: 'No Gemini key, so Saaz can only say who it recognises, not describe the scene. A free Gemini key can be added in Settings > AI brain.' };
-  const b64 = frame.toDataURL('image/jpeg', 0.8).split(',')[1];
   const who = known.length ? `People Saaz recognised on the phone (from faces the user taught it): ${[...new Set(known)].join(', ')}. ` : '';
   const prompt = `${who}${unknown.length ? unknown.length + ' other face(s) Saaz does not know: do NOT guess who they are, never identify strangers. ' : ''}Look at this camera photo and ${question ? 'answer: ' + question : 'say briefly what you see'}. Reply in 1-3 short spoken sentences in the user's language (Hindi/Hinglish). If a known person is in view, greet them by name and say something nice about how they look (kind, friendly, never rude about their body).`;
-  const j = await gGenerate({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64 } }, { text: prompt }] }] });
-  const ans = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim();
+  const small = document.createElement('canvas'), k = Math.min(1, 640 / (frame.width || 640)); small.width = Math.round(frame.width * k); small.height = Math.round(frame.height * k); small.getContext('2d').drawImage(frame, 0, 0, small.width, small.height);
+  const ans = gText(await visionFast([jpg(small, 0.7), { text: prompt + ' If he is doing something (cooking, working, exercising...), say what and give one short useful tip.' }], 220));
   $('#cam-status').textContent = '';
   return { seen: ans || 'Could not see clearly.', recognised: [...new Set(known)], unknown_faces: unknown.length, how_to_answer: 'Say this description (you may shorten it). Never name people who are not in recognised.' };
 }
