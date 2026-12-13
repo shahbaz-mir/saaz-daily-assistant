@@ -856,7 +856,7 @@ function camSay(line, chat = false) {
 }
 // While the camera is live, look for faces about twice a second and greet people he taught Saaz.
 let faceLoop = 0, greeted = {}, newFaceAsked = false, unknownSince = 0;
-let faceTick = 0, lastNames = [];
+let faceTick = 0, lastNames = [], faceSeenAt = 0;
 function startFaceLoop() {
   clearInterval(faceLoop); newFaceAsked = false; unknownSince = 0;
   if (!faces.length && !settings.askNewFaces) { /* still run: a new face can be asked about */ }
@@ -870,7 +870,7 @@ function startFaceLoop() {
     busyF = true;
     try {
       const found = await facesIn(camFrame($('#cam-video'), 512), 320);
-      const names = [...new Set(found.map(d => whoIs(d.descriptor)?.name).filter(Boolean))]; lastNames = names;
+      const names = [...new Set(found.map(d => whoIs(d.descriptor)?.name).filter(Boolean))]; lastNames = names; if (found.length) faceSeenAt = Date.now();
       const fresh = names.filter(n => Date.now() - (greeted[n] || 0) > 10 * 60 * 1000);
       $('#cam-status').textContent = names.length ? '🙂 ' + names.join(', ') : found.length ? 'Naya chehra' : '';
       if (fresh.length) {
@@ -1844,7 +1844,9 @@ async function askAny(text, onStatus) {
   openedApp = false;
   // Camera open and he names the person ("ye Arman hai", or just "Arman" after Saaz asked): save the face right here.
   // Never goes to the AI, so it can't turn into a contacts search or a call.
-  const ft = (camStream || camFrozen) && faceTeach(text, !!(pendingFace && Date.now() - pendingFace.at < 180000));
+  // Only when a face is (or just was) in view, so "ye Samsung hai" about a phone never saves a face called Samsung.
+  const faceNear = !!(pendingFace && Date.now() - pendingFace.at < 180000) || Date.now() - faceSeenAt < 8000;
+  const ft = (camStream || camFrozen) && faceNear && !/[?？]|\b(kya|kaun|kon)\b/i.test(text) && faceTeach(text, !!(pendingFace && Date.now() - pendingFace.at < 180000));
   if (ft) {
     try {
       const r = await cameraTool({ action: 'remember_face', name: ft.name, about: ft.about, question: '' });
@@ -2246,7 +2248,7 @@ window.saazSendDone = (ok, why) => {
   toast(t); speak(t);
 };
 window.saazSent = () => { $('#tab-voice').click(); const t = settings.lang?.startsWith('hi') ? 'भेज दिया बॉस।' : 'Sent, boss.'; $('#v-reply').textContent = t; setMode('speaking'); speak(t, () => { inConversation = true; followTries = 0; listenCommand(true); }); };
-window.saazStop = src => { if (mode === 'speaking' && src !== 'final' && src !== 'voice') { logStop('ignored an unclear "stop" heard while speaking'); return; } if (mode === 'speaking' || mode === 'listening' || mode === 'thinking') { logStop('stopped by voice: ' + (src || 'stop')); stopSpeaking(); window.SaazNative?.stopListening(); $('#v-reply').textContent = ''; backToIdle(); } };
+window.saazStop = src => { if (mode === 'speaking' && src !== 'final' && src !== 'voice') { logStop('ignored an unclear "stop" heard while speaking'); return; } if (mode === 'speaking' || mode === 'listening' || mode === 'thinking') { logStop('stopped by voice: ' + (src || 'stop')); if (mode === 'thinking') { cancelReq(); busy = false; } stopSpeaking(); window.SaazNative?.stopListening(); $('#v-reply').textContent = ''; backToIdle(); } };
 async function voiceAsk(text) {
   stopRec();
   if (STOP_WORDS.test(text)) { cancelReq(); inConversation = false; stopSpeaking(); $('#v-heard').textContent = ''; backToIdle(); return; } // "stop", "bas", "ok" ends the conversation
@@ -2507,7 +2509,8 @@ async function checkWebUpdate(force) {
       sessionStorage.setItem(k, Date.now());
       if (force) toast('Naya update mil gaya, load ho raha hai…');
       try { await (await navigator.serviceWorker?.getRegistration())?.update(); } catch {}
-      location.replace(location.pathname + '?u=' + v.replace(/\D/g, '')); // fresh URL: skips any cached page
+      const q = new URLSearchParams(location.search); q.set('u', v.replace(/\D/g, ''));
+      location.replace(location.pathname + '?' + q); // fresh URL skips any cached page (keeps ?app=android)
       return true;
     }
   } catch {}
