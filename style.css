@@ -412,3 +412,26 @@ body:not(.drawer-open) .drow{animation:none}
 .dprofile b{font-size:17px;font-weight:800;letter-spacing:-.3px}
 .dlogo{width:50px;height:50px;border-radius:15px;font-size:12px}
 .dpage .card{animation:rowIn .5s cubic-bezier(.32,.72,0,1) backwards}
+
+/* v3.3 voice picker */
+.vp-head{display:flex;flex-direction:column;gap:2px;margin:6px 0 10px}
+.vp-head b{font-size:15px;color:#1c1917}.vp-head small{color:#78716c;font-size:12px}
+.vpick{display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:12px}
+.vcard{display:flex;align-items:center;gap:9px;padding:9px 8px 9px 9px;border-radius:16px;background:#fff;border:1.5px solid #f1e7dd;cursor:pointer;transition:transform .2s,border-color .2s,box-shadow .2s;min-width:0}
+.vcard:active{transform:scale(.97)}
+.vcard.on{border-color:#f97316;box-shadow:0 6px 18px -8px rgba(249,115,22,.55);background:linear-gradient(135deg,#fff7ed,#fff)}
+.vav{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:800;font-size:14px}
+.vav.f{background:linear-gradient(135deg,#fb923c,#e11d48)}.vav.m{background:linear-gradient(135deg,#818cf8,#0ea5e9)}
+.vtx{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.15}
+.vtx b{font-size:13.5px;color:#1c1917;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vtx small{font-size:11px;color:#a8a29e}
+.vplay{flex:none;width:30px!important;height:30px;min-height:0!important;padding:0!important;margin:0!important;border-radius:50%!important;border:0;background:#1c1917!important;color:#fff!important;display:grid;place-items:center;position:relative}
+.vplay svg{width:14px;height:14px}
+.vplay.busy{background:#f97316!important}
+.vplay.busy::after{content:"";position:absolute;inset:-4px;border-radius:50%;border:2px solid #f97316;animation:vring 1s ease-out infinite}
+@keyframes vring{from{transform:scale(.85);opacity:1}to{transform:scale(1.35);opacity:0}}
+/* v3.3 particles + typewriter */
+#dfx{position:absolute;left:0;top:0;width:100%;height:150px;pointer-events:none;z-index:0}
+.drawer .dhead,.drawer .dbody{position:relative;z-index:1}
+#v-reply em.hl{font-style:normal;color:#ea580c;font-weight:700}
+#v-reply .tcur{display:inline-block;width:2px;height:1em;margin-left:2px;vertical-align:-2px;background:#f97316;border-radius:1px;animation:tblink .8s steps(2) infinite}
+@keyframes tblink{50%{opacity:0}}

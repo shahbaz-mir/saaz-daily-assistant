@@ -49,7 +49,33 @@ function goPage(name) {
 function openSettings(page = 'home') {
   if (!document.body.classList.contains('drawer-open')) { document.body.classList.add('drawer-open'); window.history.pushState({ drawer: 1 }, ''); }
   $('#d-name').textContent = settings.name ? settings.name + ' ka Saaz' : 'Your Saaz';
-  goPage(page);
+  goPage(page); drawerFx();
+}
+// Settings drawer: a stream of dots sweeps in, then settles into a slowly turning dotted ring in the corner.
+let dfxRun = 0;
+function drawerFx() {
+  const cv = $('#dfx'); if (!cv) return;
+  const dpr = Math.min(2, devicePixelRatio || 1), W = cv.offsetWidth, H = cv.offsetHeight; if (!W) return;
+  cv.width = W * dpr; cv.height = H * dpr; const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const run = ++dfxRun, cx = W - 37, cy = 35, R = 30, N = 120, t0 = performance.now();
+  const cols = ['#f97316', '#e11d48', '#1c1917', '#fdba74'];
+  const ps = Array.from({ length: N }, (_, i) => ({ u: i / N, d: Math.random() * 0.5, j: Math.random(), c: i % 4 }));
+  const step = now => {
+    if (run !== dfxRun || !document.body.classList.contains('drawer-open')) { x.clearRect(0, 0, W, H); return; }
+    const t = (now - t0) / 1000; x.clearRect(0, 0, W, H);
+    for (const p of ps) {
+      const k = Math.min(1, Math.max(0, (t - p.d) / 1.1)), e = 1 - Math.pow(1 - k, 3); // ease-out
+      const a = p.u * 6.283 + t * 0.25, rr = R * (1 + (p.j - 0.5) * 0.12);
+      const ex = cx + Math.cos(a) * rr, ey = cy + Math.sin(a) * rr;
+      const sx = -20, sy = H * (0.35 + p.u * 0.5); // start: a stream from the left edge
+      const mx = W * 0.5, my = H * 0.15 + p.j * 60; // curve through the top
+      const px = (1 - e) ** 2 * sx + 2 * (1 - e) * e * mx + e * e * ex, py = (1 - e) ** 2 * sy + 2 * (1 - e) * e * my + e * e * ey;
+      x.globalAlpha = k <= 0 ? 0 : 0.25 + 0.55 * (1 - e) + 0.2;
+      x.fillStyle = cols[p.c]; x.beginPath(); x.arc(px, py, 1.3 + (1 - e) * 0.6, 0, 6.283); x.fill();
+    }
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 function closeSettings(fromPop) {
   if (!document.body.classList.contains('drawer-open')) return;
@@ -86,7 +112,7 @@ function fillSettings() {
   $('#set-bindaas').checked = !!settings.bindaas;
   $('#set-bindaas').onchange = e => { if (e.target.checked && !confirm('Bindaas mode (18+): Saaz will use slang and roast you with gaali. Are you 18 or older and want this on?')) { e.target.checked = false; return; } settings.bindaas = e.target.checked; save('settings', settings); oHistory = []; gHistory = []; history = []; save('oHistory', oHistory); save('gHistory', gHistory); save('history', history); toast(settings.bindaas ? 'Bindaas mode ON 😎' : 'Bindaas mode OFF'); };
   $('#set-autoloc').checked = settings.autoLoc !== false; $('#loc-now').textContent = geo?.city ? '📍 ' + geo.city + (geo.region ? ', ' + geo.region : '') : '';
-  $('#set-wake-strict').value = settings.wakeStrict || '0.9'; $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Kore'; $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
+  $('#set-wake-strict').value = settings.wakeStrict || '0.9'; $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Sulafat'; $('#set-vibe').value = settings.vibe || 'coach'; renderVoicePicker(); $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
   $('#set-provider').value = settings.provider; $('#set-gkey').value = settings.geminiKey; $('#set-qkey').value = settings.groqKey || ''; showProvider();
   $('#set-key').value = settings.key; $('#set-name').value = settings.name; $('#set-city').value = settings.city;
   $('#set-model').value = settings.model; $('#set-speak').checked = settings.speak; $('#set-lang').value = settings.lang;
@@ -101,6 +127,37 @@ function fillPhoneVoices() {
   for (const v of phoneVoices()) { const o = document.createElement('option'); o.value = v.name; o.textContent = v.label; sel.append(o); }
   sel.value = settings.phoneVoice || '';
 }
+const GVOICES = [
+  ['Sulafat', 'Warm', 'f'], ['Achird', 'Friendly', 'm'], ['Leda', 'Youthful', 'f'], ['Aoede', 'Breezy', 'f'], ['Autonoe', 'Bright', 'f'],
+  ['Zephyr', 'Bright', 'f'], ['Laomedeia', 'Upbeat', 'f'], ['Despina', 'Smooth', 'f'], ['Vindemiatrix', 'Gentle', 'f'], ['Kore', 'Firm', 'f'],
+  ['Puck', 'Upbeat', 'm'], ['Sadachbia', 'Lively', 'm'], ['Charon', 'Calm', 'm'], ['Fenrir', 'Excitable', 'm'], ['Umbriel', 'Easy-going', 'm']];
+const previewCache = {};
+function renderVoicePicker() {
+  const box = $('#vpick'); if (!box) return;
+  const cur = $('#set-gvoice').value || 'Sulafat';
+  box.innerHTML = GVOICES.map(([n, d, g]) => `<div class="vcard${n === cur ? ' on' : ''}" data-v="${n}" role="button" tabindex="0"><span class="vav ${g}">${n[0]}</span><span class="vtx"><b>${n}</b><small>${d} · ${g === 'f' ? 'female' : 'male'}</small></span><button type="button" class="vplay" data-play="${n}" aria-label="Play ${n}"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></button></div>`).join('');
+}
+$('#vpick').addEventListener('click', e => {
+  const play = e.target.closest('[data-play]'), card = e.target.closest('.vcard');
+  if (play) { previewVoice(play.dataset.play, play); return; }
+  if (card) { $('#set-gvoice').value = card.dataset.v; settings.geminiVoice = card.dataset.v; save('settings', settings); renderVoicePicker(); previewVoice(card.dataset.v, card.querySelector('.vplay')); }
+});
+$('#set-vibe').onchange = () => { settings.vibe = $('#set-vibe').value; save('settings', settings); for (const k in previewCache) delete previewCache[k]; };
+function previewLine() {
+  const n = settings.name ? settings.name.split(' ')[0] : 'boss';
+  return /^hi|^ur/.test(settings.lang) ? `हाय ${n}! मैं साज़ हूँ। बताइए, आज किस चीज़ की तैयारी कर रहे हैं? कोई exam है क्या?` : `Hi ${n}! I'm Saaz. So tell me, are you preparing for any exam these days?`;
+}
+async function previewVoice(v, btn) {
+  if (!settings.geminiKey && !$('#set-gkey')?.value.trim()) { toast('Add your free Gemini key in AI settings first'); return; }
+  stopSpeaking();
+  document.querySelectorAll('.vplay.busy').forEach(b => b.classList.remove('busy'));
+  btn?.classList.add('busy');
+  const key = v + '|' + (settings.vibe || 'coach') + '|' + settings.lang;
+  try {
+    const url = previewCache[key] || (previewCache[key] = await geminiAudio(previewLine(), v, settings.geminiKey || $('#set-gkey').value.trim()));
+    const a = curAudio = new Audio(url); a.onended = a.onerror = () => btn?.classList.remove('busy'); await a.play();
+  } catch (e) { btn?.classList.remove('busy'); delete previewCache[key]; toast(/429/.test(e.message) ? 'Gemini voice daily free limit reached, try tomorrow' : 'Could not play: ' + e.message); }
+}
 function showVoiceMode() {
   const m = $('#set-voice-mode').value;
   $('#natural-box').style.display = m === 'natural' ? '' : 'none';
@@ -113,7 +170,7 @@ $('#set-lang').onchange = () => { settings.lang = $('#set-lang').value; fillPhon
 window.speechSynthesis && (speechSynthesis.onvoiceschanged = fillPhoneVoices);
 $('#test-voice').onclick = () => {
   const prev = { ...settings };
-  Object.assign(settings, { speak: true, lang: $('#set-lang').value, wakeStrict: $('#set-wake-strict').value, voiceMode: $('#set-voice-mode').value, geminiVoice: $('#set-gvoice').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, groqKey: $('#set-qkey').value.trim() || settings.groqKey, geminiKey: $('#set-gkey').value.trim() || settings.geminiKey });
+  Object.assign(settings, { speak: true, lang: $('#set-lang').value, wakeStrict: $('#set-wake-strict').value, voiceMode: $('#set-voice-mode').value, geminiVoice: $('#set-gvoice').value, vibe: $('#set-vibe').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, groqKey: $('#set-qkey').value.trim() || settings.groqKey, geminiKey: $('#set-gkey').value.trim() || settings.geminiKey });
   speak(settings.lang.startsWith('hi') ? 'नमस्ते बॉस! मैं साज़ हूँ। बताइए, आज मैं आपकी क्या मदद करूँ?' : `Hi${settings.name ? ' ' + settings.name : ''}! I'm Saaz, your personal assistant. How can I help you today?`, () => {});
   settings = prev;
 };
@@ -126,7 +183,7 @@ function showProvider() {
 $('#set-provider').onchange = showProvider;
 $('#save-settings').onclick = async () => {
   const gk = $('#set-gkey').value.trim();
-  settings = { ...settings, wakeStrict: $('#set-wake-strict').value, bindaas: $('#set-bindaas').checked, autoLoc: $('#set-autoloc').checked, voiceMode: $('#set-voice-mode').value, geminiVoice: $('#set-gvoice').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, provider: $('#set-provider').value, groqKey: $('#set-qkey').value.trim(), geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
+  settings = { ...settings, wakeStrict: $('#set-wake-strict').value, bindaas: $('#set-bindaas').checked, autoLoc: $('#set-autoloc').checked, voiceMode: $('#set-voice-mode').value, geminiVoice: $('#set-gvoice').value, vibe: $('#set-vibe').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, provider: $('#set-provider').value, groqKey: $('#set-qkey').value.trim(), geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
     model: $('#set-model').value, speak: $('#set-speak').checked, lang: $('#set-lang').value };
   save('settings', settings); client = null; updateLocation(true); window.SaazNative?.setWakeStrict?.(+settings.wakeStrict || 0.9);
   $('#settings-msg').textContent = 'Saved.';
@@ -1006,21 +1063,36 @@ function pcmToWav(b64) {
   h.setUint32(24, 24000, true); h.setUint32(28, 48000, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); w(36, 'data'); h.setUint32(40, pcm.length, true);
   return URL.createObjectURL(new Blob([h.buffer, pcm], { type: 'audio/wav' }));
 }
+const VIBES = {
+  coach: 'a warm, friendly young Indian voice coach welcoming a friend in an app. Smiling while talking, chatty and encouraging, relaxed natural pace with small natural pauses, gentle rising tone on questions',
+  calm: 'a calm, soft and soothing Indian voice. Slow, gentle and reassuring, like talking to someone late at night',
+  energetic: 'an energetic, excited young Indian voice. Upbeat, bubbly and fast, full of enthusiasm',
+  pro: 'a clear, confident Indian voice assistant. Crisp and professional but still friendly'};
+function ttsPrompt(text) {
+  return `Read the transcript aloud.\nAudio profile: Saaz, a personal voice assistant from India, talking one-to-one with the user.\nDirector's notes: sound like ${VIBES[settings.vibe] || VIBES.coach}. Natural Indian accent; Hindi words in natural Hindi, English words in Indian English, like real Hinglish conversation. Never robotic, never like a news reader. Do not read these notes.\nTranscript: ${text}`;
+}
+const ttsCache = new Map();
+async function geminiAudio(text, voice, key) {
+  const ck = voice + '|' + (settings.vibe || 'coach') + '|' + text;
+  if (text.length <= 40 && ttsCache.has(ck)) return ttsCache.get(ck);
+  let lastErr = 'no audio';
+  for (const m of ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts']) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({ contents: [{ parts: [{ text: ttsPrompt(text) }] }],
+        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } }) });
+    if (r.ok) { const d = await r.json(); const b = d.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData?.data; if (b) { const url = pcmToWav(b); if (text.length <= 40) { ttsCache.set(ck, url); if (ttsCache.size > 40) ttsCache.delete(ttsCache.keys().next().value); } return url; } lastErr = 'no audio'; continue; }
+    lastErr = 'gemini tts ' + r.status; if (r.status === 429) break;
+  }
+  throw new Error(lastErr);
+}
 async function speakGemini(text, onDone) {
   const token = ++speakToken;
   try {
-    let url = null, lastErr;
-    for (const m of ['gemini-2.5-flash-preview-tts', 'gemini-2.5-flash-tts', 'gemini-2.5-pro-preview-tts']) {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': settings.geminiKey },
-        body: JSON.stringify({ contents: [{ parts: [{ text: 'Say this naturally, warm and friendly, in a natural Indian accent: ' + text }] }],
-          generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: settings.geminiVoice || 'Kore' } } } } }) });
-      if (r.ok) { const d = await r.json(); const b = d.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData?.data; if (b) { url = pcmToWav(b); break; } lastErr = 'no audio'; continue; }
-      lastErr = 'gemini tts ' + r.status; if (r.status === 429) break;
-    }
+    let url = await geminiAudio(text, settings.geminiVoice || 'Sulafat', settings.geminiKey), lastErr;
     if (!url) throw new Error(lastErr);
     if (token !== speakToken) return;
-    await new Promise(res => { const a = curAudio = new Audio(url); a.onended = a.onerror = () => { URL.revokeObjectURL(url); res(); }; a.play().catch(res); });
+    await new Promise(res => { const a = curAudio = new Audio(url); a.onended = a.onerror = () => { if (![...ttsCache.values()].includes(url)) URL.revokeObjectURL(url); res(); }; a.play().catch(res); });
     if (token !== speakToken) return;
     curAudio = null; onDone?.();
   } catch (e) {
@@ -1145,7 +1217,7 @@ async function voiceAsk(text) {
   setMode('thinking'); $('#v-reply').textContent = ''; $('#v-actions').innerHTML = ''; $('#view-voice').classList.remove('has-reply');
   addMsg('user', text); const bubble = addMsg('bot', '…');
   const reply = await askAny(text, t => setMode('thinking', t));
-  bubble.textContent = reply; $('#v-reply').textContent = reply; renderLists(); $('#view-voice').classList.toggle('has-reply', !!reply);
+  bubble.textContent = reply; typeReply(reply); renderLists(); $('#view-voice').classList.toggle('has-reply', !!reply);
   const opened = showActions($('#v-actions'));
   setMode('speaking');
   NATIVE?.idle(); // listen for "stop" or "Saaz" while talking
@@ -1159,37 +1231,52 @@ async function voiceAsk(text) {
 }
 
 
-// ---------- fluid voice orb (canvas) ----------
+// Reply text types itself out with a cursor; numbers, times and amounts glow orange.
+let typeRun = 0;
+function typeReply(text) {
+  const el = $('#v-reply'), run = ++typeRun; text = text || '';
+  if (!text) { el.textContent = ''; return; }
+  const esc = t => t.replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
+  const hi = t => esc(t).replace(/(₹\s?[\d,.]+|\d[\d,.:]*\s?(?:%|°C?|degree|डिग्री|बजे|baje|am|pm|AM|PM|मिनट|minutes?|hours?|घंटे)?)/g, '<em class="hl">$1</em>');
+  const per = Math.max(12, Math.min(38, 2600 / text.length)); let i = 0;
+  const tick = () => {
+    if (run !== typeRun) return;
+    i = Math.min(text.length, i + 1 + (text.length > 160 ? 1 : 0));
+    el.innerHTML = hi(text.slice(0, i)) + (i < text.length ? '<i class="tcur"></i>' : '');
+    if (i < text.length) setTimeout(tick, per);
+  };
+  tick();
+}
+// ---------- particle voice orb (canvas) ----------
 const orbCanvas = document.createElement('canvas');
 orb.prepend(orbCanvas);
 const octx = orbCanvas.getContext('2d');
 let level = 0, levelTarget = 0, analyser = null, anaData = null;
 window.saazNativeRms = v => { levelTarget = Math.max(0, Math.min(1, (v + 2) / 10)); };
-const PALETTES = { // warm Saaz colours
-  idle: ['#fb923c', '#f43f5e', '#fbbf24'], wake: ['#fdba74', '#fb7185', '#f59e0b'],
-  listening: ['#f97316', '#ef4444', '#facc15'], thinking: ['#f472b6', '#fb923c', '#f59e0b'], speaking: ['#ea580c', '#f43f5e', '#fbbf24'],
-};
+// Particle orb: a few hundred dots that flow between shapes for each state.
+const DOT_COLS = ['#f97316', '#e11d48', '#1c1917', '#fb923c', '#f43f5e', '#a8a29e'];
+const NP = 560, parts = [];
+for (let i = 0; i < NP; i++) parts.push({ x: 0, y: 0, vx: 0, vy: 0, u: i / NP, j: Math.random(), k: Math.random(), c: i % 7 < 2 ? 0 : i % 7 < 4 ? 1 : i % 7 === 4 ? 2 : i % 7 === 5 ? 3 : (i % 14 === 6 ? 5 : 4), s: 0.7 + Math.random() * 0.6 });
+let wordPts = null, formUntil = 0, dotsReady = false;
 function sizeOrb() {
   const w = orb.offsetWidth, dpr = Math.min(2, devicePixelRatio || 1);
   if (!w) return;
   const css = w * 1.5;
   Object.assign(orbCanvas.style, { width: css + 'px', height: css + 'px', left: (w - css) / 2 + 'px', top: (w - css) / 2 + 'px' });
   orbCanvas.width = orbCanvas.height = Math.round(css * dpr);
+  wordPts = textPoints('Saaz', orbCanvas.width);
+  if (!dotsReady) { dotsReady = true; const W = orbCanvas.width; for (const p of parts) { const a = Math.random() * 6.283, r = W * (0.6 + Math.random() * 0.4); p.x = W / 2 + Math.cos(a) * r; p.y = W / 2 + Math.sin(a) * r; } }
 }
 addEventListener('resize', sizeOrb);
-function blob(cx, cy, R, t, seed, amp, color) {
-  octx.beginPath();
-  const N = 64;
-  for (let i = 0; i <= N; i++) {
-    const a = (i / N) * Math.PI * 2;
-    const d = 1 + amp * (0.55 * Math.sin(3 * a + t * 1.3 + seed) + 0.3 * Math.sin(5 * a - t * 1.7 + seed * 2) + 0.15 * Math.sin(7 * a + t * 2.3));
-    const x = cx + Math.cos(a) * R * d, y = cy + Math.sin(a) * R * d;
-    i ? octx.lineTo(x, y) : octx.moveTo(x, y);
-  }
-  const g = octx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.1, cx, cy, R * 1.2);
-  g.addColorStop(0, '#fff7ed'); g.addColorStop(0.35, color + 'cc'); g.addColorStop(1, color + '10');
-  octx.fillStyle = g; octx.fill();
+function textPoints(word, W) {
+  const c = document.createElement('canvas'); c.width = W; c.height = W; const x = c.getContext('2d');
+  x.fillStyle = '#000'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = `800 ${Math.round(W * 0.3)}px Inter, system-ui, sans-serif`; x.fillText(word, W / 2, W / 2);
+  const d = x.getImageData(0, 0, W, W).data, pts = [], step = Math.max(2, Math.round(W / 110));
+  for (let yy = 0; yy < W; yy += step) for (let xx = 0; xx < W; xx += step) if (d[(yy * W + xx) * 4 + 3] > 128) pts.push([xx, yy]);
+  return pts.sort(() => Math.random() - 0.5);
 }
+function formWord(ms = 1800) { formUntil = performance.now() + ms; }
 let lastFrame = 0;
 function drawOrb(ts) {
   requestAnimationFrame(drawOrb);
@@ -1197,25 +1284,49 @@ function drawOrb(ts) {
   if (ts - lastFrame < 16) return; lastFrame = ts;
   if (!orbCanvas.style.width) sizeOrb();
   if (analyser) { analyser.getByteFrequencyData(anaData); let sum = 0; for (const v of anaData) sum += v; levelTarget = Math.min(1, sum / anaData.length / 90); }
-  else if (mode === 'speaking') levelTarget = 0.35 + 0.25 * Math.abs(Math.sin(ts / 170)) * Math.abs(Math.sin(ts / 290));
+  else if (mode === 'speaking') levelTarget = 0.35 + 0.45 * Math.abs(Math.sin(ts / 170)) * Math.abs(Math.sin(ts / 290));
   else if (mode !== 'listening') levelTarget = 0;
-  level += (levelTarget - level) * 0.18;
-  const t = ts / 1000, W = orbCanvas.width, c = W / 2, R = W / 3.4;
-  const calm = { idle: 0.035, wake: 0.05, listening: 0.07, thinking: 0.09, speaking: 0.06 }[mode] ?? 0.04;
-  const amp = calm + level * 0.22, speed = mode === 'thinking' ? 2.2 : 1;
-  const pal = PALETTES[mode] || PALETTES.idle;
+  level += (levelTarget - level) * 0.2;
+  const t = ts / 1000, W = orbCanvas.width, c = W / 2, R = W / 3.3, dpr = W / parseFloat(orbCanvas.style.width || W);
+  const forming = ts < formUntil && wordPts?.length;
   octx.clearRect(0, 0, W, W);
-  // soft glow
-  const glow = octx.createRadialGradient(c, c, R * 0.5, c, c, R * 1.7);
-  glow.addColorStop(0, pal[0] + '55'); glow.addColorStop(1, pal[0] + '00');
+  const glow = octx.createRadialGradient(c, c, R * 0.2, c, c, R * 1.6);
+  glow.addColorStop(0, mode === 'idle' && !forming ? '#fdba7422' : '#fb923c38'); glow.addColorStop(1, '#fb923c00');
   octx.fillStyle = glow; octx.fillRect(0, 0, W, W);
-  octx.globalCompositeOperation = 'multiply';
-  blob(c, c, R * (1 + level * 0.12), t * speed, 0, amp, pal[1]);
-  blob(c, c, R * 0.92 * (1 + level * 0.18), t * speed * 1.2, 2.1, amp * 1.2, pal[0]);
-  blob(c, c, R * 0.8 * (1 + level * 0.25), t * speed * 0.9, 4.2, amp * 1.4, pal[2]);
-  octx.globalCompositeOperation = 'source-over';
+  const paths = DOT_COLS.map(() => new Path2D());
+  for (let i = 0; i < NP; i++) {
+    const p = parts[i]; let tx, ty;
+    if (forming) { const q = wordPts[i % wordPts.length]; tx = q[0] + (p.j - 0.5) * 2 * dpr; ty = q[1] + (p.k - 0.5) * 2 * dpr; }
+    else if (mode === 'speaking') { // dotted sound wave
+      const cols = 70, col = i % cols, row = Math.floor(i / cols), rows = Math.ceil(NP / cols), xn = col / (cols - 1);
+      const env = Math.sin(xn * Math.PI) ** 0.8, wav = 0.35 + 0.65 * Math.abs(Math.sin(xn * 9 + t * 7) * Math.sin(xn * 4.3 - t * 4.1));
+      const h = R * (0.12 + level * 1.1 * env * wav);
+      tx = c + (xn - 0.5) * W * 0.86 + (p.j - 0.5) * W * 0.012; ty = c + ((row + 0.5) / rows - 0.5) * 2 * h;
+    } else if (mode === 'thinking') { // three swirling orbits
+      const ring = i % 3, a = p.u * 6.283 * 3 + t * (2.2 + ring * 0.5), tilt = ring * 2.094 + t * 0.3;
+      const ex = Math.cos(a) * R, ey = Math.sin(a) * R * 0.38;
+      tx = c + ex * Math.cos(tilt) - ey * Math.sin(tilt); ty = c + ex * Math.sin(tilt) + ey * Math.cos(tilt);
+    } else if (mode === 'listening') { // full ring that ripples with your voice
+      const a = p.u * 6.283 + t * 0.6, rr = R * (0.92 + level * 0.3 * Math.sin(a * 6 + t * 5) + (p.j - 0.5) * (0.1 + level * 0.25));
+      tx = c + Math.cos(a) * rr; ty = c + Math.sin(a) * rr;
+    } else { // idle / wake: a ring drawn by a comet, with a tail of loose dots
+      const head = t * (mode === 'wake' ? 1.1 : 0.7), arc = p.u < 0.82 ? p.u / 0.82 : 1;
+      const a = head - arc * 5.2, tail = p.u >= 0.82 ? (p.u - 0.82) / 0.18 : 0;
+      const rr = R * (1 + (p.j - 0.5) * 0.08 + tail * (0.15 + p.k * 0.5)) * (1 + 0.03 * Math.sin(t * 1.6));
+      const ta = a - 5.2 - tail * 0.9;
+      tx = c + Math.cos(tail ? ta : a) * rr; ty = c + Math.sin(tail ? ta : a) * rr;
+    }
+    const k = forming ? 0.09 : mode === 'speaking' ? 0.22 : 0.075;
+    p.vx = (p.vx + (tx - p.x) * k) * 0.72; p.vy = (p.vy + (ty - p.y) * k) * 0.72;
+    p.x += p.vx; p.y += p.vy;
+    const r = (mode === 'speaking' ? 1.25 : 1.15) * p.s * dpr * (p.u >= 0.82 && mode === 'idle' ? 0.8 : 1);
+    paths[p.c].moveTo(p.x + r, p.y); paths[p.c].arc(p.x, p.y, r, 0, 6.283);
+  }
+  paths.forEach((ph, n) => { octx.fillStyle = DOT_COLS[n]; octx.fill(ph); });
 }
 requestAnimationFrame(drawOrb);
+setTimeout(() => formWord(2000), 250);
+window.saazDemo = m => m === 'word' ? formWord() : setMode(m);
 
 orb.onclick = () => {
   if (mode === 'speaking') { logStop('stopped by tap'); stopSpeaking(); backToIdle(); return; }

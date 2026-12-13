@@ -88,6 +88,7 @@
 </main>
 <div id="scrim"></div>
 <aside id="view-settings" class="drawer" aria-label="Settings">
+  <canvas id="dfx" aria-hidden="true"></canvas>
   <header class="dhead">
     <button id="d-back" class="iconbtn" type="button" aria-label="Back">‹</button>
     <h2 id="d-title">Settings</h2>
@@ -158,7 +159,7 @@
         <select id="set-voice-mode">
           <option value="natural">Natural human voice (English only, ~100/day)</option>
           <option value="phone">Phone voice (unlimited, all languages)</option>
-          <option value="gemini">Gemini voice: most natural Hindi (needs Gemini key, few per day free, then phone voice)</option>
+          <option value="gemini">✨ Saaz voice (Gemini): warm, human, Hindi + English (needs Gemini key)</option>
         </select>
       </label>
       <label>Wake word strictness
@@ -176,16 +177,21 @@
         </label>
         <p class="hint" id="vm-status"></p>
       </div>
-      <label id="gemini-voice-box">Gemini voice
-        <select id="set-gvoice">
-          <option value="Kore">Kore (female, clear)</option>
-          <option value="Aoede">Aoede (female, soft)</option>
-          <option value="Leda">Leda (female, young)</option>
-          <option value="Charon">Charon (male, calm)</option>
-          <option value="Puck">Puck (male, lively)</option>
-          <option value="Fenrir">Fenrir (male, energetic)</option>
+      <div id="gemini-voice-box">
+        <div class="vp-head"><b>Pick Saaz's voice</b><small>Tap ▶ to hear it. Tap a card to choose.</small></div>
+        <select id="set-gvoice" hidden>
+          <option>Sulafat</option><option>Achird</option><option>Leda</option><option>Aoede</option><option>Autonoe</option><option>Zephyr</option><option>Laomedeia</option><option>Despina</option><option>Vindemiatrix</option><option>Kore</option><option>Puck</option><option>Sadachbia</option><option>Charon</option><option>Fenrir</option><option>Umbriel</option>
         </select>
-      </label>
+        <div id="vpick" class="vpick"></div>
+        <label>Speaking style
+          <select id="set-vibe">
+            <option value="coach">Friendly coach: warm, smiling, chatty (like app onboarding)</option>
+            <option value="calm">Calm and soft</option>
+            <option value="energetic">Energetic and excited</option>
+            <option value="pro">Clear and professional</option>
+          </select>
+        </label>
+      </div>
       <p class="hint" id="tts-engine"></p>
       <button id="get-voices" class="secondary" type="button">🎙️ Get better Hindi phone voices (Google)</button>
       <label id="natural-box">Natural voice
