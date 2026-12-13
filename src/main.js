@@ -787,10 +787,10 @@ async function noticeScene(known = [], strangers = 0) {
   if (settings.camTalk === false || eyeBusy || !camStream) return;
   const v = $('#cam-video'), sig = sceneSig(v), move = sigDiff(sig, prevSig), changed = sigDiff(sig, seenSig); prevSig = sig;
   const labels = detectObjects(v), now = Date.now();
-  const busy = mode === 'speaking' || mode === 'thinking' || (mode === 'listening' && (levelTarget > 0.35 || level > 0.35));
+  // Only wait while he is actually talking (clear speech in the last ~1.2s), not because the mic hears a fan or the TV.
+  const busy = mode === 'speaking' || mode === 'thinking' || (mode === 'listening' && now - voiceAt < 1200);
   const ev = eyeDecide(eyeState, { now, move, changed, labels, main: objMain, busy, camTalking: camTalking && mode === 'speaking' });
   if (ev.interrupt) { stopSpeaking(); camTalking = false; setMode('idle'); } // he moved the camera on: drop the old line, talk about the new thing
-  $('#cam-objs') && ($('#cam-objs').textContent = labels.map(hiName).join(' · '));
   if (!ev.look) return;
   const seenHi = labels.filter(l => l !== 'person').map(hiName);
   if (!visionKey()) { // no AI key: still say what the on-device eye sees
@@ -813,8 +813,15 @@ Talk like a calm, warm person standing nearby, in natural spoken Hinglish (Roman
     const t = gText(await visionFast([jpg(f1), jpg(f2), { text: prompt }]));
     if (!t || /^skip/i.test(t) || t.length > 220 || !camStream || mode === 'speaking' || mode === 'thinking') return;
     lastSeenText = t; eyeRecent = [...eyeRecent, t].slice(-5); lastComment = Date.now(); camSay(t, true);
-  } catch (e) { logStop('camera look failed: ' + e.message); }
+  } catch (e) { logStop('camera look failed: ' + e.message); camError(e); }
   finally { eyeBusy = false; if ($('#cam-status').textContent === '👁 Dekh raha hoon…') $('#cam-status').textContent = ''; }
+}
+// Something broke: show it on screen (and say it once), so the camera never just goes silent.
+let camErrAt = 0, camErrLast = '';
+function camError(e) {
+  const m = String(e?.message || e || 'error'), short = /quota|limit|429/i.test(m) ? 'AI ki free limit abhi khatam hai' : /key/i.test(m) ? 'AI key galat lag rahi hai, Settings dekho' : /fetch|network|took too long|timeout/i.test(m) ? 'Internet slow hai' : 'AI se jawab nahi aaya';
+  $('#cam-status').textContent = '⚠️ ' + short; setTimeout(() => { if ($('#cam-status').textContent === '⚠️ ' + short) $('#cam-status').textContent = ''; }, 5000);
+  if (short !== camErrLast || Date.now() - camErrAt > 60000) { camErrLast = short; camErrAt = Date.now(); toast('📷 ' + short + ' (' + m.slice(0, 80) + ')'); }
 }
 function camSay(line, chat = false) {
   addMsg('bot', line); typeReply(line); window.SaazNative?.stopListening?.(); setMode('speaking'); camTalking = chat; // chat lines may be cut short when the focus moves
@@ -2247,7 +2254,8 @@ const orbCanvas = document.createElement('canvas');
 orb.prepend(orbCanvas);
 const octx = orbCanvas.getContext('2d');
 let level = 0, levelTarget = 0, analyser = null, anaData = null;
-window.saazNativeRms = v => { levelTarget = Math.max(0, Math.min(1, (v + 2) / 10)); };
+let voiceAt = 0; // last time the mic heard clear speech (not room noise)
+window.saazNativeRms = v => { levelTarget = Math.max(0, Math.min(1, (v + 2) / 10)); if (v > 6) voiceAt = Date.now(); };
 // Saaz Galaxy (designed by Shahbaz): two glowing arms of an unfinished "S", an outer dot ring,
 // constellation lines between bright stars and a voice-reactive waveform.
 const GW = 960, GH = 768, TAU = Math.PI * 2;
