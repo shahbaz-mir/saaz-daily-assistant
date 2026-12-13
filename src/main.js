@@ -177,7 +177,7 @@ function fillSettings() {
   $('#set-bindaas').onchange = e => { if (e.target.checked && !confirm('Bindaas mode (18+): Saaz will use slang and roast you with gaali. Are you 18 or older and want this on?')) { e.target.checked = false; return; } settings.bindaas = e.target.checked; save('settings', settings); oHistory = []; gHistory = []; history = []; save('oHistory', oHistory); save('gHistory', gHistory); save('history', history); toast(settings.bindaas ? 'Bindaas mode ON 😎' : 'Bindaas mode OFF'); $('#gaali-row').style.display = settings.bindaas ? '' : 'none'; };
   $('#set-autoloc').checked = settings.autoLoc !== false; $('#loc-now').textContent = geo?.city ? '📍 ' + geo.city + (geo.region ? ', ' + geo.region : '') : '';
   $('#set-wake-strict').value = settings.wakeStrict || '0.7'; $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Sulafat'; $('#set-vibe').value = settings.vibe || 'coach'; renderVoicePicker(); $('#set-elkey').value = settings.elKey || ''; $('#el-desc').value = settings.elDesc || EL_DESC; elStatus(); $('#set-off-speed').value = settings.offSpeed || '1'; $('#set-cartoon-engine').value = settings.cartoonEngine || 'auto'; $('#set-cartoon-kid').value = settings.cartoonKid || 'girl'; indicFill(); $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
-  $('#set-provider').value = settings.provider; $('#set-gkey').value = settings.geminiKey; $('#set-qkey').value = settings.groqKey || ''; showProvider();
+  $('#set-provider').value = settings.provider; $('#set-gkey').value = settings.geminiKey; $('#set-qkey').value = settings.groqKey || ''; $('#set-orkey').value = settings.orKey || ''; $('#set-xaikey').value = settings.xaiKey || ''; $('#set-dskey').value = settings.dsKey || ''; showProvider();
   $('#set-key').value = settings.key; $('#set-name').value = settings.name; $('#set-city').value = settings.city; if ($('#set-passengers')) $('#set-passengers').value = settings.passengers || '';
   $('#set-model').value = settings.model; $('#set-speak').checked = settings.speak; $('#set-lang').value = settings.lang;
 }
@@ -527,7 +527,7 @@ function showProvider() {
 $('#set-provider').onchange = showProvider;
 $('#save-settings').onclick = async () => {
   const gk = $('#set-gkey').value.trim();
-  settings = { ...settings, passengers: ($('#set-passengers')?.value || '').trim(), wakeStrict: $('#set-wake-strict').value, bindaas: $('#set-bindaas').checked, autoLoc: $('#set-autoloc').checked, voiceMode: $('#set-voice-mode').value, geminiVoice: $('#set-gvoice').value, vibe: $('#set-vibe').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, provider: $('#set-provider').value, groqKey: $('#set-qkey').value.trim(), geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
+  settings = { ...settings, passengers: ($('#set-passengers')?.value || '').trim(), wakeStrict: $('#set-wake-strict').value, bindaas: $('#set-bindaas').checked, autoLoc: $('#set-autoloc').checked, voiceMode: $('#set-voice-mode').value, geminiVoice: $('#set-gvoice').value, vibe: $('#set-vibe').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, provider: $('#set-provider').value, groqKey: $('#set-qkey').value.trim(), orKey: $('#set-orkey').value.trim(), xaiKey: $('#set-xaikey').value.trim(), dsKey: $('#set-dskey').value.trim(), geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
     model: $('#set-model').value, speak: $('#set-speak').checked, lang: $('#set-lang').value };
   save('settings', settings); client = null; updateLocation(true); window.SaazNative?.setWakeStrict?.(+settings.wakeStrict || 0.8);
   $('#settings-msg').textContent = 'Saved.';
@@ -721,19 +721,39 @@ let seenSig = null, prevSig = null, lastComment = 0, lastSeenText = '', noKeyTol
 // ---- Robot eye: always watching; movement or a new view triggers a look at once (no waiting for the view to hold still) ----
 let eyeBusy = false, eyeRecent = [], moveSince = 0, eyeBackoff = 0;
 const geminiThink = m => /gemini-2\.5/.test(m) ? { thinkingBudget: 0 } : /gemini-[3-9]/.test(m) ? { thinkingLevel: 'minimal' } : null;
-// Fastest free vision call: a Flash-Lite model with thinking off and small pictures (about 1 second).
+// Any brain that can see: Gemini, Groq (Llama 4 Scout), OpenRouter free models or Grok.
+const visionKey = () => !!(settings.geminiKey || settings.groqKey || settings.orKey || settings.xaiKey);
+const GROQ_VISION = 'meta-llama/llama-4-scout-17b-16e-instruct';
+// Same picture + prompt to an OpenAI-format brain; the answer comes back shaped like Gemini's so callers don't care who answered.
+async function visionOpenAI(brain, model, parts, maxTokens) {
+  const content = parts.map(p => p.inline_data ? { type: 'image_url', image_url: { url: `data:${p.inline_data.mime_type};base64,${p.inline_data.data}` } } : { type: 'text', text: p.text });
+  const j = await groqFetch({ model, messages: [{ role: 'user', content }], max_tokens: maxTokens, temperature: 0.7 }, brain, 15000);
+  return { candidates: [{ content: { parts: [{ text: j.choices?.[0]?.message?.content || '' }] } }], by: BRAINS[brain].name };
+}
+// Fastest free vision first: Gemini Flash-Lite (thinking off, small pictures, ~1 s), then Groq, OpenRouter (free), Grok.
+// When one is out of free quota, the next one answers instead of the camera going quiet.
 async function visionFast(parts, maxTokens = 120) {
-  if (!settings.geminiModels?.length) await pickGeminiModel();
-  const list = settings.geminiModels || [], lite = list.filter(m => /lite/.test(m));
-  for (const m of [...lite.slice(0, 2), settings.geminiModel].filter(Boolean)) {
-    const th = geminiThink(m), body = { contents: [{ role: 'user', parts }], generationConfig: { maxOutputTokens: maxTokens, temperature: 0.7, ...(th ? { thinkingConfig: th } : {}) } };
-    try { return await gFetch(`/models/${m}:generateContent`, body); }
-    catch (e) {
-      if (e.status === 400 && th) { try { delete body.generationConfig.thinkingConfig; return await gFetch(`/models/${m}:generateContent`, body); } catch {} }
-      if (e.status === 429) eyeBackoff = Date.now() + 45000;
-    }
+  let last;
+  if (settings.geminiKey && Date.now() > eyeBackoff) {
+    try {
+      if (!settings.geminiModels?.length) await pickGeminiModel();
+      const list = settings.geminiModels || [], lite = list.filter(m => /lite/.test(m));
+      for (const m of [...lite.slice(0, 2), settings.geminiModel].filter(Boolean)) {
+        const th = geminiThink(m), body = { contents: [{ role: 'user', parts }], generationConfig: { maxOutputTokens: maxTokens, temperature: 0.7, ...(th ? { thinkingConfig: th } : {}) } };
+        try { return await gFetch(`/models/${m}:generateContent`, body); }
+        catch (e) {
+          last = e;
+          if (e.status === 400 && th) { try { delete body.generationConfig.thinkingConfig; return await gFetch(`/models/${m}:generateContent`, body); } catch (e2) { last = e2; } }
+          if (e.status === 429) { eyeBackoff = Date.now() + 60000; break; } // out of free Gemini quota for now: use the others
+        }
+      }
+    } catch (e) { last = e; }
   }
-  return gGenerate({ contents: [{ role: 'user', parts }] });
+  for (const [brain, model] of [['groq', GROQ_VISION], ['openrouter', BRAINS.openrouter.vision], ['xai', BRAINS.xai.vision]]) {
+    if (!BRAINS[brain].key()) continue;
+    try { return await visionOpenAI(brain, model, parts, maxTokens); } catch (e) { last = e; }
+  }
+  throw last || new Error('No AI key that can see. Add a free Gemini or Groq key in Settings.');
 }
 const jpg = (c, q = 0.6) => ({ inline_data: { mime_type: 'image/jpeg', data: c.toDataURL('image/jpeg', q).split(',')[1] } });
 const gText = j => (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim().replace(/^"|"$/g, '');
@@ -761,12 +781,12 @@ async function noticeScene(known = [], strangers = 0) {
   if (settings.camTalk === false || eyeBusy || !camStream) return;
   const v = $('#cam-video'), sig = sceneSig(v), move = sigDiff(sig, prevSig), changed = sigDiff(sig, seenSig); prevSig = sig;
   const labels = detectObjects(v), now = Date.now();
-  const busy = mode === 'speaking' || mode === 'thinking' || (mode === 'listening' && (levelTarget > 0.35 || level > 0.35)) || now < eyeBackoff;
+  const busy = mode === 'speaking' || mode === 'thinking' || (mode === 'listening' && (levelTarget > 0.35 || level > 0.35));
   const ev = eyeDecide(eyeState, { now, move, changed, labels, busy });
   $('#cam-objs') && ($('#cam-objs').textContent = labels.map(hiName).join(' · '));
   if (!ev.look) return;
   const seenHi = labels.filter(l => l !== 'person').map(hiName);
-  if (!settings.geminiKey) { // no AI key: still say what the on-device eye sees
+  if (!visionKey()) { // no AI key: still say what the on-device eye sees
     if (ev.reason === 'new-object' && seenHi.length) { lastComment = now; camSay(`Saamne ${seenHi.join(', ')} dikh raha hai, boss.`); }
     else if (!noKeyTold) { noKeyTold = true; lastComment = now; camSay('Boss, kaam pehchan ke tips dene ke liye Settings me free Gemini key daal do.'); }
     return;
@@ -897,7 +917,7 @@ async function cameraTool({ action, question = '', name = '', about = '' }) {
   const known = [], unknown = [];
   for (const d of found) { const w = whoIs(d.descriptor); w ? known.push(w.name) : unknown.push(1); }
   $('#cam-status').textContent = known.length ? '🙂 ' + [...new Set(known)].join(', ') : 'Soch raha hoon…';
-  if (!settings.geminiKey) return { recognised: [...new Set(known)], unknown_faces: unknown.length, note: 'No Gemini key, so Saaz can only say who it recognises, not describe the scene. A free Gemini key can be added in Settings > AI brain.' };
+  if (!visionKey()) return { recognised: [...new Set(known)], unknown_faces: unknown.length, note: 'No AI key that can see, so Saaz can only say who it recognises, not describe the scene. A free Gemini key can be added in Settings > AI brain.' };
   const who = known.length ? `People Saaz recognised on the phone (from faces the user taught it): ${[...new Set(known)].join(', ')}. ` : '';
   const prompt = `${who}${unknown.length ? unknown.length + ' other face(s) Saaz does not know: do NOT guess who they are, never identify strangers. ' : ''}Look at this camera photo and ${question ? 'answer: ' + question : 'say briefly what you see'}. Reply in 1-3 short spoken sentences in the user's language (Hindi/Hinglish). If a known person is in view, greet them by name and say something nice about how they look (kind, friendly, never rude about their body).`;
   const small = document.createElement('canvas'), k = Math.min(1, 640 / (frame.width || 640)); small.width = Math.round(frame.width * k); small.height = Math.round(frame.height * k); small.getContext('2d').drawImage(frame, 0, 0, small.width, small.height);
@@ -1603,15 +1623,22 @@ const oTools = [
   { type: 'function', function: { name: 'web_search', description: 'Search the web for anything current: weather, news, scores, prices, prayer times. Returns a short answer.',
     parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false } } },
 ];
-async function groqFetch(body) {
-  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 25000); // never hang forever
+// Every brain that speaks the OpenAI chat format. Groq and OpenRouter (free models) are free; xAI Grok and DeepSeek are paid.
+const BRAINS = {
+  groq: { name: 'Groq', url: GROQ_URL, key: () => settings.groqKey },
+  openrouter: { name: 'OpenRouter', url: 'https://openrouter.ai/api/v1/chat/completions', key: () => settings.orKey, chat: 'openrouter/free', vision: 'openrouter/free' },
+  deepseek: { name: 'DeepSeek', url: 'https://api.deepseek.com/chat/completions', key: () => settings.dsKey, chat: 'deepseek-chat' },
+  xai: { name: 'Grok', url: 'https://api.x.ai/v1/chat/completions', key: () => settings.xaiKey, chat: 'grok-4-1-fast-non-reasoning', vision: 'grok-4-1-fast-non-reasoning' },
+};
+async function groqFetch(body, brain = 'groq', ms = 25000) {
+  const B = BRAINS[brain], ac = new AbortController(), to = setTimeout(() => ac.abort(), ms); // never hang forever
   let r;
-  try { r = await fetch(GROQ_URL, { method: 'POST', signal: ac.signal, headers: { Authorization: 'Bearer ' + settings.groqKey, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
-  catch (e) { const err = new Error(e.name === 'AbortError' ? 'Groq took too long' : e.message); err.status = e.name === 'AbortError' ? 504 : 0; throw err; }
+  try { r = await fetch(B.url, { method: 'POST', signal: ac.signal, headers: { Authorization: 'Bearer ' + B.key(), 'Content-Type': 'application/json', ...(brain === 'openrouter' ? { 'X-Title': 'Saaz' } : {}) }, body: JSON.stringify(body) }); }
+  catch (e) { const err = new Error(e.name === 'AbortError' ? B.name + ' took too long' : e.message); err.status = e.name === 'AbortError' ? 504 : 0; throw err; }
   finally { clearTimeout(to); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
-    const err = new Error(r.status === 401 ? 'Your Groq key looks wrong. Check Settings.' : (j.error?.message || 'HTTP ' + r.status));
+    const err = new Error(r.status === 401 ? `Your ${B.name} key looks wrong. Check Settings.` : (j.error?.message || 'HTTP ' + r.status));
     err.status = r.status; throw err;
   }
   return j;
@@ -1620,24 +1647,31 @@ async function groqFetch(body) {
 async function groqChat(body, onStatus) {
   let last;
   const REFUSAL = /\b(I can['’]?t|I cannot|I won['’]?t|I['’]m sorry,? but|not able to (help|comply))\b|माफ़ कीजिए|माफ़ करें|मैं ऐसा नहीं|अपमानजनक भाषा|मैं गाली नहीं/i;
-  const order = settings.bindaas ? ['qwen/qwen3.8-27b', ...GROQ_MODELS.filter(m => !m.startsWith('qwen'))] : GROQ_MODELS;
-  for (const model of order) {
+  const gOrder = !settings.groqKey ? [] : settings.bindaas ? ['qwen/qwen3.8-27b', ...GROQ_MODELS.filter(m => !m.startsWith('qwen'))] : GROQ_MODELS;
+  // When Groq is busy or out of free quota, switch to the other brains he added (free first) instead of going quiet.
+  const order = [...gOrder, ...['openrouter', 'xai', 'deepseek'].filter(k => BRAINS[k].key()).map(k => k + ':' + BRAINS[k].chat)];
+  if (!order.length) throw Object.assign(new Error('Add your free Groq key in Settings first.'), { status: 401 });
+  for (const spec of order) {
+    const brain = /^(openrouter|xai|deepseek):/.test(spec) ? spec.split(':')[0] : 'groq', model = brain === 'groq' ? spec : spec.slice(brain.length + 1);
     try {
       const b = { ...body, model };
+      if (brain !== 'groq') { delete b.reasoning_effort; delete b.reasoning_format; if (Array.isArray(b.tools)) b.tools = b.tools.filter(t => t.type === 'function'); }
       if (settings.bindaas && !b.tool_choice_forced) b.temperature = 0.95; // Bindaas: livelier, funnier lines
-      if (!model.startsWith('openai/')) { b.reasoning_effort = 'none'; b.reasoning_format = 'hidden'; } // qwen: skip long thinking, answer fast
+      if (brain === 'groq' && !model.startsWith('openai/')) { b.reasoning_effort = 'none'; b.reasoning_format = 'hidden'; } // qwen: skip long thinking, answer fast
       const t0 = performance.now();
       let j;
-      try { j = await groqFetch(b); }
-      catch (e) { if (e.status !== 400 || !/reasoning/i.test(e.message)) throw e; delete b.reasoning_effort; delete b.reasoning_format; j = await groqFetch(b); }
-      noteAiTime(performance.now() - t0); lap('AI ' + model.split('/')[1] + ' ' + Math.round(performance.now() - t0) + 'ms');
+      try { j = await groqFetch(b, brain); }
+      catch (e) { if (e.status !== 400 || !/reasoning/i.test(e.message)) throw e; delete b.reasoning_effort; delete b.reasoning_format; j = await groqFetch(b, brain); }
+      noteAiTime(performance.now() - t0); lap('AI ' + (brain === 'groq' ? model.split('/')[1] : BRAINS[brain].name) + ' ' + Math.round(performance.now() - t0) + 'ms');
       const txt = j.choices?.[0]?.message?.content || '';
-      if (settings.bindaas && REFUSAL.test(txt) && model !== order[order.length - 1]) { last = new Error('refused'); continue; } // Bindaas: try a less strict model
+      if (settings.bindaas && REFUSAL.test(txt) && spec !== order[order.length - 1]) { last = new Error('refused'); continue; } // Bindaas: try a less strict model
       return j;
     }
     catch (e) {
       last = e;
-      if (e.status === 401) throw e;
+      if (e.status === 401 && brain === 'groq' && order.length === gOrder.length) throw e;
+      if ([401, 402, 403].includes(e.status) && brain !== 'groq') { onStatus?.(BRAINS[brain].name + ' key not working, skipping…'); continue; }
+      if (e.status === 401) continue;
       if (![404, 413, 429, 500, 502, 503, 504].includes(e.status) && !(e.status === 400 && /model|tool/i.test(e.message))) throw e;
       onStatus?.('Busy, trying another free model…');
     }
@@ -1679,7 +1713,7 @@ function quickReply(calls, outs) {
 }
 async function askGroq(text, onStatus) {
   const my = liveReq;
-  if (!settings.groqKey) throw new Error('Add your free Groq key in Settings first.');
+  if (!settings.groqKey && !settings.orKey && !settings.xaiKey && !settings.dsKey) throw new Error('Add your free Groq key in Settings first.');
   oHistory.push({ role: 'user', content: text });
   for (let i = 0; i < 10; i++) {
     if (stale(my)) throw new Error(CANCELLED);
