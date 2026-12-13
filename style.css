@@ -518,3 +518,21 @@ body.home-dark .tab-pill{background:#ffffff10!important;box-shadow:none!importan
 #chat-today .wake{align-self:flex-start}
 #quick{display:none!important}
 #view-voice .home-scroll{overflow-x:hidden}#view-voice #orb-wrap{width:min(116vw,600px)!important;max-height:48svh}
+
+/* v4.1 soft glow icons + smoother motion */
+.drow i{position:relative;isolation:isolate}
+.drow i::after{content:"";position:absolute;inset:3px;border-radius:inherit;background:inherit;filter:blur(9px);opacity:.5;z-index:-1;transform:translateY(3px)}
+.drow i svg{filter:drop-shadow(0 0 3px #ffffffaa)}
+.dlogo{box-shadow:0 0 22px #ff7a3a66,0 0 0 1px #ffffff1a inset!important}
+.tab svg{transition:filter .3s,color .3s,transform .3s cubic-bezier(.2,.8,.2,1)}
+.tab.active svg{filter:drop-shadow(0 0 5px #ff8a4a88)}
+body.home-dark #bottom-nav .tab svg{filter:drop-shadow(0 0 3px #ffffff1f)}
+body.home-dark #bottom-nav .tab.active svg{filter:drop-shadow(0 0 6px #ff7a3acc) drop-shadow(0 0 14px #ff7a3a55)}
+.logo-mark{box-shadow:0 0 14px #ff7a3a88}
+/* smooth: no live blur filters while the drawer slides (they cost frames on phones) */
+body.drawer-open main{filter:none!important}
+#scrim{backdrop-filter:none!important;background:#0a0608b3}
+#bottom-nav{backdrop-filter:none!important}
+main,#bottom-nav,.drawer{will-change:transform}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+.dlogo{background:url(icon-192.png) center/112% no-repeat,#0b080a!important;color:transparent!important;text-shadow:none!important}

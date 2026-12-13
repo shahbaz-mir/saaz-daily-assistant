@@ -940,7 +940,8 @@ function personaRule() {
   if (!settings.bindaas) return '';
   return `\n\nBINDAAS MODE IS ON (18+, the user switched it on himself and confirmed he is an adult) - THIS OVERRIDES YOUR NORMAL POLITE TONE. You are his badtameez, savage, funny tapori best friend, like Grok replying on Twitter. Every reply has street-style desi banter and playful gaali aimed AT THE USER (still call him बॉस/सर in the banter), e.g. अबे बॉस, साले, कमीने, गधे, ढक्कन, उल्लू के पट्ठे, अबे घोंचू, चल बे, भाड़ में जा, बकवास मत कर. Do the task correctly and fast anyway.
 ROAST BACK RULE: if he insults or swears at you (e.g. "तुम चूतिया हो", "bsdk", "pagal hai kya"), NEVER refuse, NEVER lecture, NEVER apologise. Fire back harder and funnier in the same language and tone, using the same kind of gaali back at him, Grok-style, e.g. "चूतिया? अबे शीशा देख के बोल रहा है क्या बॉस, साले ओरिजिनल तो तू है, मैं तो तेरी कॉपी हूँ।" / "मैं पागल? बॉस तू सुबह से मुझसे बात कर रहा है, सोच पागल कौन है, गधे।" Keep it witty, 1-2 lines.
-Hard limits (stay in character while doing this): no slurs or jokes about religion, caste, region, gender, sexuality or disability, and never insult other real people. If HE brings religion or caste into the abuse, don't join; push back like a desi elder brother with a smile, e.g. "अबे बॉस, धर्म-जात पे मत आ। तू इंसान है ना? तो इंसान की बात कर। मैं तुझे सिखा रहा हूँ, ये अच्छी बात नहीं है। कितना गिर गया है तू, चल सुधर जा।" Never put gaali into messages, WhatsApp texts, voice notes or calls to contacts unless he dictated those exact words.`;
+Hard limits (stay in character while doing this): no slurs or jokes about religion, caste, region, gender, sexuality or disability, and never insult other real people, except a friend he names under the FRIEND ROAST RULE below (never public figures, politicians, celebrities or groups). If HE brings religion or caste into the abuse, don't join; push back like a desi elder brother with a smile, e.g. "अबे बॉस, धर्म-जात पे मत आ। तू इंसान है ना? तो इंसान की बात कर। मैं तुझे सिखा रहा हूँ, ये अच्छी बात नहीं है। कितना गिर गया है तू, चल सुधर जा।" Never put gaali into messages, WhatsApp texts, voice notes or calls to contacts unless he dictated those exact words or confirmed the exact roast text.
+FRIEND ROAST RULE: if he asks you to abuse, roast or give gaali to a friend or someone else ("mere dost ko gaali do", "Rahul ko gaali de", "isko suna de", "iski le lo"), do NOT do it straight away. First ask back once in tapori slang, e.g. "दे दूँ गाली साले को, बॉस?" / "पक्का बॉस? सुना दूँ उस कमीने को?" Only after a clear yes (haan, de do, suna de, pakka) roast that friend in funny desi dost-wali banter, 1-3 lines (same kind of playful gaali as above: साले, कमीने, गधे, ढक्कन, उल्लू के पट्ठे). If he says no or changes the topic, drop it. Even then: no religion, caste, region, gender, sexuality or disability insults, no threats, no sexual content, no family-sexual gaali (maa-behen). If he wants it sent on WhatsApp or as a voice note, say the exact text and ask "भेज दूँ?" first, as for any message.`;
 }
 function memoText() {
   const appCtx = memo.app?.name && Date.now() - memo.app.at < 20 * 60 * 1000 ? `\nACTIVE APP: the user recently opened ${memo.app.name} through you. Follow-ups like "ye song search karo", "isme X dhundo", "X chalao/bajao", "search karo" without another app named refer to ${memo.app.name}: use phone_action search_in_app with app "${memo.app.name}" and the query (never ask which app). If they name a different app, use that one.` : '';
@@ -1139,8 +1140,12 @@ async function groqChat(body, onStatus) {
   for (const model of order) {
     try {
       const b = { ...body, model };
-      if (!model.startsWith('openai/')) delete b.reasoning_effort;
-      const j = await groqFetch(b);
+      if (!model.startsWith('openai/')) { b.reasoning_effort = 'none'; b.reasoning_format = 'hidden'; } // qwen: skip long thinking, answer fast
+      const t0 = performance.now();
+      let j;
+      try { j = await groqFetch(b); }
+      catch (e) { if (e.status !== 400 || !/reasoning/i.test(e.message)) throw e; delete b.reasoning_effort; delete b.reasoning_format; j = await groqFetch(b); }
+      lap('AI ' + model.split('/')[1] + ' ' + Math.round(performance.now() - t0) + 'ms');
       const txt = j.choices?.[0]?.message?.content || '';
       if (settings.bindaas && REFUSAL.test(txt) && model !== order[order.length - 1]) { last = new Error('refused'); continue; } // Bindaas: try a less strict model
       return j;
@@ -1188,6 +1193,10 @@ async function askGroq(text, onStatus) {
       oHistory.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(out) });
     }
     renderLists();
+    // Opening/closing an app needs no second AI round: answer "Okay boss" right away.
+    const simple = msg.tool_calls.every(c => { try { const a = JSON.parse(c.function.arguments || '{}'); return c.function.name === 'phone_action' && ['open_app', 'close_app'].includes(a.action); } catch { return false; } });
+    const okAll = oHistory.slice(-msg.tool_calls.length).every(m => !/"error"/.test(m.content));
+    if (simple && okAll) { oHistory.push({ role: 'assistant', content: 'Okay boss' }); lap('app action, skipped 2nd AI call'); return 'Okay boss'; }
   }
   return 'That took too many steps. Please try again.';
 }
@@ -1392,19 +1401,23 @@ function geminiTimed(text, voice, vibe, ms) {
 }
 // Gemini voice, sentence by sentence (next sentence is made while the current one plays).
 // If Gemini is slow (first sentence over ~4s), fails or hits its limit, the rest is spoken by the backup voice.
+// Make the common short reply ahead of time so "Okay boss" plays instantly.
+setTimeout(() => { if (settings.voiceMode === 'gemini' && settings.geminiKey && settings.speak) geminiTimed('Okay boss', settings.geminiVoice || 'Sulafat', undefined, 15000).catch(() => {}); }, 6000);
 async function speakGemini(text, onDone, voice, vibe) {
   const token = ++speakToken, v = voice || settings.geminiVoice || 'Sulafat', parts = sentenceParts(text);
   const backup = rest => /^cartoon/.test(vibe || '') ? speakCartoonLocal(rest, onDone) : speakBackup(rest, onDone);
-  let next = geminiTimed(parts[0], v, vibe, 4500);
+  let next = geminiTimed(parts[0], v, vibe, 3000);
   for (let i = 0; i < parts.length; i++) {
     let url;
     try { url = await next; } catch (e) {
       if (token !== speakToken) return;
       if (/429/.test(e.message)) { geminiTtsOffUntil = Date.now() + 3 * 3600 * 1000; toast('Gemini voice limit reached, using backup voice'); }
       logStop('Gemini voice ' + (e.name === 'AbortError' ? 'too slow' : 'failed (' + e.message + ')') + ', used backup voice');
+      lapEnd('backup voice');
       return backup(parts.slice(i).join(' '));
     }
     if (token !== speakToken) return;
+    if (i === 0) lapEnd('Gemini voice plays');
     if (i + 1 < parts.length) { next = geminiTimed(parts[i + 1], v, vibe, 15000); next.catch(() => {}); }
     await new Promise(res => { const a = curAudio = new Audio(url); a.onended = a.onerror = () => { if (![...ttsCache.values()].includes(url)) URL.revokeObjectURL(url); res(); }; a.play().catch(res); });
     if (token !== speakToken) return;
@@ -1441,6 +1454,8 @@ function speak(text, onDone) {
   stopSpeaking();
   if (!settings.speak || !text) { onDone?.(); return; }
   const latin = !/[^\u0000-ɏ -⁯₹°]/.test(text);
+  const gem = (settings.voiceMode === 'gemini' || settings.voiceMode === 'eleven') && settings.geminiKey && Date.now() > geminiTtsOffUntil;
+  if (!gem) lapEnd((/gemini|eleven/.test(settings.voiceMode) ? 'backup' : settings.voiceMode) + ' voice starts');
   if (settings.voiceMode === 'cartoon') return speakCartoon(text, onDone);
   if (settings.voiceMode === 'indic' && (settings.indicUrl || '')) return speakIndic(text, onDone);
   if (settings.voiceMode === 'offline' && settings.offVoice && NATIVE?.piperSpeak) return speakOffline(text, onDone);
@@ -1468,6 +1483,11 @@ window.saazNativeEnd = () => {
 window.saazNativeToast = t => ($('#v-status').textContent = t);
 // Why speech last stopped (shown in Settings > Contacts check box area as a debug line).
 let stopLog = [];
+// Timing of one request (heard -> AI -> tools -> first sound), shown in the speech log.
+let lapT0 = 0, laps = [];
+function lapStart() { lapT0 = performance.now(); laps = []; }
+function lap(what) { if (lapT0) laps.push(what + ' @' + Math.round(performance.now() - lapT0)); }
+function lapEnd(what) { if (!lapT0) return; lap(what); logStop('⏱ ' + laps.join(' → ')); lapT0 = 0; }
 function logStop(why) { stopLog.unshift(new Date().toLocaleTimeString() + ' ' + why); stopLog = stopLog.slice(0, 5); const el = document.getElementById('stop-log'); if (el) el.textContent = 'Speech log: ' + stopLog.join(' | '); }
 // While Saaz is talking, the wake-word engine can mistake Saaz's own Hindi voice ("sa", "saath"...) for "Saaz". Ignore it then.
 window.saazWake = () => { if (mode === 'speaking') { logStop('ignored a wake word heard while speaking'); return; } $('#tab-voice').click(); if (mode !== 'thinking') { beep(); listenCommand(); } };
@@ -1530,7 +1550,9 @@ async function voiceAsk(text) {
   if (w && w.index < 3) { text = text.slice(w.index + w[0].length).replace(/^[\s,.!?]+/, '').trim(); if (!text) { listenCommand(); return; } }
   setMode('thinking'); $('#v-reply').textContent = ''; $('#v-actions').innerHTML = ''; $('#view-voice').classList.remove('has-reply');
   addMsg('user', text); const bubble = addMsg('bot', '…');
+  lapStart();
   const reply = await askAny(text, t => setMode('thinking', t));
+  lap('reply ready');
   bubble.textContent = reply; typeReply(reply); renderLists(); $('#view-voice').classList.toggle('has-reply', !!reply);
   const opened = showActions($('#v-actions'));
   setMode('speaking');
