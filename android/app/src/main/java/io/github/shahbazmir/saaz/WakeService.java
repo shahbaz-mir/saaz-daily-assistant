@@ -37,12 +37,18 @@ public class WakeService extends Service implements RecognitionListener {
     static final int NOTE_ID = 1, WAKE_NOTE_ID = 2;
 
     // Words the small Indian-English model knows that "Saaz" is usually heard as.
-    static final String GRAMMAR = "[\"saas\", \"sauce\", \"sass\", \"sars\", \"saz\", \"sas\", \"sauz\", \"saj\", \"saaj\", \"hey\", \"stop\", \"cancel\", \"enough\", \"quiet\", \"[unk]\"]";
+    static final String GRAMMAR = "[\"saas\", \"sauce\", \"sass\", \"sars\", \"saz\", \"sas\", \"sauz\", \"saj\", \"saaj\", \"hey\", \"stop\", \"cancel\", \"enough\", \"quiet\", \"answer\", \"pick\", \"up\", \"receive\", \"call\", \"[unk]\"]";
     static final Pattern STOP = Pattern.compile("\\b(stop|cancel|enough|quiet)\\b");
+    static final Pattern ANSWER = Pattern.compile("\\b(answer|pick up|receive)\\b");
     static final Pattern WAKE = Pattern.compile("\\b(saas|sauce|sass|sars|saz|sas|sauz|saj|saaj)\\b");
 
     private static boolean running = false;
     private Model model;
+    private org.vosk.SpeakerModel spkModel;
+    // Voice match: learn the owner's voice from a few "Saaz" samples, then wake only for that voice.
+    static volatile int enrollLeft = 0;
+    private double[] enrollSum;
+    private int enrollN = 0;
     private SpeechService speech;
     private boolean paused = false;
     private long lastWake = 0;
@@ -85,8 +91,15 @@ public class WakeService extends Service implements RecognitionListener {
         // Check for app updates in the background every few hours while Saaz is running.
         handler.post(new Runnable() { public void run() { Updater.check(WakeService.this, false); handler.postDelayed(this, 6 * 3600_000L); } });
         LibVosk.setLogLevel(LogLevel.WARNINGS);
-        StorageService.unpack(this, "model-en-in", "model", m -> { model = m; startRecognizer(); },
-                e -> Log.e(TAG, "model unpack failed", e));
+        StorageService.unpack(this, "model-en-in", "model", m -> {
+            model = m;
+            StorageService.unpack(this, "model-spk", "spk", sm -> {
+                try { spkModel = new org.vosk.SpeakerModel(sm.getAbsolutePath()); } catch (Exception ex) { Log.w(TAG, "speaker model", ex); }
+                if (speech != null) { speech.stop(); speech.shutdown(); speech = null; }
+                startRecognizer();
+            }, ex -> Log.w(TAG, "no speaker model", ex));
+            startRecognizer();
+        }, e -> Log.e(TAG, "model unpack failed", e));
     }
 
     @Override
@@ -102,6 +115,7 @@ public class WakeService extends Service implements RecognitionListener {
         try {
             Recognizer rec = new Recognizer(model, 16000.0f, GRAMMAR);
             rec.setWords(true);
+            if (spkModel != null) rec.setSpeakerModel(spkModel);
             rec.setPartialWords(true); // confidence on partial words too, so "stop" works while Saaz is talking // per-word confidence, to ignore sounds that are only close to "Saaz"
             speech = new SpeechService(rec, 16000.0f);
             speech.startListening(this);
@@ -152,6 +166,13 @@ public class WakeService extends Service implements RecognitionListener {
             }
             if (STOP.matcher(text).find() && MainActivity.visible) return;
             // Wake only on a finished phrase where "Saaz" was heard with high confidence (stops random activations).
+            // "Saaz, answer" / "pick up" while a call is ringing answers it.
+            if ("text".equals(key) && ANSWER.matcher(text).find() && voiceOk(json)) {
+                if (Calls.phoneRinging(this) || NotifService.instance != null) {
+                    String r = Calls.answer(this);
+                    if ("ok".equals(r)) { Log.i(TAG, "answered call by voice"); return; }
+                }
+            }
             if (!"text".equals(key) || !WAKE.matcher(text).find()) return;
             double best = 0;
             org.json.JSONArray words = new JSONObject(json).optJSONArray("result");
@@ -161,12 +182,63 @@ public class WakeService extends Service implements RecognitionListener {
             }
             if (best < Prefs.wakeConf(this)) { Log.i(TAG, "weak wake ignored: " + text + " " + best); return; }
             if (MainActivity.visible && MainActivity.speakingNow()) return; // Saaz's own voice, not the user
+            if (enrollLeft > 0) { enroll(json); return; }
+            if (!voiceOk(json)) return;
             long now = System.currentTimeMillis();
             if (now - lastWake < 3000) return;
             lastWake = now;
             Log.i(TAG, "wake word: " + text);
             onWake();
         } catch (Exception ignored) {}
+    }
+
+    static double[] vec(String json) {
+        try {
+            org.json.JSONArray a = new JSONObject(json).optJSONArray("spk");
+            if (a == null || a.length() == 0) return null;
+            double[] v = new double[a.length()];
+            for (int i = 0; i < v.length; i++) v[i] = a.getDouble(i);
+            return v;
+        } catch (Exception e) { return null; }
+    }
+
+    static double cosine(double[] a, double[] b) {
+        double d = 0, na = 0, nb = 0;
+        for (int i = 0; i < Math.min(a.length, b.length); i++) { d += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; }
+        return na == 0 || nb == 0 ? 0 : d / Math.sqrt(na * nb);
+    }
+
+    private void report(String what) {
+        MainActivity m = MainActivity.inst;
+        if (m != null) m.js("window.saazVoiceMatch && window.saazVoiceMatch(" + JSONObject.quote(what) + ")");
+    }
+
+    private void enroll(String json) {
+        double[] v = vec(json);
+        if (v == null) { report("enroll:nomodel"); enrollLeft = 0; return; }
+        if (enrollSum == null) enrollSum = new double[v.length];
+        double n = 0; for (double x : v) n += x * x; n = Math.sqrt(n);
+        for (int i = 0; i < v.length; i++) enrollSum[i] += v[i] / n;
+        enrollN++; enrollLeft--;
+        if (enrollLeft <= 0) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < enrollSum.length; i++) sb.append(i > 0 ? "," : "").append(enrollSum[i] / enrollN);
+            Prefs.setVoiceprint(this, sb.toString());
+            enrollSum = null; enrollN = 0;
+            report("enroll:done");
+        } else report("enroll:" + enrollLeft);
+    }
+
+    /** True when voice match is off, or the speaker sounds like the enrolled owner. */
+    private boolean voiceOk(String json) {
+        double[] owner = Prefs.voiceprint(this);
+        if (owner == null || !Prefs.voiceMatch(this)) return true;
+        double[] v = vec(json);
+        if (v == null) return true; // no speaker data for this phrase: don't block
+        double sim = cosine(v, owner);
+        boolean ok = sim >= Prefs.voiceMatchMin(this);
+        report((ok ? "match " : "other voice ") + String.format(java.util.Locale.ROOT, "%.2f", sim));
+        return ok;
     }
 
     private void onWake() {

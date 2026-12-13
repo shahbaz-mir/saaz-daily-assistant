@@ -147,6 +147,14 @@
           <option value="0.75">Easy: wakes more easily, more false wake-ups</option>
         </select>
       </label>
+      <div class="vm-box">
+        <label class="row"><input id="set-vm" type="checkbox"> 🔒 Voice match: wake only for my voice <small>Saaz learns your voice from 4 "Saaz" samples. Works roughly, not perfect: a similar voice can still wake it, and a cold or noise can stop it.</small></label>
+        <button id="vm-enroll" class="secondary" type="button">🎤 Teach Saaz my voice</button>
+        <label>Match strictness
+          <select id="set-vm-level"><option value="0.35">Easy</option><option value="0.45">Normal</option><option value="0.55">Strict</option></select>
+        </label>
+        <p class="hint" id="vm-status"></p>
+      </div>
       <label id="gemini-voice-box">Gemini voice
         <select id="set-gvoice">
           <option value="Kore">Kore (female, clear)</option>

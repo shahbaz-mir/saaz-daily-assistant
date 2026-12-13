@@ -23,7 +23,9 @@ public class SaazAccess extends AccessibilityService {
         return s != null && s.contains(c.getPackageName() + "/");
     }
 
-    static void armSend() { sendUntil = System.currentTimeMillis() + 20_000; }
+    static volatile boolean mediaSend = false;
+    static void armSend() { armSend(false); }
+    static void armSend(boolean media) { mediaSend = media; sendUntil = System.currentTimeMillis() + 25_000; }
 
     static void armCapture() { captureUntil = System.currentTimeMillis() + 12_000; }
 
@@ -64,7 +66,8 @@ public class SaazAccess extends AccessibilityService {
         AccessibilityNodeInfo send = first(root.findAccessibilityNodeInfosByViewId(pkg + ":id/send"));
         if (send == null) send = first(root.findAccessibilityNodeInfosByText("Send"));
         AccessibilityNodeInfo entry = first(root.findAccessibilityNodeInfosByViewId(pkg + ":id/entry"));
-        if (send == null || entry == null || entry.getText() == null || entry.getText().length() == 0) return;
+        if (send == null) return;
+        if (!mediaSend && (entry == null || entry.getText() == null || entry.getText().length() == 0)) return;
         AccessibilityNodeInfo target = send;
         while (target != null && !target.isClickable()) target = target.getParent();
         if (target == null) return;

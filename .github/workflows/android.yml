@@ -55,6 +55,10 @@ jobs:
           unzip -q model.zip
           mv vosk-model-small-en-in-0.4 android/app/src/main/assets/model-en-in
           uuidgen > android/app/src/main/assets/model-en-in/uuid
+          curl -fsSL -o spk.zip https://alphacephei.com/vosk/models/vosk-model-spk-0.4.zip
+          unzip -q spk.zip
+          mv vosk-model-spk-0.4 android/app/src/main/assets/model-spk
+          uuidgen > android/app/src/main/assets/model-spk/uuid
 
       - name: Build APK
         if: github.event_name != 'schedule'

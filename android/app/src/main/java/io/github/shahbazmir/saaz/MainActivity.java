@@ -415,6 +415,9 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void stopSpeaking() { runOnUiThread(() -> { if (tts != null) tts.stop(); }); }
         @JavascriptInterface public void openUrl(String url) { openExternal(url); }
+        @JavascriptInterface public void startVoiceEnroll() { WakeService.enrollLeft = 4; }
+        @JavascriptInterface public void setVoiceMatch(boolean on, double min) { Prefs.setVoiceMatch(MainActivity.this, on); Prefs.setVoiceMatchMin(MainActivity.this, min); }
+        @JavascriptInterface public boolean voiceEnrolled() { return Prefs.voiceprint(MainActivity.this) != null; }
         @JavascriptInterface public void setWakeStrict(double conf) { Prefs.setWakeConf(MainActivity.this, conf); }
         @JavascriptInterface public boolean wakeOn() { return Prefs.wakeOn(MainActivity.this); }
         @JavascriptInterface public void setWake(boolean on) {
@@ -480,6 +483,7 @@ public class MainActivity extends Activity {
                 o.put("autosend", SaazAccess.enabled(MainActivity.this));
                 o.put("contacts", checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED);
                 o.put("call", checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED);
+                o.put("answer", Calls.canAnswer(MainActivity.this) && checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED);
                 String enabled = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
                 o.put("notifread", enabled != null && enabled.contains(getPackageName()));
                 o.put("notifications", Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED);
@@ -508,6 +512,7 @@ public class MainActivity extends Activity {
                         case "fullscreen": if (Build.VERSION.SDK_INT >= 34) startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkg)); break;
                         case "contacts": requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 5); break;
                         case "call": requestPermissions(new String[]{Manifest.permission.CALL_PHONE}, 6); break;
+                        case "answer": requestPermissions(new String[]{Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE}, 7); break;
                         case "notifread": startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); break;
                         case "autosend": startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); break;
                         case "install": startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, pkg)); break;
@@ -525,6 +530,13 @@ public class MainActivity extends Activity {
             SaazAccess.armSend();
             openExternal("https://wa.me/" + phone.replaceAll("[^0-9]", "") + "?text=" + Uri.encode(text));
             return true;
+        }
+        @JavascriptInterface public String answerCall() { return Calls.answer(MainActivity.this); }
+        @JavascriptInterface public String declineCall() { return Calls.decline(MainActivity.this); }
+        @JavascriptInterface public boolean callRinging() { return Calls.phoneRinging(MainActivity.this); }
+        /** Make a voice note in Saaz's voice and share it to the WhatsApp chat (auto-send if the helper is on). */
+        @JavascriptInterface public void voiceNote(String phone, String text, String lang, String voice) {
+            VoiceNote.send(MainActivity.this, phone, text, lang, voice, st -> js("window.saazVoiceNote && window.saazVoiceNote(" + JSONObject.quote(st) + ")"));
         }
         @JavascriptInterface public String contactCount() {
             if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return "no permission";

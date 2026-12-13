@@ -158,6 +158,24 @@ public class NotifService extends NotificationListenerService {
         } catch (Exception e) { return "Could not open it."; }
     }
 
+    /** Press a button (like "Answer") on the newest notification that has one whose title matches. */
+    static String pressAction(Context c, String regex) {
+        ArrayList<StatusBarNotification> items;
+        synchronized (recent) { items = new ArrayList<>(recent.values()); }
+        NotifService me = instance;
+        try { if (me != null) for (StatusBarNotification s : me.getActiveNotifications()) { if (!items.contains(s)) items.add(s); } } catch (Exception ignored) {}
+        for (int i = items.size() - 1; i >= 0; i--) {
+            Notification n = items.get(i).getNotification();
+            if (n.actions == null) continue;
+            for (Notification.Action a : n.actions) {
+                if (a.title != null && a.title.toString().matches(regex) && a.actionIntent != null) {
+                    try { a.actionIntent.send(); return "ok"; } catch (Exception ignored) {}
+                }
+            }
+        }
+        return "none";
+    }
+
     /** Reply through the notification's own reply box (works for WhatsApp, Telegram, Messages…). */
     static String reply(Context c, String key, String message) {
         StatusBarNotification sbn;

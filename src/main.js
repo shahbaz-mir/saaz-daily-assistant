@@ -212,10 +212,10 @@ const tools = [
     input_schema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'], additionalProperties: false } },
   { name: 'get_weather', description: "Current weather and 3-day forecast. Leave place empty for the user's current location.", strict: true,
     input_schema: { type: 'object', properties: { place: { type: 'string' } }, required: [], additionalProperties: false } },
-  { name: 'phone_action', description: 'Do something on the phone: play_music or play_youtube (query), call (phone number: places the call directly), whatsapp (phone, text, confirmed: opens the chat with that contact; with confirmed true after the user said yes to the exact text, Saaz also presses Send automatically), whatsapp_call / whatsapp_video_call (phone), open_app / close_app (query = app name, e.g. Instagram, Camera, YouTube), search_in_app (app = app name like YouTube, YouTube Music, Spotify, JioSaavn, Chrome, Google, Maps, Play Store, Amazon, Flipkart, Instagram; query = what to search or play) to search or play something inside that app, set_alarm (hour 0-23, minute, label, optional days like 2,3,4,5,6 where 1=Sunday) to set an alarm in the phone Clock app, show_alarms, navigate (query = destination), open_url (url), search_google (query), set_timer (seconds, label), stop_timer. Use this whenever the user asks to play, call, message, open, navigate, or set a timer.', strict: true,
+  { name: 'phone_action', description: 'Do something on the phone: play_music or play_youtube (query), call (phone number: places the call directly), whatsapp (phone, text, confirmed: opens the chat with that contact; with confirmed true after the user said yes to the exact text, Saaz also presses Send automatically), whatsapp_call / whatsapp_video_call (phone), open_app / close_app (query = app name, e.g. Instagram, Camera, YouTube), answer_call / decline_call (pick up or reject the ringing phone or WhatsApp call), voice_note (phone, text, confirmed: sends a WhatsApp audio message of the text spoken in Saaz voice), train_search (from, to = city or station names, date = YYYY-MM-DD: opens live train seat availability), train_book (from, to, date: opens the IRCTC app/site to book; the user logs in and pays), search_in_app (app = app name like YouTube, YouTube Music, Spotify, JioSaavn, Chrome, Google, Maps, Play Store, Amazon, Flipkart, Instagram; query = what to search or play) to search or play something inside that app, set_alarm (hour 0-23, minute, label, optional days like 2,3,4,5,6 where 1=Sunday) to set an alarm in the phone Clock app, show_alarms, navigate (query = destination), open_url (url), search_google (query), set_timer (seconds, label), stop_timer. Use this whenever the user asks to play, call, message, open, navigate, or set a timer.', strict: true,
     input_schema: { type: 'object', properties: {
-      action: { type: 'string', enum: ['play_music', 'play_youtube', 'call', 'whatsapp', 'whatsapp_call', 'whatsapp_video_call', 'open_app', 'close_app', 'search_in_app', 'set_alarm', 'show_alarms', 'navigate', 'open_url', 'search_google', 'set_timer', 'stop_timer'] },
-      query: { type: 'string' }, app: { type: 'string' }, confirmed: { type: 'boolean' }, phone: { type: 'string' }, text: { type: 'string' }, url: { type: 'string' },
+      action: { type: 'string', enum: ['play_music', 'play_youtube', 'call', 'whatsapp', 'whatsapp_call', 'whatsapp_video_call', 'open_app', 'close_app', 'search_in_app', 'answer_call', 'decline_call', 'voice_note', 'train_search', 'train_book', 'set_alarm', 'show_alarms', 'navigate', 'open_url', 'search_google', 'set_timer', 'stop_timer'] },
+      query: { type: 'string' }, app: { type: 'string' }, confirmed: { type: 'boolean' }, from: { type: 'string' }, to: { type: 'string' }, date: { type: 'string' }, phone: { type: 'string' }, text: { type: 'string' }, url: { type: 'string' },
       seconds: { type: 'number' }, label: { type: 'string' }, hour: { type: 'number' }, minute: { type: 'number' }, days: { type: 'string' } }, required: ['action'], additionalProperties: false } },
   { type: 'web_search_20260318', name: 'web_search', max_uses: 5 },
 ];
@@ -373,6 +373,29 @@ function phoneAction(a) {
       memo.app = { name: 'WhatsApp', at: Date.now() }; save('memo', memo);
       pendingActions.push({ url, label });
       return { ok: true, sent: false, note: 'Chat opened with the message typed in; the user must tap Send (auto-send is off: it can be turned on in Settings > Permissions > Auto-send WhatsApp).' };
+    case 'answer_call': case 'decline_call': {
+      const N = window.SaazNative;
+      if (!N?.answerCall) throw new Error('Answering calls needs the latest Saaz app (Settings > About > Check for updates).');
+      const r = a.action === 'answer_call' ? N.answerCall() : N.declineCall();
+      if (r === 'NO_PERMISSION') { N.requestPerm('answer'); throw new Error('Saaz needs the "Answer calls" permission. I asked for it; tap Allow.'); }
+      if (r !== 'ok') throw new Error(r);
+      followAfter = false; return { ok: true };
+    }
+    case 'voice_note': {
+      const N = window.SaazNative;
+      if (!N?.voiceNote) throw new Error('Voice notes need the latest Saaz app (Settings > About > Check for updates).');
+      if (!a.phone || !a.text) throw new Error('Need the contact number (find_contact) and the text to say.');
+      if (!a.confirmed) throw new Error('First tell the user the exact words and ask to confirm.');
+      N.voiceNote(waNum(a.phone), a.text, settings.lang || 'hi-IN', settings.phoneVoice || '');
+      memo.app = { name: 'WhatsApp', at: Date.now() }; memo.at = Date.now(); save('memo', memo);
+      return { ok: true, note: 'Saaz is recording the voice note in its own voice and will send it on WhatsApp in a few seconds. Say it is being sent.' };
+    }
+    case 'train_search': case 'train_book': {
+      const when = a.date ? new Date(a.date + 'T12:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+      if (a.action === 'train_search') { url = 'https://www.google.com/search?q=' + enc(`trains from ${a.from || ''} to ${a.to || ''} ${when} seat availability`); label = '🚆 ' + (a.from || '') + ' → ' + (a.to || ''); break; }
+      if (window.SaazNative) { url = 'app:' + enc('IRCTC Rail Connect'); label = '🚆 Book on IRCTC'; break; }
+      url = 'https://www.irctc.co.in/nget/train-search'; label = '🚆 Book on IRCTC'; break;
+    }
     case 'search_in_app': { const app = a.app || memo.app?.name || 'Google'; url = appSearchUrl(app, a.query || ''); label = '🔎 ' + (a.query || '') + ' · ' + app; memo.app = { name: app, at: Date.now() }; save('memo', memo); break; }
     case 'open_app': openedApp = true; memo.app = { name: a.query || '', at: Date.now() }; save('memo', memo); if (!window.SaazNative) throw new Error('Opening apps only works in the Android app.'); url = 'app:' + encodeURIComponent(a.query || ''); label = '📱 Open ' + (a.query || 'app'); break;
     case 'close_app': if (!window.SaazNative) throw new Error('Closing apps only works in the Android app.'); window.SaazNative.closeApp(a.query || ''); return { ok: true, note: 'Went to the home screen and stopped the app in the background. Android does not allow fully force-closing other apps.' };
@@ -565,6 +588,9 @@ CALLING / MESSAGING PEOPLE BY NAME: if the user message has a '(Contacts lookup 
 EMAIL: for 'any email from X', 'Imran ka mail padho', 'read my emails' use read_email (from = sender spellings incl. English). To read an email aloud or summarise it call read_email with open true. 'Read it aloud/padh ke sunao' = read the actual email text naturally (skip signatures, links, footers; if very long read the first part and ask to continue). 'Summarise' = 2-3 short spoken sentences with who, what and any action or date. To read messages or notifications use read_notifications and read them naturally (sender, then message; summarize if many). To reply to a message: say the reply you will send and ask 'Shall I send it?'; only after a clear yes call reply_message with confirmed true.
 Use the tools to manage to-dos and reminders (reminders ring as phone notifications even when Saaz is closed); for reminders compute the exact local datetime with the correct offset.
 For weather use get_weather (it knows the user's location). Use web search for news, prices, cricket scores, prayer times, nearby places and anything else current; include the user's city in local searches.
+CALLS: when a call is ringing and the user says 'call uthao', 'pick up', 'answer', use phone_action answer_call; 'kaat do', 'reject' = decline_call.
+VOICE NOTE: 'X ko voice message/voice note bhejo ...' = find_contact, say the exact words, ask 'भेज दूँ?', after yes phone_action voice_note with phone, text, confirmed true (it is sent in Saaz's voice).
+TRAINS: for 'koi train ticket khali hai?' ask (one short question) from where, to where and which date if any is missing. Then use web_search for trains on that route (names, times, running days) and tell the top 2-3 briefly, then call phone_action train_search to open live seat availability on screen and say 'seats screen pe dikh rahi hain'. Be honest: you cannot see live seat counts yourself unless the search results show them. For 'ticket book kar do' call phone_action train_book with from, to, date and tell the user to log in, pick the train and passengers; Saaz NEVER pays: the user always makes the payment himself.
 A "morning brief" = greeting, today's weather in their city, 3 top headlines (India + world), and their open to-dos and today's reminders.${personaRule()}`;
 }
 
@@ -1178,6 +1204,7 @@ const PERMS = [
   ['call', '📞', 'Phone calls', 'Place calls directly'],
   ['notifread', '📨', 'Read notifications', 'Read messages & new emails, reply to WhatsApp'],
   ['autosend', '✉️', 'Auto-send WhatsApp', 'Press Send for messages you confirm (Accessibility)'],
+  ['answer', '📲', 'Answer calls', 'Pick up calls when you say "call uthao"'],
   ['notifications', '🔔', 'Notifications', 'Reminders, timers and updates'],
   ['location', '📍', 'Location', 'Weather and nearby answers'],
   ['popup', '🪟', 'Display over other apps', 'Pop up when you say "Saaz"'],
@@ -1192,7 +1219,7 @@ function renderPerms() {
   const st = permState(); box.innerHTML = '';
   let missing = 0;
   for (const [k, icon, title, why] of PERMS) {
-    if (st[k] === undefined && k === 'autosend') continue; // older app build
+    if (st[k] === undefined && (k === 'autosend' || k === 'answer')) continue; // older app build
     const ok = st[k] !== false; if (!ok) missing++;
     const row = document.createElement('div'); row.className = 'perm' + (ok ? ' ok' : '');
     row.innerHTML = `<span class="pi">${icon}</span><span class="pt"><b>${title}</b><small>${why}</small></span>`;
@@ -1280,6 +1307,22 @@ window.saazResume = checkWebUpdate;
 
 $('#contact-test').onclick = () => { const q = $('#contact-q').value.trim(); if (!q) return; try { searchContacts(q); } catch (e) { $('#contact-diag').textContent = e.message; } };
 renderContactDiag();
+
+window.saazVoiceNote = st => { if (st === 'ok') toast('🎙️ Voice note sent'); else { toast('⚠️ ' + st); logStop('voice note: ' + st); } };
+window.saazVoiceMatch = w => {
+  const el = $('#vm-status'); if (!el) return;
+  if (w.startsWith('enroll:')) {
+    const k = w.slice(7);
+    el.textContent = k === 'done' ? '✓ Saaz learned your voice. Voice match is on.' : k === 'nomodel' ? 'Voice match needs the latest app build.' : `Good! Say "Saaz" ${k} more time${k === '1' ? '' : 's'}…`;
+    if (k === 'done') { $('#set-vm').checked = true; settings.voiceMatch = true; save('settings', settings); window.SaazNative?.setVoiceMatch?.(true, +($('#set-vm-level').value || 0.45)); }
+  } else { el.textContent = 'Last check: ' + w; logStop('voice match: ' + w); }
+};
+if ($('#vm-enroll')) {
+  $('#vm-enroll').onclick = () => { if (!window.SaazNative?.startVoiceEnroll) { $('#vm-status').textContent = 'Needs the latest Saaz app.'; return; } window.SaazNative.setWake?.(true); window.SaazNative.startVoiceEnroll(); $('#vm-status').textContent = 'Close settings and say "Saaz" clearly 4 times, a few seconds apart…'; };
+  $('#set-vm').checked = !!settings.voiceMatch; $('#set-vm-level').value = settings.voiceMatchMin || '0.45';
+  const vmSave = () => { settings.voiceMatch = $('#set-vm').checked; settings.voiceMatchMin = $('#set-vm-level').value; save('settings', settings); window.SaazNative?.setVoiceMatch?.(settings.voiceMatch, +settings.voiceMatchMin); };
+  $('#set-vm').onchange = vmSave; $('#set-vm-level').onchange = vmSave;
+}
 
 // ---------- start ----------
 updateLocation(); setInterval(() => updateLocation(), 20 * 60 * 1000);
