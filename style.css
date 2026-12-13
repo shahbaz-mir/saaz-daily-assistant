@@ -577,3 +577,65 @@ body.home-dark #ask-cam{color:#d9cfc9}
 /* Voice only on Home: no reply/heard text on screen (it stays in the Chat tab); only action buttons show */
 #v-reply,#v-heard{display:none!important}
 #v-card:has(#v-actions:empty){display:none!important}
+
+/* ===== Neo dark: one sharp, glowing look everywhere (Settings, Chat, Tasks) ===== */
+:root{--bg:#08080c;--card:#121117;--card2:#17151d;--line:#ffffff14;--fg:#f6eee8;--muted:#9d938d;--accent:#ff8a4c;--accent2:#ffb07a;--glow:0 0 10px #ff7a3a66,0 0 22px #ff7a3a26;--head:"Sora","Plus Jakarta Sans",system-ui,sans-serif}
+html,body{background:#08080c!important;color:var(--fg)}
+#view-chat,#view-tasks{background:radial-gradient(ellipse 90% 30% at 50% 0%,#1a0f12,transparent),#08080c!important;color:var(--fg)}
+#view-chat .topbar h1,#view-tasks .topbar h1,#view-chat .topbar .title,#view-tasks .topbar .title,.topbar h1,.topbar h2{font-family:var(--head);color:#fff3ea;text-shadow:var(--glow);letter-spacing:-.3px}
+.iconbtn,.avatar{background:#ffffff0b!important;border:1px solid #ffffff1c!important;color:#ffc39f!important;box-shadow:none!important}
+.card,#view-chat .card,#view-tasks .card{background:linear-gradient(180deg,#15131a,#111016)!important;border:1px solid #ffffff12!important;box-shadow:0 0 0 1px #ff7a3a08,0 10px 30px #0008!important;color:var(--fg)}
+.card h2,.card h3,.card b,.card strong{color:#fff3ea}
+.card small,.card p,.hint{color:var(--muted)!important}
+/* chips / quick actions */
+#view-chat button:not(.tab):not(.iconbtn):not(#send):not(.pill){background:#ffffff0a;border-color:#ffffff18;color:#f6eee8}
+/* chat bubbles */
+.msg{font-family:"Plus Jakarta Sans",system-ui,sans-serif;font-size:15.5px;line-height:1.5;letter-spacing:.1px}
+.msg.user{background:linear-gradient(135deg,#ff9a5a,#ea580c)!important;color:#fff!important;border:0!important;box-shadow:0 0 16px #ff7a3a55,0 6px 18px #ea580c33!important;text-shadow:0 1px 0 #0002}
+.msg.bot{background:#15131b!important;border:1px solid #ff7a3a2e!important;color:#fbefe6!important;box-shadow:0 0 18px #ff7a3a14,inset 0 1px 0 #ffffff0a!important;text-shadow:0 0 8px #ffb07a22}
+.msg.note{color:#a39891!important}
+/* inputs */
+input,select,textarea,label input:not([type=checkbox]),label select{background:#0f0e13!important;border:1px solid #ffffff1a!important;color:#f6eee8!important}
+input:focus,select:focus,textarea:focus{outline:none;border-color:#ff8a4c!important;box-shadow:0 0 0 3px #ff7a3a26,0 0 14px #ff7a3a33!important}
+input::placeholder,textarea::placeholder{color:#7d7470!important}
+/* Settings drawer */
+.drawer,#view-settings{background:radial-gradient(ellipse 100% 26% at 30% 0%,#1d1013,transparent),#0a090d!important;color:var(--fg)}
+.dhead h2{font-family:var(--head)!important;color:#fff3ea!important;text-shadow:var(--glow);letter-spacing:-.6px!important}
+.dhead .iconbtn{background:#ffffff0d!important;color:#ffc39f!important}
+#view-settings .drow,.drow{background:linear-gradient(180deg,#15131a,#111016)!important;border:1px solid #ffffff10!important;box-shadow:0 8px 24px #0007!important}
+#view-settings .drow b,.drow b,#view-settings .card .drow b{font-family:var(--head)!important;font-weight:600!important;color:#fff3ea!important;letter-spacing:-.1px;text-shadow:0 0 10px #ff9a5a33}
+#view-settings .drow small,.drow small,#view-settings .card .drow small{color:#a2978f!important}
+.drow em{color:#ff9a5a!important;text-shadow:0 0 8px #ff7a3a88}
+.drow:active{border-color:#ff7a3a55!important;box-shadow:0 0 18px #ff7a3a33!important}
+#view-settings label,#view-settings .field-title,#view-settings h3{color:#f3e7de}
+#view-settings .dpage small,#view-settings .dpage .hint{color:#9d938d!important}
+.dcard,.dprofile,#view-settings .dtop{background:linear-gradient(135deg,#1c1116,#14101a)!important;border:1px solid #ff7a3a33!important;box-shadow:0 0 22px #ff7a3a1f!important}
+.dcard b,.dprofile b,#view-settings .dtop b{font-family:var(--head);color:#fff3ea!important;text-shadow:var(--glow)}
+.pill{background:#ffffff0d!important;color:#ffc39f!important;border:1px solid #ffffff1c!important}
+.perm{border-color:#ffffff12!important}
+/* bottom nav always dark */
+#bottom-nav{background:#0d0c11ee!important;border-top:1px solid #ffffff12!important;box-shadow:none!important}
+#bottom-nav .tab{color:#8f8686!important}#bottom-nav .tab.active{color:#ff935d!important;background:#ff7a3a14!important;border-color:#ff7a3a33!important}
+#bottom-nav .tab b{font-family:var(--head);font-weight:600}
+#bottom-nav .tab.active b{text-shadow:0 0 10px #ff7a3a99}
+.hcard{background:linear-gradient(180deg,#15131a,#111016)!important;border:1px solid #ffffff12!important;box-shadow:0 10px 30px #0008!important;color:var(--fg)}
+.hhead b{font-family:var(--head);font-weight:650;color:#fff3ea!important;text-shadow:0 0 12px #ff9a5a40}
+.hhead button{color:#ffb07a!important;text-shadow:0 0 8px #ff7a3a88}
+.hhead button:active{background:#ffffff10!important}
+#h-sched-list,#h-task-list{color:#a2978f}
+.suggest button{background:#121117!important;border:1px solid #ffffff14!important;color:#f3e7de!important;box-shadow:none!important;font-family:var(--head);font-weight:500}
+.suggest button i{background:#ffffff0a!important}
+label.wake{background:#121117!important;border:1px solid #ffffff14!important;color:#d8ccc4!important}
+label.wake b{color:#ffb07a}
+label.wake .sw{background:#3a3438}
+#chat-today{border-color:#ffffff22!important}
+#bottom-nav .tab.active::before{display:none!important}
+#bottom-nav .tab.active{background:#ff7a3a14!important;border:1px solid #ff7a3a33!important;border-radius:16px}
+#bottom-nav .tab.active b{color:#ff935d!important}
+.tab.active .ti .d{stroke:#fff}
+.tab-pill{background:#ff7a3a14!important;border:1px solid #ff7a3a33!important;box-shadow:0 0 16px #ff7a3a22!important}
+#bottom-nav .tab.active{background:none!important;border:0!important}
+#view-tasks ul li,#view-tasks ul .empty,#view-tasks ul{color:#f3e7de}
+#view-tasks ul li{background:linear-gradient(180deg,#15131a,#111016)!important;border:1px solid #ffffff12!important;box-shadow:0 8px 24px #0007!important}
+#view-tasks ul li.empty,#view-tasks ul li small{color:#9d938d!important}
+#view-tasks h2{font-family:var(--head);color:#ffb07a!important;text-shadow:0 0 10px #ff7a3a55;letter-spacing:2px}
