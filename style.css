@@ -574,3 +574,6 @@ body.home-dark #ask-cam{color:#d9cfc9}
 .home-wake i{width:8px;height:8px;border-radius:50%;background:#34d399;box-shadow:0 0 8px #34d399}
 .home-wake.off{border-color:#ffffff22;background:#ffffff08;color:#9b928d}
 .home-wake.off i{background:#6b6461;box-shadow:none}
+/* Voice only on Home: no reply/heard text on screen (it stays in the Chat tab); only action buttons show */
+#v-reply,#v-heard{display:none!important}
+#v-card:has(#v-actions:empty){display:none!important}

@@ -2006,7 +2006,7 @@ async function voiceAsk(text) {
   setMode('thinking'); $('#v-reply').textContent = ''; $('#v-actions').innerHTML = ''; $('#view-voice').classList.remove('has-reply');
   addMsg('user', text); const bubble = addMsg('bot', '…');
   lapStart(); if (camStream) try { camShot = camFrame($('#cam-video')); } catch {} // the picture he pointed at; the camera stays live
-  const filler = setTimeout(() => { if (mode === 'thinking') sayFiller(); }, 1400);
+  const filler = setTimeout(() => { if (mode === 'thinking') sayFiller(); }, 1000);
   const reply = await Promise.race([askAny(text, t => setMode('thinking', t)), new Promise(res => setTimeout(() => res('__slow__'), 45000))]).then(r => {
     if (r !== '__slow__') return r; busy = false; logStop('reply took over 45s, gave up'); return 'Sorry boss, jawab aane me bahut der ho gayi. Ek baar phir bolo.'; });
   clearTimeout(filler); lap('reply ready');
