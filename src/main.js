@@ -1916,7 +1916,7 @@ let followTries = 0, appFollow = false;
 window.saazNativeEnd = () => {
   clearTimeout(listenWatch);
   if (mode !== 'listening') return;
-  if (inConversation && followTries < ((camStream || camFrozen) ? 20 : 3)) { followTries++; listenCommand(true); return; } // stay in the conversation a bit longer (until silence)
+  if (inConversation && followTries < ((camStream || camFrozen) ? 20 : 6)) { followTries++; setMode('listening', 'Anything else?'); setTimeout(() => { if (inConversation && mode === 'listening') listenCommand(true); }, 250); return; } // stay in the conversation a bit longer (until silence)
   logStop('follow-up ended after silence');
   inConversation = false; backToIdle();
 };
