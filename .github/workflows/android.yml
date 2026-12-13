@@ -64,7 +64,7 @@ jobs:
         if: github.event_name != 'schedule'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          VER=$(gh api repos/k2-fsa/sherpa-onnx/releases/latest --jq .tag_name)
+          VER=$(gh api 'repos/k2-fsa/sherpa-onnx/releases?per_page=40' --jq '[.[] | select(.tag_name|test("^v[0-9]")) | select(any(.assets[]; .name|test("-android\\.tar\\.bz2$")))][0].tag_name')
           echo "sherpa-onnx $VER"
           curl -fsSL -o sherpa.tar.bz2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/$VER/sherpa-onnx-$VER-android.tar.bz2"
           mkdir sherpa && tar xjf sherpa.tar.bz2 -C sherpa
