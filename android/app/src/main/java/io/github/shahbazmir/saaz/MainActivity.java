@@ -521,6 +521,7 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> openExternal(url));
             return "reading";
         }
+        @JavascriptInterface public void setCamOpen(boolean on) { WakeService.camOpen = on; }
         @JavascriptInterface public void setDriving(boolean on) { Prefs.setDriving(MainActivity.this, on); }
         @JavascriptInterface public boolean drivingOn() { return Prefs.driving(MainActivity.this); }
         /** Bank / UPI SMS since a time (needs the SMS permission). Kept on the phone; only the matching texts are returned. */

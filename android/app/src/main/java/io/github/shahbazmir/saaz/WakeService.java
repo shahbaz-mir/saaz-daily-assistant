@@ -122,8 +122,9 @@ public class WakeService extends Service implements RecognitionListener {
 
     // During a phone or WhatsApp call the call owns the mic; give it back and start listening again when the call ends.
     private boolean callPaused = false;
+    static volatile boolean camOpen = false; // Saaz's own camera (WebView) can switch the audio mode; that is not a call
     private boolean inCall() {
-        try { int m = getSystemService(AudioManager.class).getMode(); return m == AudioManager.MODE_IN_CALL || m == AudioManager.MODE_IN_COMMUNICATION; }
+        try { int m = getSystemService(AudioManager.class).getMode(); return m == AudioManager.MODE_IN_CALL || (m == AudioManager.MODE_IN_COMMUNICATION && !camOpen); }
         catch (Exception e) { return false; }
     }
     private final Runnable callWatch = new Runnable() { @Override public void run() {
@@ -214,7 +215,7 @@ public class WakeService extends Service implements RecognitionListener {
                 JSONObject w = words.getJSONObject(k);
                 if (WAKE.matcher(w.optString("word")).find()) best = Math.max(best, w.optDouble("conf", 0));
             }
-            double need = Prefs.wakeConf(this);
+            double need = camOpen ? Math.min(Prefs.wakeConf(this), 0.6) : Prefs.wakeConf(this); // camera on: wake even on a soft "Saaz"
             if (!fin && Prefs.voiceMatch(this) && Prefs.voiceprint(this) != null) return; // voice match needs the finished phrase
             if (!fin) { // wake while he is still talking when "Saaz" is already very clear (no wait for the pause)
                 if (best < Math.max(need, 0.9)) return;

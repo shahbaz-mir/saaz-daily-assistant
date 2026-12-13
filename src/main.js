@@ -637,6 +637,7 @@ async function openCam() {
   if (window.SaazNative && permState().camera === false) { camWanted = true; $('#cam-status').textContent = 'Camera permission do: Allow dabao'; window.SaazNative.requestPerm('camera'); throw new Error('Saaz needs the camera permission. I asked for it: tap Allow and the camera opens by itself.'); }
   if (window.SaazNative && permState().camera === undefined) { box.classList.remove('show'); throw new Error('The camera needs the latest Saaz app: Settings > About > Check for updates.'); }
   if (!navigator.mediaDevices?.getUserMedia) { box.classList.remove('show'); throw new Error('This phone browser cannot open the camera here.'); }
+  window.SaazNative?.setCamOpen?.(true);
   const want = settings.camFront ? 'user' : 'environment';
   try { camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: want }, width: { ideal: 960 } }, audio: false }); }
   catch (e) {
@@ -650,7 +651,9 @@ async function openCam() {
   loadFaceApi().catch(() => {}); // warm up face models while he points the camera
   return v;
 }
-function closeCam() { camStream?.getTracks().forEach(t => t.stop()); camStream = null; $('#cam')?.classList.remove('show'); }
+function closeCam() { camStream?.getTracks().forEach(t => t.stop()); camStream = null; $('#cam')?.classList.remove('show'); window.SaazNative?.setCamOpen?.(false); }
+// While the camera is open, just talk: no wake word needed.
+function camListen() { if (!camStream || mode === 'speaking' || mode === 'thinking' || mode === 'listening') return; inConversation = true; followTries = 0; listenCommand(true); }
 function camFrame(v) {
   const c = document.createElement('canvas'), k = Math.min(1, 768 / (v.videoWidth || 768));
   c.width = Math.round((v.videoWidth || 640) * k); c.height = Math.round((v.videoHeight || 480) * k);
@@ -709,7 +712,7 @@ async function cameraTool({ action, question = '', name = '' }) {
   return { seen: ans || 'Could not see clearly.', recognised: [...new Set(known)], unknown_faces: unknown.length, how_to_answer: 'Say this description (you may shorten it). Never name people who are not in recognised.' };
 }
 // Camera button and "camera kholo" open the live preview right away (no AI call).
-function camButton(front) { if (front !== undefined) { settings.camFront = front; save('settings', settings); } if (camStream && front !== undefined) closeCam(); openCam().then(() => { $('#cam-status').textContent = 'Bolo "Saaz, ye kya hai?" ya 👁 dabao'; }).catch(e => toast(e.message)); }
+function camButton(front) { if (front !== undefined) { settings.camFront = front; save('settings', settings); } if (camStream && front !== undefined) closeCam(); openCam().then(() => { $('#cam-status').textContent = 'Bas bolo: "ye kya hai?" ya 👁 dabao'; camListen(); }).catch(e => toast(e.message)); }
 document.addEventListener('click', e => {
   if (e.target.closest('#ask-cam')) { camStream ? closeCam() : camButton(); return; }
   if (e.target.closest('#cam-look')) { cameraTool({ action: 'look', question: '', name: '' }).then(r => { const t = r.seen || r.note || ''; if (t) { $('#v-reply').textContent = t; speak(t); } }).catch(err => toast(err.message)); return; }
@@ -1794,7 +1797,7 @@ let followTries = 0, appFollow = false;
 window.saazNativeEnd = () => {
   clearTimeout(listenWatch);
   if (mode !== 'listening') return;
-  if (inConversation && followTries < (appFollow ? 2 : 1)) { followTries++; listenCommand(true); return; } // stay in the conversation a bit longer (until silence)
+  if (inConversation && followTries < (camStream ? 6 : appFollow ? 2 : 1)) { followTries++; listenCommand(true); return; } // stay in the conversation a bit longer (until silence)
   logStop('follow-up ended after silence');
   inConversation = false; backToIdle();
 };
