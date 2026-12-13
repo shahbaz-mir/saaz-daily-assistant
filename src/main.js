@@ -173,7 +173,7 @@ function fillSettings() {
   $('#set-autoloc').checked = settings.autoLoc !== false; $('#loc-now').textContent = geo?.city ? '📍 ' + geo.city + (geo.region ? ', ' + geo.region : '') : '';
   $('#set-wake-strict').value = settings.wakeStrict || '0.8'; $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Sulafat'; $('#set-vibe').value = settings.vibe || 'coach'; renderVoicePicker(); $('#set-elkey').value = settings.elKey || ''; $('#el-desc').value = settings.elDesc || EL_DESC; elStatus(); $('#set-off-speed').value = settings.offSpeed || '1'; $('#set-cartoon-engine').value = settings.cartoonEngine || 'auto'; $('#set-cartoon-kid').value = settings.cartoonKid || 'girl'; indicFill(); $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
   $('#set-provider').value = settings.provider; $('#set-gkey').value = settings.geminiKey; $('#set-qkey').value = settings.groqKey || ''; showProvider();
-  $('#set-key').value = settings.key; $('#set-name').value = settings.name; $('#set-city').value = settings.city;
+  $('#set-key').value = settings.key; $('#set-name').value = settings.name; $('#set-city').value = settings.city; if ($('#set-passengers')) $('#set-passengers').value = settings.passengers || '';
   $('#set-model').value = settings.model; $('#set-speak').checked = settings.speak; $('#set-lang').value = settings.lang;
 }
 function phoneVoices() {
@@ -465,7 +465,7 @@ function showProvider() {
 $('#set-provider').onchange = showProvider;
 $('#save-settings').onclick = async () => {
   const gk = $('#set-gkey').value.trim();
-  settings = { ...settings, wakeStrict: $('#set-wake-strict').value, bindaas: $('#set-bindaas').checked, autoLoc: $('#set-autoloc').checked, voiceMode: $('#set-voice-mode').value, geminiVoice: $('#set-gvoice').value, vibe: $('#set-vibe').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, provider: $('#set-provider').value, groqKey: $('#set-qkey').value.trim(), geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
+  settings = { ...settings, passengers: ($('#set-passengers')?.value || '').trim(), wakeStrict: $('#set-wake-strict').value, bindaas: $('#set-bindaas').checked, autoLoc: $('#set-autoloc').checked, voiceMode: $('#set-voice-mode').value, geminiVoice: $('#set-gvoice').value, vibe: $('#set-vibe').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, provider: $('#set-provider').value, groqKey: $('#set-qkey').value.trim(), geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
     model: $('#set-model').value, speak: $('#set-speak').checked, lang: $('#set-lang').value };
   save('settings', settings); client = null; updateLocation(true); window.SaazNative?.setWakeStrict?.(+settings.wakeStrict || 0.8);
   $('#settings-msg').textContent = 'Saved.';
@@ -912,7 +912,12 @@ function phoneAction(a) {
     case 'train_search': case 'train_book': {
       const when = a.date ? new Date(a.date + 'T12:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
       if (a.action === 'train_search') { url = 'https://www.google.com/search?q=' + enc(`trains from ${a.from || ''} to ${a.to || ''} ${when} seat availability`); label = '🚆 ' + (a.from || '') + ' → ' + (a.to || ''); break; }
-      if (window.SaazNative) { url = 'app:' + enc('IRCTC Rail Connect'); label = '🚆 Book on IRCTC'; break; }
+      if (window.SaazNative) {
+        const pax = (settings.passengers || '').trim();
+        addMsg('note', `🚆 IRCTC booking\nFrom: ${a.from || '?'}  →  To: ${a.to || '?'}\nDate: ${when || '?'}${a.query ? '\nTrain / class: ' + a.query : ''}\n${pax ? 'Passengers:\n' + pax : 'Passengers: add them in Settings > Profile'}\nYou fill the form and pay yourself.`);
+        pendingActions.push({ url: 'app:' + enc('IRCTC Rail Connect'), label: '🚆 Book on IRCTC' });
+        return { ok: true, opened: 'IRCTC Rail Connect', passengers: pax || 'none saved', note: 'IRCTC is opening. The trip and passenger details are shown in Saaz chat. In ONE or two short sentences tell him: IRCTC khul raha hai, from/to/date and passenger names (if saved), he fills the form himself, Saaz never fills it automatically and never pays. If no passengers are saved, tell him to add them in Settings > Profile.' };
+      }
       url = 'https://www.irctc.co.in/nget/train-search'; label = '🚆 Book on IRCTC'; break;
     }
     case 'search_in_app': { const app = a.app || memo.app?.name || 'Google'; url = appSearchUrl(app, a.query || ''); label = '🔎 ' + (a.query || '') + ' · ' + app; memo.app = { name: app, at: Date.now() }; save('memo', memo); break; }
@@ -1119,7 +1124,7 @@ HONESTY: never claim an ability you do not have (jokes in Bindaas mode are fine,
 For weather use get_weather (it knows the user's location). Use web search for news, prices, cricket scores, prayer times, nearby places and anything else current; include the user's city in local searches.
 CALLS: when a call is ringing and the user says 'call uthao', 'pick up', 'answer', use phone_action answer_call; 'kaat do', 'reject' = decline_call.
 VOICE NOTE: 'X ko voice message/voice note bhejo ...' = find_contact, say the exact words, ask 'भेज दूँ?', after yes phone_action voice_note with phone, text, confirmed true (it is sent in Saaz's voice).
-TRAINS: for 'koi train ticket khali hai?' ask (one short question) from where, to where and which date if any is missing. Then call train_seats (station codes, date) and SAY the live status per class for the best 2-3 trains (e.g. 'Rajdhani 3AC me 24 seat khali, Sleeper me waiting 35'). Before calling it say nothing long; it takes a few seconds. If train_seats fails, use web_search for trains on that route and call phone_action train_search to open availability on screen. Never invent seat numbers. For 'ticket book kar do' call phone_action train_book with from, to, date and tell the user to log in, pick the train and passengers; Saaz NEVER pays: the user always makes the payment himself.
+TRAINS: for 'koi train ticket khali hai?' ask (one short question) from where, to where and which date if any is missing. Then call train_seats (station codes, date) and SAY the live status per class for the best 2-3 trains (e.g. 'Rajdhani 3AC me 24 seat khali, Sleeper me waiting 35'). Before calling it say nothing long; it takes a few seconds. If train_seats fails, use web_search for trains on that route and call phone_action train_search to open availability on screen. Never invent seat numbers. For 'ticket book kar do' call phone_action train_book with from, to, date (and query = train and class if known). Saaz opens IRCTC and shows the details; the user fills the form himself (Saaz never auto-fills IRCTC, their rules forbid automation) and Saaz NEVER pays: the user always makes the payment himself.
 A "morning brief" = greeting, today's weather in their city, 3 top headlines (India + world), and their open to-dos and today's reminders.${personaRule()}`;
 }
 
