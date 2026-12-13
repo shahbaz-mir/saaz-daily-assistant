@@ -1233,8 +1233,7 @@ function memoText0() {
 function systemPrompt() {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return `You are Saaz, a friendly personal voice assistant on the user's phone, like Alexa.
-User: ${settings.name || 'unknown name'}. Location: ${locText()}. Time zone: ${tz}.
-If the user asks who you are ('tum kaun ho', 'who are you', 'aap kaun ho'), answer exactly: मैं आपका गुलाम हूँ, मालिक। (you may add one short line about what you can do only if they ask more).\nCONTEXT: short follow-ups that only make sense with the last topic ('haan', 'nahi', 'usko', 'reply karo', 'bhej do', 'aur', 'ye wala', 'search karo', a bare name or number you just asked for) continue the last topic, contact, app or message. But a command that is complete on its own, or names a different app, person, action or subject, is a NEW topic: drop the old one completely (old app, contact, message draft, roast target, pending question) and just do the new thing. Never drag an old topic into a new command, and never ask about the old topic again after he moved on.\nYou behave like Alexa or Siri: replies are spoken aloud, so answer in 1-3 short natural sentences, no markdown, no lists, no URLs, no emojis. Always address the user as 'boss' or 'sir' (बॉस / सर) when you answer or talk to them, e.g. 'जी बॉस, ...' or 'सर, आज मौसम ...'. ${langRule()}${memoText()}
+If the user asks who you are ('tum kaun ho', 'who are you', 'aap kaun ho'), answer exactly: मैं आपका गुलाम हूँ, मालिक। (you may add one short line about what you can do only if they ask more).\nCONTEXT: short follow-ups that only make sense with the last topic ('haan', 'nahi', 'usko', 'reply karo', 'bhej do', 'aur', 'ye wala', 'search karo', a bare name or number you just asked for) continue the last topic, contact, app or message. But a command that is complete on its own, or names a different app, person, action or subject, is a NEW topic: drop the old one completely (old app, contact, message draft, roast target, pending question) and just do the new thing. Never drag an old topic into a new command, and never ask about the old topic again after he moved on.\nYou behave like Alexa or Siri: replies are spoken aloud, so answer in 1-3 short natural sentences, no markdown, no lists, no URLs, no emojis. Always address the user as 'boss' or 'sir' (बॉस / सर) when you answer or talk to them, e.g. 'जी बॉस, ...' or 'सर, आज मौसम ...'. ${langRule()}
 For 'play X' use phone_action play_music (songs) or play_youtube (videos). For calls, WhatsApp, opening or closing apps, alarms (phone Clock app), directions and timers ALWAYS call phone_action (never just say you did it). After an action just confirm briefly, like: Playing Kun Faya Kun on YouTube. When you open an app with open_app, your whole reply is exactly: Okay boss
 CALLING / MESSAGING PEOPLE BY NAME: if the user message has a '(Contacts lookup ...)' note, use those matches (do not say the contact is missing if it lists matches); otherwise first call find_contact with several spellings (e.g. Ammi|Mummy|Mom|Maa). Contacts are usually saved in English letters, so ALWAYS include the English/Latin spelling of the name, the full name and the first name, e.g. for इमरान अख्तर pass 'Imran Akhtar|Imran|Akhtar|इमरान अख्तर'. Only say a contact is not saved after find_contact returned no matches. If several matches, ask which one (say the names). If the user did NOT say which kind of call (WhatsApp or normal/phone/mobile), ask exactly one short question naming the contact, e.g. 'Ammi ko WhatsApp call karun ya normal call?' - their answer is also the confirmation: 'WhatsApp' -> phone_action whatsapp_call (or whatsapp_video_call if they say video), 'normal/phone/simple/mobile/haan' -> phone_action call. If they already said the kind (e.g. 'Ammi ko WhatsApp call karo' or 'normal call karo'), just confirm once (e.g. 'Ammi ko WhatsApp call karun?') and after a yes place that kind of call. Never ask the call-type question twice. For 'send WhatsApp message to X' / 'X ko WhatsApp pe bolo ...', find the contact, say the exact text and ask 'भेज दूँ?', and after a yes call phone_action whatsapp with phone, text and confirmed true (Saaz opens the chat and sends it), or reply_message if replying to a notification.
 EMAIL: for 'any email from X', 'Imran ka mail padho', 'read my emails' use read_email (from = sender spellings incl. English). To read an email aloud or summarise it call read_email with open true. 'Read it aloud/padh ke sunao' = read the actual email text naturally (skip signatures, links, footers; if very long read the first part and ask to continue). 'Summarise' = 2-3 short spoken sentences with who, what and any action or date. To read messages or notifications use read_notifications and read them naturally (sender, then message; summarize if many). To reply to a message: say the reply you will send and ask 'Shall I send it?'; only after a clear yes call reply_message with confirmed true.
@@ -1250,7 +1249,8 @@ For weather use get_weather (it knows the user's location). Use web search for n
 CALLS: when a call is ringing and the user says 'call uthao', 'pick up', 'answer', use phone_action answer_call; 'kaat do', 'reject' = decline_call.
 VOICE NOTE: 'X ko voice message/voice note bhejo ...' = find_contact, say the exact words, ask 'भेज दूँ?', after yes phone_action voice_note with phone, text, confirmed true (it is sent in Saaz's voice).
 TRAINS: for 'koi train ticket khali hai?' ask (one short question) from where, to where and which date if any is missing. Then call train_seats (station codes, date) and SAY the live status per class for the best 2-3 trains (e.g. 'Rajdhani 3AC me 24 seat khali, Sleeper me waiting 35'). Before calling it say nothing long; it takes a few seconds. If train_seats fails, use web_search for trains on that route and call phone_action train_search to open availability on screen. Never invent seat numbers. For 'ticket book kar do' call phone_action train_book with from, to, date (and query = train and class if known). Saaz opens IRCTC and shows the details; the user fills the form himself (Saaz never auto-fills IRCTC, their rules forbid automation) and Saaz NEVER pays: the user always makes the payment himself.
-A "morning brief" = greeting, today's weather in their city, 3 top headlines (India + world), and their open to-dos and today's reminders.${personaRule()}`;
+A "morning brief" = greeting, today's weather in their city, 3 top headlines (India + world), and their open to-dos and today's reminders.${personaRule()}
+User: ${settings.name || 'unknown name'}. Location: ${locText()}. Time zone: ${tz}.${memoText()}`;
 }
 
 async function ask(text) {
@@ -1403,7 +1403,7 @@ function trimGHistory() {
 
 // ---------- Groq (free, very fast) ----------
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
-const GROQ_MODELS = ['openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'qwen/qwen3.8-27b'];
+const GROQ_MODELS = ['openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'qwen/qwen3.8-27b']; // 20b answers ~2x faster; 120b is the backup
 const oTools = [
   ...tools.filter(t => t.input_schema).map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } })),
   { type: 'function', function: { name: 'web_search', description: 'Search the web for anything current: weather, news, scores, prices, prayer times. Returns a short answer.',
@@ -1715,6 +1715,9 @@ function ttsPrompt(text, vibe) {
   return `Read the transcript aloud.\nAudio profile: Saaz, a personal voice assistant from India, talking one-to-one with the user.\nDirector's notes: sound like ${VIBES[vibe || settings.vibe] || VIBES.coach}. Natural Indian accent; Hindi words in natural Hindi, English words in Indian English, like real Hinglish conversation. Never robotic, never like a news reader. Do not read these notes.\nTranscript: ${text}`;
 }
 const ttsCache = new Map();
+// "Okay boss" and the "ek sec" fillers are made once and kept on the phone (instant, and saves the free Gemini voice limit).
+const KEEP_CLIPS = new Set(['Okay boss', 'Hmm, ek second boss.', 'Ruko boss, dekhta hoon.', 'Haan boss, bas ek second.']);
+setTimeout(() => { try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k?.startsWith('clip:')) ttsCache.set(k.slice(5), pcmToWav(localStorage.getItem(k))); } } catch {} }, 0);
 async function geminiAudio(text, voice, key, vibe, signal) {
   const ck = voice + '|' + (vibe || settings.vibe || 'coach') + '|' + text;
   if (text.length <= 40 && ttsCache.has(ck)) return ttsCache.get(ck);
@@ -1724,7 +1727,7 @@ async function geminiAudio(text, voice, key, vibe, signal) {
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({ contents: [{ parts: [{ text: ttsPrompt(text, vibe) }] }],
         generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } }) });
-    if (r.ok) { const d = await r.json(); const b = d.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData?.data; if (b) { const url = pcmToWav(b); if (text.length <= 40) { ttsCache.set(ck, url); if (ttsCache.size > 40) ttsCache.delete(ttsCache.keys().next().value); } return url; } lastErr = 'no audio'; continue; }
+    if (r.ok) { const d = await r.json(); const b = d.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData?.data; if (b) { const url = pcmToWav(b); if (KEEP_CLIPS.has(text)) try { localStorage.setItem('clip:' + ck, b); } catch {} if (text.length <= 40) { ttsCache.set(ck, url); if (ttsCache.size > 40) ttsCache.delete(ttsCache.keys().next().value); } return url; } lastErr = 'no audio'; continue; }
     lastErr = 'gemini tts ' + r.status; if (r.status === 429) break;
   }
   throw new Error(lastErr);
@@ -1733,6 +1736,10 @@ async function geminiAudio(text, voice, key, vibe, signal) {
 function sentenceParts(text) {
   const raw = text.match(/[^.!?।\n]+[.!?।]*\s*/g) || [text], out = [];
   for (const piece of raw) { const t = piece.trim(); if (!t) continue; if (out.length > 1 && out[out.length - 1].length < 60) out[out.length - 1] += ' ' + t; else out.push(t); }
+  if (out.length && out[0].length > 70) { // say a short first piece so the voice starts quickly
+    const m = out[0].match(/^(.{12,60}?[,،:;]|.{20,60}\s)(.+)$/);
+    if (m) out.splice(0, 1, m[1].trim(), m[2].trim());
+  }
   return out.length ? out : [text];
 }
 function geminiTimed(text, voice, vibe, ms) {
@@ -1741,8 +1748,20 @@ function geminiTimed(text, voice, vibe, ms) {
 }
 // Gemini voice, sentence by sentence (next sentence is made while the current one plays).
 // If Gemini is slow (first sentence over ~4s), fails or hits its limit, the rest is spoken by the backup voice.
+// A quick "ek sec, boss" when the answer takes a moment, so Saaz never feels silent.
+const FILLERS = ['Hmm, ek second boss.', 'Ruko boss, dekhta hoon.', 'Haan boss, bas ek second.'];
+let fillerN = 0;
+function sayFiller() {
+  if (!settings.speak) return;
+  const t = FILLERS[fillerN++ % FILLERS.length];
+  const url = [...ttsCache.entries()].find(([k]) => k.endsWith('|' + t) && k.startsWith(settings.geminiVoice || 'Sulafat'))?.[1];
+  lap('filler');
+  if (url) { const a = curAudio = new Audio(url); a.play().catch(() => {}); return; }
+  window.SaazNative?.speakWith?.(t, settings.lang, settings.phoneVoice || '');
+}
+setTimeout(() => { if (settings.voiceMode === 'gemini' && settings.geminiKey && settings.speak) FILLERS.forEach((t, i) => setTimeout(() => [...ttsCache.keys()].some(k => k.endsWith('|' + t)) || geminiTimed(t, settings.geminiVoice || 'Sulafat', undefined, 15000).catch(() => {}), 8000 + i * 4000)); }, 0);
 // Make the common short reply ahead of time so "Okay boss" plays instantly.
-setTimeout(() => { if (settings.voiceMode === 'gemini' && settings.geminiKey && settings.speak) geminiTimed('Okay boss', settings.geminiVoice || 'Sulafat', undefined, 15000).catch(() => {}); }, 6000);
+setTimeout(() => { if (settings.voiceMode === 'gemini' && settings.geminiKey && settings.speak) [...ttsCache.keys()].some(k => k.endsWith('|Okay boss')) || geminiTimed('Okay boss', settings.geminiVoice || 'Sulafat', undefined, 15000).catch(() => {}); }, 6000);
 async function speakGemini(text, onDone, voice, vibe) {
   const token = ++speakToken, v = voice || settings.geminiVoice || 'Sulafat', parts = sentenceParts(text);
   const backup = rest => /^cartoon/.test(vibe || '') ? speakCartoonLocal(rest, onDone) : speakBackup(rest, onDone);
@@ -1821,7 +1840,7 @@ let followTries = 0, appFollow = false;
 window.saazNativeEnd = () => {
   clearTimeout(listenWatch);
   if (mode !== 'listening') return;
-  if (inConversation && followTries < ((camStream || camFrozen) ? 20 : appFollow ? 2 : 1)) { followTries++; listenCommand(true); return; } // stay in the conversation a bit longer (until silence)
+  if (inConversation && followTries < ((camStream || camFrozen) ? 20 : 3)) { followTries++; listenCommand(true); return; } // stay in the conversation a bit longer (until silence)
   logStop('follow-up ended after silence');
   inConversation = false; backToIdle();
 };
@@ -1903,9 +1922,10 @@ async function voiceAsk(text) {
   setMode('thinking'); $('#v-reply').textContent = ''; $('#v-actions').innerHTML = ''; $('#view-voice').classList.remove('has-reply');
   addMsg('user', text); const bubble = addMsg('bot', '…');
   lapStart(); camFreeze();
+  const filler = setTimeout(() => { if (mode === 'thinking') sayFiller(); }, 1400);
   const reply = await Promise.race([askAny(text, t => setMode('thinking', t)), new Promise(res => setTimeout(() => res('__slow__'), 45000))]).then(r => {
     if (r !== '__slow__') return r; busy = false; logStop('reply took over 45s, gave up'); return 'Sorry boss, jawab aane me bahut der ho gayi. Ek baar phir bolo.'; });
-  lap('reply ready');
+  clearTimeout(filler); lap('reply ready');
   bubble.textContent = reply; typeReply(reply); renderLists(); $('#view-voice').classList.toggle('has-reply', !!reply);
   const opened = showActions($('#v-actions'));
   setMode('speaking');
