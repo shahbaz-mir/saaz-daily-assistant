@@ -51,9 +51,9 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         web = new WebView(this);
-        web.setBackgroundColor(Color.parseColor("#0F172A"));
+        web.setBackgroundColor(Color.parseColor("#FBF6F1"));
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(Color.parseColor("#0F172A"));
+        root.setBackgroundColor(Color.parseColor("#FBF6F1"));
         root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
         fitToScreen(root);
@@ -110,8 +110,9 @@ public class MainActivity extends Activity {
     /** Keep the app between the status bar, notch, navigation bar and keyboard on every Android version. */
     @SuppressWarnings("deprecation")
     private void fitToScreen(View root) {
-        getWindow().setStatusBarColor(Color.parseColor("#0F172A"));
-        getWindow().setNavigationBarColor(Color.parseColor("#0F172A"));
+        getWindow().setStatusBarColor(Color.parseColor("#FBF6F1"));
+        if (Build.VERSION.SDK_INT >= 26) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        getWindow().setNavigationBarColor(Color.parseColor("#FFFDFB"));
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         else root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
         root.setOnApplyWindowInsetsListener((v, insets) -> {

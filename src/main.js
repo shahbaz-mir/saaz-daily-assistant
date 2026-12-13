@@ -165,6 +165,21 @@ function renderLists() {
     li.querySelector('button').onclick = () => { window.SaazNative?.cancelReminder?.(r.id); reminders = reminders.filter(x => x !== r); save('reminders', reminders); renderLists(); };
     rl.append(li);
   }
+  renderHome();
+}
+function renderHome() {
+  const now = new Date(), h = now.getHours();
+  $('#h-date').textContent = now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' });
+  $('#h-greet').textContent = (h < 5 ? 'Good night,' : h < 12 ? 'Good morning,' : h < 17 ? 'Good afternoon,' : 'Good evening,');
+  $('#h-name').textContent = (settings.name || 'Boss').split(' ')[0];
+  $('#avatar').textContent = (settings.name || 'S')[0].toUpperCase();
+  const today = reminders.filter(r => !r.fired && new Date(r.at).toDateString() === now.toDateString()).sort((a, b) => a.at.localeCompare(b.at));
+  const sl = $('#h-sched-list'); sl.innerHTML = '';
+  if (!today.length) sl.innerHTML = '<p class="hempty">Aaj ka koi plan nahi. Bolo: "Saaz, 5 baje yaad dilana"</p>';
+  today.slice(0, 4).forEach((r, i) => { const d = document.createElement('div'); d.className = 'hrow'; d.innerHTML = `<span class="htime"></span><span class="hbar" style="--c:${['#ea580c', '#f59e0b', '#f43f5e', '#fb923c'][i % 4]}"></span><span class="htext"></span>`; d.querySelector('.htime').textContent = new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); d.querySelector('.htext').textContent = r.text; sl.append(d); });
+  const open = tasks.filter(t => !t.done), tl = $('#h-task-list'); tl.innerHTML = '';
+  if (!open.length) tl.innerHTML = '<p class="hempty">Sab kaam ho gaye! Bolo: "list me doodh lena add karo"</p>';
+  open.slice(0, 4).forEach(t => { const d = document.createElement('label'); d.className = 'hrow htask'; d.innerHTML = '<input type="checkbox"><span class="hcheck"></span><span class="htext"></span>'; d.querySelector('.htext').textContent = t.text; d.querySelector('input').onchange = () => { t.done = true; save('tasks', tasks); d.classList.add('gone'); setTimeout(renderLists, 350); }; tl.append(d); });
 }
 
 // Check reminders every 20s while the app is open.
@@ -582,7 +597,7 @@ function systemPrompt() {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   return `You are Saaz, a friendly personal voice assistant on the user's phone, like Alexa.
 User: ${settings.name || 'unknown name'}. Location: ${locText()}. Time zone: ${tz}.
-Treat the chat as ONE ongoing conversation: short follow-ups ('haan', 'usko', 'reply karo', 'bhej do', 'aur', 'ye wala') always continue the last topic, contact, app or message; never forget or restart it unless the user changes topic.\nYou behave like Alexa or Siri: replies are spoken aloud, so answer in 1-3 short natural sentences, no markdown, no lists, no URLs, no emojis. Always address the user as 'boss' or 'sir' (बॉस / सर) when you answer or talk to them, e.g. 'जी बॉस, ...' or 'सर, आज मौसम ...'. ${langRule()}${memoText()}
+If the user asks who you are ('tum kaun ho', 'who are you', 'aap kaun ho'), answer exactly: मैं आपका गुलाम हूँ, मालिक। (you may add one short line about what you can do only if they ask more).\nTreat the chat as ONE ongoing conversation: short follow-ups ('haan', 'usko', 'reply karo', 'bhej do', 'aur', 'ye wala') always continue the last topic, contact, app or message; never forget or restart it unless the user changes topic.\nYou behave like Alexa or Siri: replies are spoken aloud, so answer in 1-3 short natural sentences, no markdown, no lists, no URLs, no emojis. Always address the user as 'boss' or 'sir' (बॉस / सर) when you answer or talk to them, e.g. 'जी बॉस, ...' or 'सर, आज मौसम ...'. ${langRule()}${memoText()}
 For 'play X' use phone_action play_music (songs) or play_youtube (videos). For calls, WhatsApp, opening or closing apps, alarms (phone Clock app), directions and timers ALWAYS call phone_action (never just say you did it). After an action just confirm briefly, like: Playing Kun Faya Kun on YouTube. When you open an app with open_app, your whole reply is exactly: Okay boss
 CALLING / MESSAGING PEOPLE BY NAME: if the user message has a '(Contacts lookup ...)' note, use those matches (do not say the contact is missing if it lists matches); otherwise first call find_contact with several spellings (e.g. Ammi|Mummy|Mom|Maa). Contacts are usually saved in English letters, so ALWAYS include the English/Latin spelling of the name, the full name and the first name, e.g. for इमरान अख्तर pass 'Imran Akhtar|Imran|Akhtar|इमरान अख्तर'. Only say a contact is not saved after find_contact returned no matches. If several matches, ask which one (say the names). If the user did NOT say which kind of call (WhatsApp or normal/phone/mobile), ask exactly one short question naming the contact, e.g. 'Ammi ko WhatsApp call karun ya normal call?' - their answer is also the confirmation: 'WhatsApp' -> phone_action whatsapp_call (or whatsapp_video_call if they say video), 'normal/phone/simple/mobile/haan' -> phone_action call. If they already said the kind (e.g. 'Ammi ko WhatsApp call karo' or 'normal call karo'), just confirm once (e.g. 'Ammi ko WhatsApp call karun?') and after a yes place that kind of call. Never ask the call-type question twice. For 'send WhatsApp message to X' / 'X ko WhatsApp pe bolo ...', find the contact, say the exact text and ask 'भेज दूँ?', and after a yes call phone_action whatsapp with phone, text and confirmed true (Saaz opens the chat and sends it), or reply_message if replying to a notification.
 EMAIL: for 'any email from X', 'Imran ka mail padho', 'read my emails' use read_email (from = sender spellings incl. English). To read an email aloud or summarise it call read_email with open true. 'Read it aloud/padh ke sunao' = read the actual email text naturally (skip signatures, links, footers; if very long read the first part and ask to continue). 'Summarise' = 2-3 short spoken sentences with who, what and any action or date. To read messages or notifications use read_notifications and read them naturally (sender, then message; summarize if many). To reply to a message: say the reply you will send and ask 'Shall I send it?'; only after a clear yes call reply_message with confirmed true.
@@ -1113,7 +1128,7 @@ async function voiceAsk(text) {
   setMode('thinking'); $('#v-reply').textContent = ''; $('#v-actions').innerHTML = ''; $('#view-voice').classList.remove('has-reply');
   addMsg('user', text); const bubble = addMsg('bot', '…');
   const reply = await askAny(text, t => setMode('thinking', t));
-  bubble.textContent = reply; $('#v-reply').textContent = reply; $('#view-voice').classList.toggle('has-reply', !!reply);
+  bubble.textContent = reply; $('#v-reply').textContent = reply; renderLists(); $('#view-voice').classList.toggle('has-reply', !!reply);
   const opened = showActions($('#v-actions'));
   setMode('speaking');
   NATIVE?.idle(); // listen for "stop" or "Saaz" while talking
@@ -1133,9 +1148,9 @@ orb.prepend(orbCanvas);
 const octx = orbCanvas.getContext('2d');
 let level = 0, levelTarget = 0, analyser = null, anaData = null;
 window.saazNativeRms = v => { levelTarget = Math.max(0, Math.min(1, (v + 2) / 10)); };
-const PALETTES = {
-  idle: ['#38bdf8', '#6366f1', '#22d3ee'], wake: ['#a78bfa', '#6366f1', '#38bdf8'],
-  listening: ['#22d3ee', '#38bdf8', '#34d399'], thinking: ['#a78bfa', '#f472b6', '#38bdf8'], speaking: ['#38bdf8', '#f472b6', '#a78bfa'],
+const PALETTES = { // warm Saaz colours
+  idle: ['#fb923c', '#f43f5e', '#fbbf24'], wake: ['#fdba74', '#fb7185', '#f59e0b'],
+  listening: ['#f97316', '#ef4444', '#facc15'], thinking: ['#f472b6', '#fb923c', '#f59e0b'], speaking: ['#ea580c', '#f43f5e', '#fbbf24'],
 };
 function sizeOrb() {
   const w = orb.offsetWidth, dpr = Math.min(2, devicePixelRatio || 1);
@@ -1155,7 +1170,7 @@ function blob(cx, cy, R, t, seed, amp, color) {
     i ? octx.lineTo(x, y) : octx.moveTo(x, y);
   }
   const g = octx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.1, cx, cy, R * 1.2);
-  g.addColorStop(0, '#ffffff55'); g.addColorStop(0.3, color + 'bb'); g.addColorStop(1, color + '00');
+  g.addColorStop(0, '#fff7ed'); g.addColorStop(0.35, color + 'cc'); g.addColorStop(1, color + '10');
   octx.fillStyle = g; octx.fill();
 }
 let lastFrame = 0;
@@ -1177,7 +1192,7 @@ function drawOrb(ts) {
   const glow = octx.createRadialGradient(c, c, R * 0.5, c, c, R * 1.7);
   glow.addColorStop(0, pal[0] + '55'); glow.addColorStop(1, pal[0] + '00');
   octx.fillStyle = glow; octx.fillRect(0, 0, W, W);
-  octx.globalCompositeOperation = 'lighter';
+  octx.globalCompositeOperation = 'multiply';
   blob(c, c, R * (1 + level * 0.12), t * speed, 0, amp, pal[1]);
   blob(c, c, R * 0.92 * (1 + level * 0.18), t * speed * 1.2, 2.1, amp * 1.2, pal[0]);
   blob(c, c, R * 0.8 * (1 + level * 0.25), t * speed * 0.9, 4.2, amp * 1.4, pal[2]);
@@ -1323,6 +1338,15 @@ if ($('#vm-enroll')) {
   const vmSave = () => { settings.voiceMatch = $('#set-vm').checked; settings.voiceMatchMin = $('#set-vm-level').value; save('settings', settings); window.SaazNative?.setVoiceMatch?.(settings.voiceMatch, +settings.voiceMatchMin); };
   $('#set-vm').onchange = vmSave; $('#set-vm-level').onchange = vmSave;
 }
+
+// ---------- home ask bar ----------
+$('#ask-bar').onsubmit = e => { e.preventDefault(); const t = $('#ask-input').value.trim(); if (!t) { orb.click(); return; } $('#ask-input').value = ''; $('#ask-input').blur(); if (mode === 'thinking') return; $('#v-heard').textContent = '“' + t + '”'; voiceAsk(t); };
+$('#ask-mic').onclick = () => orb.click();
+$('#ask-plus').onclick = () => $('.suggest').scrollIntoView({ behavior: 'smooth', block: 'center' });
+$('#h-sched-go').onclick = () => $('#tab-tasks').click();
+$('#h-task-add').onclick = () => { $('#ask-input').value = 'Add to my list: '; $('#ask-input').focus(); };
+$('#avatar').onclick = () => openSettings('you');
+setInterval(renderHome, 60 * 1000);
 
 // ---------- start ----------
 updateLocation(); setInterval(() => updateLocation(), 20 * 60 * 1000);
