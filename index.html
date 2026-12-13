@@ -7,19 +7,20 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Saaz – Daily Assistant</title>
 <link rel="manifest" href="manifest.json">
-<link rel="icon" href="icon.svg">
-<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main>
   <!-- VOICE -->
   <section id="view-voice" class="view active">
-    <div class="topbar"><span class="brand">Saaz</span><span id="v-badge" class="badge"></span></div>
+    <div class="topbar"><button class="iconbtn menu-btn" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h11M4 17h16"/></svg></button><span class="brand">Saaz</span><span id="v-badge" class="badge"></span></div>
     <div class="voice-center">
       <div id="orb-wrap"><button id="orb" aria-label="Talk to Saaz"></button></div>
       <p id="v-status">Tap the circle and speak</p>
       <p id="v-heard"></p>
+      <label class="wake"><input id="wake" type="checkbox"><span class="sw"></span><span id="wake-label">Hey <b>"Saaz"</b> se jagao</span></label>
     </div>
     <div class="voice-bottom">
       <div id="v-card"><p id="v-reply"></p><div id="v-actions"></div></div>
@@ -34,13 +35,12 @@
         <button data-q="Read my new messages"><i>📨</i>Messages</button>
         <button data-q="What are my reminders?"><i>📝</i>Reminders</button>
       </div>
-      <label class="wake"><input id="wake" type="checkbox"><span id="wake-label">Wake word: say <b>"Saaz"</b> (while the app is open)</span></label>
     </div>
   </section>
 
   <!-- CHAT -->
   <section id="view-chat" class="view">
-    <div class="topbar"><span class="brand">Chat</span></div>
+    <div class="topbar"><button class="iconbtn menu-btn" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h11M4 17h16"/></svg></button><span class="brand">Chat</span><span></span></div>
     <div id="messages"></div>
     <div id="quick">
       <button data-q="Give me my morning brief">Morning brief</button>
@@ -56,24 +56,42 @@
 
   <!-- TASKS -->
   <section id="view-tasks" class="view scroll">
-    <div class="topbar"><span class="brand">Tasks</span></div>
+    <div class="topbar"><button class="iconbtn menu-btn" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h11M4 17h16"/></svg></button><span class="brand">Tasks</span><span></span></div>
     <h2>To-dos</h2>
     <ul id="task-list"></ul>
     <h2>Reminders</h2>
     <ul id="reminder-list"></ul>
   </section>
 
-  <!-- SETTINGS -->
-  <section id="view-settings" class="view scroll">
-    <div class="topbar"><span class="brand">Settings</span></div>
-    <div class="card">
-      <h3>You</h3>
+  <!-- SETTINGS (side drawer) -->
+</main>
+<div id="scrim"></div>
+<aside id="view-settings" class="drawer" aria-label="Settings">
+  <header class="dhead">
+    <button id="d-back" class="iconbtn" type="button" aria-label="Back">‹</button>
+    <h2 id="d-title">Settings</h2>
+    <button id="d-close" class="iconbtn" type="button" aria-label="Close">✕</button>
+  </header>
+  <div class="dbody">
+        <div class="dpage active" data-page="home">
+          <div class="dprofile"><div class="dlogo">Saaz</div><div><b id="d-name">Your Saaz</b><small id="d-ver">Personal assistant</small></div></div>
+          <button class="drow" type="button" data-go="you"><i>👤</i><span><b>Profile &amp; location</b><small>Name, city, auto location</small></span><em>›</em></button>
+          <button class="drow" type="button" data-go="ai"><i>🧠</i><span><b>AI brain</b><small>Groq, Gemini or Claude and keys</small></span><em>›</em></button>
+          <button class="drow" type="button" data-go="voice"><i>🗣️</i><span><b>Voice &amp; language</b><small>Hindi, voice style, wake word, Bindaas</small></span><em>›</em></button>
+          <button class="drow" type="button" data-go="perms"><i>🔐</i><span><b>Permissions</b><small>Mic, contacts, calls, notifications</small></span><em>›</em></button>
+          <button class="drow" type="button" data-go="check"><i>🩺</i><span><b>Check &amp; fix</b><small>Test contact names, speech log</small></span><em>›</em></button>
+          <button class="drow" type="button" data-go="about"><i>✨</i><span><b>About &amp; updates</b><small>Version, updates, clear chat</small></span><em>›</em></button>
+        </div>
+        <div class="dpage" data-page="you">
+          <div class="card">
       <label>Your name <input id="set-name"></label>
       <label class="row"><input id="set-autoloc" type="checkbox" checked> Use my location automatically <small id="loc-now"></small></label>
       <label>City (used if location is off) <input id="set-city" placeholder="e.g. Srinagar"></label>
-    </div>
-    <div class="card">
-      <h3>AI brain</h3>
+    
+          </div>
+        </div>
+        <div class="dpage" data-page="ai">
+          <div class="card">
       <label>Provider
         <select id="set-provider">
           <option value="groq">Groq (free, fastest)</option>
@@ -100,9 +118,11 @@
           </select>
         </label>
       </div>
-    </div>
-    <div class="card">
-      <h3>Voice</h3>
+    
+          </div>
+        </div>
+        <div class="dpage" data-page="voice">
+          <div class="card">
       <label class="row"><input id="set-speak" type="checkbox" checked> Speak replies out loud</label>
       <label class="row"><input id="set-bindaas" type="checkbox"> 😎 Bindaas mode <small>(casual desi friend, slang and gaali in banter; off by default)</small></label>
       <label>Language (Saaz listens and replies in this)
@@ -153,31 +173,39 @@
         <select id="set-phone-voice"><option value="">Best available</option></select>
       </label>
       <button id="test-voice" class="secondary" type="button">▶ Test voice</button>
-    </div>
-    <div class="card" id="perm-card" style="display:none">
-      <h3>Permissions</h3>
+    
+          </div>
+        </div>
+        <div class="dpage" data-page="perms">
+          <div class="card" id="perm-card" style="display:none">
       <p id="perm-summary" class="hint"></p>
       <div id="perm-list"></div>
       <button id="perm-all" class="btn-grad" type="button">Allow everything</button>
-    </div>
-    <div class="card">
-      <h3>Contacts &amp; speech check</h3>
+    
+          </div>
+          <p class="hint center" id="perm-web">Permissions are managed by the Android app.</p>
+        </div>
+        <div class="dpage" data-page="check">
+          <div class="card">
       <p class="hint" id="contact-diag" style="white-space:pre-line"></p>
       <p class="hint" id="stop-log">Speech log: nothing yet</p>
       <div class="row"><input id="contact-q" placeholder="Type a name, e.g. Imran Akhtar or इमरान"><button id="contact-test" class="secondary" type="button">Test</button></div>
-    </div>
-        <div class="card">
-      <h3>About & updates</h3>
+    
+          </div>
+        </div>
+        <div class="dpage" data-page="about">
+          <div class="card">
       <p class="hint" id="ver-text">Saaz web version</p>
       <button id="check-update" class="secondary" type="button">🔄 Check for updates</button>
       <p class="hint center" id="update-msg"></p>
-    </div>
-    <button id="save-settings">Save</button>
-    <p id="settings-msg" class="hint center"></p>
-    <button id="notif-btn" class="secondary">Allow reminder notifications</button>
-    <button id="clear-chat" class="secondary">Clear chat history</button>
-  </section>
-</main>
+    
+      <button id="notif-btn" class="secondary">Allow reminder notifications</button>
+      <button id="clear-chat" class="secondary">Clear chat history</button>
+          </div>
+        </div>
+  </div>
+  <div class="dfoot"><button id="save-settings">Save</button><p id="settings-msg" class="hint center"></p></div>
+</aside>
 
 <div id="setup">
   <div class="sheet">

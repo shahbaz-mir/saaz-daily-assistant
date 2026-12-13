@@ -38,7 +38,7 @@
 
     <application
         android:label="Saaz"
-        android:icon="@drawable/ic_saaz"
+        android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"
         android:roundIcon="@drawable/ic_saaz"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:usesCleartextTraffic="false">

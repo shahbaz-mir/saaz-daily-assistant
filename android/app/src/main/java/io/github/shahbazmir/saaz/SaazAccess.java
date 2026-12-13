@@ -14,6 +14,8 @@ import java.util.List;
 public class SaazAccess extends AccessibilityService {
     static volatile long sendUntil = 0;
     static volatile boolean backToSaaz = true;
+    static volatile long captureUntil = 0;
+    private long lastMailEvent = 0;
     private final Handler h = new Handler(Looper.getMainLooper());
 
     static boolean enabled(Context c) {
@@ -23,7 +25,37 @@ public class SaazAccess extends AccessibilityService {
 
     static void armSend() { sendUntil = System.currentTimeMillis() + 20_000; }
 
+    static void armCapture() { captureUntil = System.currentTimeMillis() + 12_000; }
+
+    private final Runnable doCapture = new Runnable() { public void run() {
+        if (System.currentTimeMillis() > captureUntil) return;
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null || String.valueOf(root.getPackageName()).startsWith("com.whatsapp")) return;
+        StringBuilder sb = new StringBuilder();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        collect(root, sb, seen, 0);
+        if (sb.length() < 40) return; // still loading
+        captureUntil = 0;
+        MainActivity m = MainActivity.inst;
+        if (m != null) m.js("window.saazCaptured && window.saazCaptured(" + org.json.JSONObject.quote(sb.length() > 6000 ? sb.substring(0, 6000) : sb.toString()) + ")");
+        Intent i = new Intent(SaazAccess.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        try { startActivity(i); } catch (Exception ignored) {}
+    } };
+
+    private static void collect(AccessibilityNodeInfo n, StringBuilder sb, java.util.Set<String> seen, int depth) {
+        if (n == null || depth > 40 || sb.length() > 7000) return;
+        if (n.isVisibleToUser()) {
+            CharSequence t = n.getText();
+            if (t != null) { String s = t.toString().trim(); if (s.length() > 1 && seen.add(s)) sb.append(s).append('\n'); }
+        }
+        for (int i = 0; i < n.getChildCount(); i++) collect(n.getChild(i), sb, seen, depth + 1);
+    }
+
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
+        if (System.currentTimeMillis() < captureUntil && e.getPackageName() != null && !String.valueOf(e.getPackageName()).startsWith("com.whatsapp")) {
+            h.removeCallbacks(doCapture); h.postDelayed(doCapture, 1500); // read once the email finished loading
+            return;
+        }
         if (System.currentTimeMillis() > sendUntil) return;
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return;

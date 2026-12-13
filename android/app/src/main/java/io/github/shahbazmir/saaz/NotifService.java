@@ -33,10 +33,55 @@ public class NotifService extends NotificationListenerService {
     @Override public void onNotificationPosted(StatusBarNotification sbn) { keep(sbn); }
     @Override public void onNotificationRemoved(StatusBarNotification sbn) { synchronized (recent) { recent.remove(sbn.getKey()); } }
 
+    static final String[] MAIL = {"com.google.android.gm", "com.microsoft.office.outlook", "com.yahoo.mobile.client.android.mail", "ch.protonmail.android", "com.samsung.android.email.provider", "com.zoho.mail", "me.bluemail.mail", "com.android.email"};
+    static boolean isMail(String pkg) { for (String m : MAIL) if (m.equals(pkg)) return true; return false; }
+
+    /** Remember emails even after their notification is cleared (kept on the phone, last 80). */
+    private void archiveMail(StatusBarNotification sbn) {
+        try {
+            Bundle e = sbn.getNotification().extras;
+            CharSequence title = e.getCharSequence(Notification.EXTRA_TITLE), text = e.getCharSequence(Notification.EXTRA_TEXT),
+                    big = e.getCharSequence(Notification.EXTRA_BIG_TEXT), sub = e.getCharSequence(Notification.EXTRA_SUB_TEXT);
+            if (title == null) return;
+            JSONObject o = new JSONObject().put("id", sbn.getKey()).put("app", label(this, sbn.getPackageName())).put("pkg", sbn.getPackageName())
+                    .put("from", title.toString()).put("subject", text == null ? "" : text.toString())
+                    .put("text", big == null ? (text == null ? "" : text.toString()) : big.toString())
+                    .put("account", sub == null ? "" : sub.toString()).put("time", sbn.getPostTime());
+            android.content.SharedPreferences sp = getSharedPreferences("saaz_mail", 0);
+            JSONArray old = new JSONArray(sp.getString("list", "[]")), out = new JSONArray();
+            out.put(o);
+            for (int i = 0; i < old.length() && out.length() < 80; i++) {
+                JSONObject x = old.getJSONObject(i);
+                if (!x.optString("id").equals(o.optString("id")) || x.optLong("time") != o.optLong("time")) out.put(x);
+            }
+            sp.edit().putString("list", out.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    /** Emails newest first; from = optional sender words (any spelling list separated by |). */
+    static String emails(Context c, String from) {
+        JSONArray out = new JSONArray();
+        try {
+            JSONArray all = new JSONArray(c.getSharedPreferences("saaz_mail", 0).getString("list", "[]"));
+            String[] qs = (from == null ? "" : from.toLowerCase(Locale.ROOT)).split("[|,]");
+            for (int i = 0; i < all.length() && out.length() < 15; i++) {
+                JSONObject x = all.getJSONObject(i);
+                String hay = (x.optString("from") + " " + x.optString("text")).toLowerCase(Locale.ROOT);
+                boolean ok = from == null || from.trim().isEmpty();
+                for (String q : qs) { q = q.trim(); if (q.length() >= 2 && hay.contains(q)) ok = true; }
+                if (!ok) continue;
+                boolean active; synchronized (recent) { active = recent.containsKey(x.optString("id")); }
+                out.put(x.put("can_open", active));
+            }
+        } catch (Exception ignored) {}
+        return out.toString();
+    }
+
     private void keep(StatusBarNotification sbn) {
         if (sbn.getPackageName().equals(getPackageName()) || sbn.isOngoing()) return;
         Notification n = sbn.getNotification();
         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
+        if (isMail(sbn.getPackageName())) archiveMail(sbn);
         synchronized (recent) {
             recent.remove(sbn.getKey());
             recent.put(sbn.getKey(), sbn);

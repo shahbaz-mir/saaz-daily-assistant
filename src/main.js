@@ -28,8 +28,36 @@ function showTab(name) {
   $('#view-' + name).classList.add('active');
   if (name === 'tasks') renderLists();
 }
+// ---------- settings side drawer with category pages ----------
+const PAGE_TITLES = { home: 'Settings', you: 'Profile & location', ai: 'AI brain', voice: 'Voice & language', perms: 'Permissions', check: 'Check & fix', about: 'About & updates' };
+let drawerPage = 'home';
+function goPage(name) {
+  drawerPage = name;
+  document.querySelectorAll('.dpage').forEach(p => p.classList.toggle('active', p.dataset.page === name));
+  $('#view-settings').classList.toggle('sub', name !== 'home');
+  $('#d-title').textContent = PAGE_TITLES[name] || 'Settings';
+  $('#settings-msg').textContent = '';
+  if (name === 'perms') renderPerms?.();
+  if (name === 'check') renderContactDiag?.();
+}
+function openSettings(page = 'home') {
+  if (!document.body.classList.contains('drawer-open')) { document.body.classList.add('drawer-open'); window.history.pushState({ drawer: 1 }, ''); }
+  $('#d-name').textContent = settings.name ? settings.name + ' ka Saaz' : 'Your Saaz';
+  goPage(page);
+}
+function closeSettings(fromPop) {
+  if (!document.body.classList.contains('drawer-open')) return;
+  document.body.classList.remove('drawer-open');
+  if (!fromPop && window.history.state?.drawer) window.history.back();
+}
+document.querySelectorAll('.drow').forEach(b => b.onclick = () => goPage(b.dataset.go));
+document.querySelectorAll('.menu-btn').forEach(b => b.onclick = () => openSettings());
+$('#d-back').onclick = () => goPage('home');
+$('#d-close').onclick = () => closeSettings();
+$('#scrim').onclick = () => closeSettings();
 // Phone back button: go back to the Voice screen (and close pop-up sheets) instead of leaving the app.
-for (const name of ['voice', 'chat', 'tasks', 'settings']) {
+$('#tab-settings').onclick = () => openSettings();
+for (const name of ['voice', 'chat', 'tasks']) {
   $('#tab-' + name).onclick = () => {
     if (name === curTab) return;
     if (name === 'voice') { if (window.history.state?.tab) window.history.back(); else showTab('voice'); return; }
@@ -38,6 +66,7 @@ for (const name of ['voice', 'chat', 'tasks', 'settings']) {
   };
 }
 addEventListener('popstate', e => {
+  if (document.body.classList.contains('drawer-open')) { if (drawerPage !== 'home') { goPage('home'); window.history.pushState({ drawer: 1 }, ''); } else closeSettings(true); return; }
   for (const id of ['#guide', '#setup']) { const el = $(id); if (el?.classList.contains('show')) { el.classList.remove('show'); if (e.state?.tab) return; } }
   showTab(e.state?.tab || 'voice');
 });
@@ -91,7 +120,7 @@ function showProvider() {
 $('#set-provider').onchange = showProvider;
 $('#save-settings').onclick = async () => {
   const gk = $('#set-gkey').value.trim();
-  settings = { ...settings, bindaas: $('#set-bindaas').checked, autoLoc: $('#set-autoloc').checked, voiceMode: $('#set-voice-mode').value, geminiVoice: $('#set-gvoice').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, provider: $('#set-provider').value, groqKey: $('#set-qkey').value.trim(), geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
+  settings = { ...settings, wakeStrict: $('#set-wake-strict').value, bindaas: $('#set-bindaas').checked, autoLoc: $('#set-autoloc').checked, voiceMode: $('#set-voice-mode').value, geminiVoice: $('#set-gvoice').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, provider: $('#set-provider').value, groqKey: $('#set-qkey').value.trim(), geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
     model: $('#set-model').value, speak: $('#set-speak').checked, lang: $('#set-lang').value };
   save('settings', settings); client = null; updateLocation(true); window.SaazNative?.setWakeStrict?.(+settings.wakeStrict || 0.9);
   $('#settings-msg').textContent = 'Saved.';
@@ -104,7 +133,7 @@ $('#save-settings').onclick = async () => {
   const need = ({ groq: settings.groqKey, gemini: settings.geminiKey, claude: settings.key })[settings.provider];
   if (!need) { toast('Saved. Add your key to start.'); return; }
   toast('✓ Settings saved');
-  $('#tab-voice').click(); // back to the main screen
+  closeSettings(); $('#tab-voice').click(); // back to the main screen
 };
 $('#notif-btn').onclick = async () => {
   if (!('Notification' in window)) return ($('#settings-msg').textContent = 'This browser does not support notifications.');
@@ -173,6 +202,8 @@ const tools = [
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false } },
   { name: 'read_notifications', description: "Read the phone's recent notifications (messages, WhatsApp, new emails from Gmail, etc.), newest first. Optional app filter like WhatsApp or Gmail. Android app only.", strict: true,
     input_schema: { type: 'object', properties: { app: { type: 'string' } }, required: [], additionalProperties: false } },
+  { name: 'read_email', description: 'Find emails (Gmail, Outlook...) on the phone, newest first. from = sender name with spellings separated by | (e.g. "Imran|इमरान"), empty for all recent emails. open = true to open that email on the phone and get its FULL text (to read aloud or summarise). Android app only.', strict: true,
+    input_schema: { type: 'object', properties: { from: { type: 'string' }, open: { type: 'boolean' }, index: { type: 'number' } }, required: [], additionalProperties: false } },
   { name: 'open_notification', description: 'Open a notification (like tapping it), e.g. open the WhatsApp chat or email it came from. Use the id from read_notifications.', strict: true,
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false } },
   { name: 'reply_message', description: 'Reply to a message notification (WhatsApp, Telegram, SMS) by its id from read_notifications. ONLY call this after you read the exact reply back to the user and they clearly said yes / send it; set confirmed true.', strict: true,
@@ -189,6 +220,32 @@ const tools = [
   { type: 'web_search_20260318', name: 'web_search', max_uses: 5 },
 ];
 
+let captureWait = null;
+window.saazCaptured = t => { const f = captureWait; captureWait = null; f?.(t); };
+async function readEmail({ from = '', open = false, index = 0 }) {
+  const N = window.SaazNative;
+  if (!N?.notifications) throw new Error('Emails only work in the Android app.');
+  if (permState().notifread === false) { openSettings('perms'); askPerm('notifread'); throw new Error('Notification access is off (Saaz reads new emails from notifications). I opened the steps on screen.'); }
+  const qs = from ? contactQueries(from).join('|') : '';
+  let list;
+  if (N.emails) list = JSON.parse(N.emails(qs) || '[]');
+  else { // older app build: only emails still in the notification shade
+    list = JSON.parse(N.notifications('') || '[]').filter(n => /gmail|mail|outlook/i.test(n.app)).map(n => ({ id: n.id, app: n.app, from: n.title, subject: '', text: n.text, time: n.time, can_open: true }));
+    if (qs) { const ws = qs.toLowerCase().split('|').filter(w => w.length >= 2); list = list.filter(m => ws.some(w => (m.from + ' ' + m.text).toLowerCase().includes(w))); }
+  }
+  if (!list.length) return { emails: [], note: from ? `No email from "${from}" among the emails Saaz has seen. Saaz can only see emails that arrived as phone notifications since notification access was turned on.` : 'No emails seen yet. Saaz reads emails from Gmail/Outlook notifications.' };
+  memo.emails = list.slice(0, 5).map(m => ({ from: m.from, subject: (m.subject || '').slice(0, 60) })); memo.at = Date.now(); save('memo', memo);
+  const pick = list[Math.min(index || 0, list.length - 1)];
+  const brief = list.slice(0, 6).map(m => ({ from: m.from, subject: m.subject, preview: (m.text || '').slice(0, 300), time: new Date(m.time).toLocaleString(), account: m.account }));
+  if (!open) return { emails: brief };
+  if (!pick.can_open || !N.openEmailAndRead) return { email: { ...brief[Math.min(index || 0, brief.length - 1)], text: pick.text }, note: 'This is the text from the notification (the email itself can no longer be opened from here).' };
+  const r = N.openEmailAndRead(pick.id);
+  if (r === 'opened') return { email: { from: pick.from, subject: pick.subject, text: pick.text }, note: 'Opened the email on screen. Full text needs Settings > Permissions > Auto-send WhatsApp (accessibility) turned on; this is the notification text.' };
+  if (r !== 'reading') throw new Error(r);
+  const body = await new Promise(res => { captureWait = res; setTimeout(() => { if (captureWait === res) { captureWait = null; res(''); } }, 14000); });
+  $('#tab-voice').click();
+  return { email: { from: pick.from, subject: pick.subject, full_text: (body || pick.text).slice(0, 5000) }, note: body ? 'Full email text read from the screen (ignore buttons/menu words).' : 'Could not read the screen in time; this is the notification text.' };
+}
 function runTool(name, input) {
   switch (name) {
     case 'add_task': { const t = { id: uid(), text: input.text, done: false, created: new Date().toISOString() }; tasks.push(t); save('tasks', tasks); return { ok: true, task: t }; }
@@ -201,7 +258,7 @@ function runTool(name, input) {
     case 'phone_action': return phoneAction(input);
     case 'get_weather': return getWeather(input.place);
     case 'find_contact': {
-      if (window.SaazNative && !window.SaazNative.findContacts) { window.SaazNative.checkUpdate?.(); $('#tab-settings').click(); throw new Error('Your Saaz app is an older version without contacts. Tell the user: open Settings, tap Check for updates, then Install.'); }
+      if (window.SaazNative && !window.SaazNative.findContacts) { window.SaazNative.checkUpdate?.(); openSettings('about'); throw new Error('Your Saaz app is an older version without contacts. Tell the user: open Settings, tap Check for updates, then Install.'); }
       if (!window.SaazNative?.findContacts) throw new Error('Contacts only work in the Android app.');
       const { list, level } = searchContacts(input.name || '');
       if (list.length) { memo.at = Date.now(); memo.contact = list[0]; memo.contacts = list.slice(0, 4); save('memo', memo); }
@@ -211,11 +268,12 @@ function runTool(name, input) {
     }
     case 'read_notifications': {
       if (!window.SaazNative?.notifications) throw new Error('Reading notifications only works in the Android app.');
-      if (permState().notifread === false) { $('#tab-settings').click(); askPerm('notifread'); throw new Error('Notification access is off. I opened the steps on screen: follow them, then ask again.'); }
+      if (permState().notifread === false) { openSettings('perms'); askPerm('notifread'); throw new Error('Notification access is off. I opened the steps on screen: follow them, then ask again.'); }
       const list = JSON.parse(window.SaazNative.notifications(input.app || ''));
       memo.notifications = list.slice(0, 8).map(n => ({ id: n.id, app: n.app, from: n.title, text: (n.text || '').slice(0, 80), can_reply: n.can_reply })); memo.at = Date.now(); save('memo', memo);
       return { count: list.length, notifications: list.map(n => ({ ...n, time: new Date(n.time).toLocaleString() })) };
     }
+    case 'read_email': return readEmail(input);
     case 'open_notification': {
       if (!window.SaazNative?.openNotification) throw new Error('Opening notifications needs the latest app: Settings > Check for updates.');
       const r = window.SaazNative.openNotification(input.id);
@@ -504,7 +562,7 @@ User: ${settings.name || 'unknown name'}. Location: ${locText()}. Time zone: ${t
 Treat the chat as ONE ongoing conversation: short follow-ups ('haan', 'usko', 'reply karo', 'bhej do', 'aur', 'ye wala') always continue the last topic, contact, app or message; never forget or restart it unless the user changes topic.\nYou behave like Alexa or Siri: replies are spoken aloud, so answer in 1-3 short natural sentences, no markdown, no lists, no URLs, no emojis. Always address the user as 'boss' or 'sir' (बॉस / सर) when you answer or talk to them, e.g. 'जी बॉस, ...' or 'सर, आज मौसम ...'. ${langRule()}${memoText()}
 For 'play X' use phone_action play_music (songs) or play_youtube (videos). For calls, WhatsApp, opening or closing apps, alarms (phone Clock app), directions and timers ALWAYS call phone_action (never just say you did it). After an action just confirm briefly, like: Playing Kun Faya Kun on YouTube. When you open an app with open_app, your whole reply is exactly: Okay boss
 CALLING / MESSAGING PEOPLE BY NAME: if the user message has a '(Contacts lookup ...)' note, use those matches (do not say the contact is missing if it lists matches); otherwise first call find_contact with several spellings (e.g. Ammi|Mummy|Mom|Maa). Contacts are usually saved in English letters, so ALWAYS include the English/Latin spelling of the name, the full name and the first name, e.g. for इमरान अख्तर pass 'Imran Akhtar|Imran|Akhtar|इमरान अख्तर'. Only say a contact is not saved after find_contact returned no matches. If several matches, ask which one (say the names). If the user did NOT say which kind of call (WhatsApp or normal/phone/mobile), ask exactly one short question naming the contact, e.g. 'Ammi ko WhatsApp call karun ya normal call?' - their answer is also the confirmation: 'WhatsApp' -> phone_action whatsapp_call (or whatsapp_video_call if they say video), 'normal/phone/simple/mobile/haan' -> phone_action call. If they already said the kind (e.g. 'Ammi ko WhatsApp call karo' or 'normal call karo'), just confirm once (e.g. 'Ammi ko WhatsApp call karun?') and after a yes place that kind of call. Never ask the call-type question twice. For 'send WhatsApp message to X' / 'X ko WhatsApp pe bolo ...', find the contact, say the exact text and ask 'भेज दूँ?', and after a yes call phone_action whatsapp with phone, text and confirmed true (Saaz opens the chat and sends it), or reply_message if replying to a notification.
-To read messages, notifications or new emails use read_notifications and read them naturally (sender, then message; summarize if many). To reply to a message: say the reply you will send and ask 'Shall I send it?'; only after a clear yes call reply_message with confirmed true.
+EMAIL: for 'any email from X', 'Imran ka mail padho', 'read my emails' use read_email (from = sender spellings incl. English). To read an email aloud or summarise it call read_email with open true. 'Read it aloud/padh ke sunao' = read the actual email text naturally (skip signatures, links, footers; if very long read the first part and ask to continue). 'Summarise' = 2-3 short spoken sentences with who, what and any action or date. To read messages or notifications use read_notifications and read them naturally (sender, then message; summarize if many). To reply to a message: say the reply you will send and ask 'Shall I send it?'; only after a clear yes call reply_message with confirmed true.
 Use the tools to manage to-dos and reminders (reminders ring as phone notifications even when Saaz is closed); for reminders compute the exact local datetime with the correct offset.
 For weather use get_weather (it knows the user's location). Use web search for news, prices, cricket scores, prayer times, nearby places and anything else current; include the user's city in local searches.
 A "morning brief" = greeting, today's weather in their city, 3 top headlines (India + world), and their open to-dos and today's reminders.${personaRule()}`;
@@ -1026,10 +1084,10 @@ async function voiceAsk(text) {
   // Drop a leading wake word ("Saaz, what's the time"); if only the wake word was said, just listen.
   const w = text.match(WAKE);
   if (w && w.index < 3) { text = text.slice(w.index + w[0].length).replace(/^[\s,.!?]+/, '').trim(); if (!text) { listenCommand(); return; } }
-  setMode('thinking'); $('#v-reply').textContent = ''; $('#v-actions').innerHTML = '';
+  setMode('thinking'); $('#v-reply').textContent = ''; $('#v-actions').innerHTML = ''; $('#view-voice').classList.remove('has-reply');
   addMsg('user', text); const bubble = addMsg('bot', '…');
   const reply = await askAny(text, t => setMode('thinking', t));
-  bubble.textContent = reply; $('#v-reply').textContent = reply;
+  bubble.textContent = reply; $('#v-reply').textContent = reply; $('#view-voice').classList.toggle('has-reply', !!reply);
   const opened = showActions($('#v-actions'));
   setMode('speaking');
   NATIVE?.idle(); // listen for "stop" or "Saaz" while talking
@@ -1111,7 +1169,7 @@ $('#wake').onchange = () => { settings.wake = $('#wake').checked; save('settings
 document.addEventListener('visibilitychange', () => { if (NATIVE) return; if (document.hidden) { stopRec(); if (mode === 'wake' || mode === 'listening') setMode('idle'); } else if (mode === 'idle') backToIdle(); });
 $('#mic').onclick = () => { $('#tab-voice').click(); orb.click(); };
 if (!NATIVE && 'speechSynthesis' in window) speechSynthesis.getVoices();
-if (NATIVE) { document.body.classList.add('native'); $('#wake-label').innerHTML = 'Wake word: say <b>"Saaz"</b> anytime, even with the screen off'; }
+if (NATIVE) { document.body.classList.add('native'); $('#wake-label').innerHTML = 'Say <b>"Saaz"</b> anytime, even screen off'; }
 
 // ---------- one-tap permission setup (Android app) ----------
 const PERMS = [

@@ -34,6 +34,7 @@ public class MainActivity extends Activity {
     static final String APP_HOST = "shahbaz-mir.github.io";
 
     static boolean visible = false;
+    static MainActivity inst;
     static volatile TextToSpeech ttsRef;
     static boolean speakingNow() { TextToSpeech t = ttsRef; return t != null && t.isSpeaking(); }
     private WebView web;
@@ -46,6 +47,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        inst = this;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         web = new WebView(this);
@@ -547,6 +549,14 @@ public class MainActivity extends Activity {
         }
         // ---- notifications (read / reply) ----
         @JavascriptInterface public String notifications(String app) { return NotifService.list(MainActivity.this, app); }
+        @JavascriptInterface public String emails(String from) { return NotifService.emails(MainActivity.this, from); }
+        /** Open an email from its notification and (with the accessibility helper on) read its text back to Saaz. */
+        @JavascriptInterface public String openEmailAndRead(String id) {
+            boolean can = SaazAccess.enabled(MainActivity.this);
+            if (can) SaazAccess.armCapture();
+            String r = NotifService.open(MainActivity.this, id);
+            return "ok".equals(r) ? (can ? "reading" : "opened") : r;
+        }
         @JavascriptInterface public String openNotification(String id) { return NotifService.open(MainActivity.this, id); }
         @JavascriptInterface public boolean isSpeaking() { return tts != null && tts.isSpeaking(); }
         @JavascriptInterface public String replyNotification(String id, String text) { return NotifService.reply(MainActivity.this, id, text); }

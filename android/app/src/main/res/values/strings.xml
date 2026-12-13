@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="access_desc">Lets Saaz press Send in WhatsApp after you say "haan, bhej do". Saaz only acts inside WhatsApp and only right after you confirm a message.</string>
+    <string name="access_desc">Lets Saaz press Send in WhatsApp after you confirm a message, and read an email on screen when you ask Saaz to read it. Saaz only acts right after you ask, and only in WhatsApp and email apps.</string>
 </resources>
