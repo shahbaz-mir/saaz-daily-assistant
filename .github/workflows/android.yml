@@ -69,10 +69,10 @@ jobs:
           curl -fsSL -o sherpa.tar.bz2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/$VER/sherpa-onnx-$VER-android.tar.bz2"
           mkdir sherpa && tar xjf sherpa.tar.bz2 -C sherpa
           find sherpa -name '*.so' | head -40
-          for abi in arm64-v8a armeabi-v7a; do
-            src=$(find sherpa -type d -path "*/$abi" | head -1)
-            [ -n "$src" ] && mkdir -p android/app/src/main/jniLibs/$abi && cp "$src"/*.so android/app/src/main/jniLibs/$abi/
-          done
+          # 64-bit phones only, and only the JNI library plus the libraries it really needs (keeps the APK small)
+          src=sherpa/jniLibs/arm64-v8a; dst=android/app/src/main/jniLibs/arm64-v8a; mkdir -p $dst
+          cp $src/libsherpa-onnx-jni.so $dst/
+          for lib in $(readelf -d $src/libsherpa-onnx-jni.so | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do [ -f "$src/$lib" ] && cp "$src/$lib" $dst/ && echo "needs $lib"; done
           ls -la android/app/src/main/jniLibs/*
           mkdir -p android/app/src/main/java/com/k2fsa/sherpa/onnx
           curl -fsSL -o android/app/src/main/java/com/k2fsa/sherpa/onnx/Tts.kt "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/$VER/sherpa-onnx/kotlin-api/Tts.kt"
