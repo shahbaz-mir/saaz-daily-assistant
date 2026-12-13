@@ -4,7 +4,7 @@ import Anthropic from '@anthropic-ai/sdk';
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
-let settings = { voiceMode: 'natural', naturalVoice: 'hannah', phoneVoice: '', provider: 'groq', groqKey: '', geminiKey: '', geminiModel: '', key: '', name: '', city: '', model: 'claude-opus-5-5', speak: true, lang: 'hi-IN', ...load('settings', {}) };
+let settings = { voiceMode: 'gemini', naturalVoice: 'hannah', phoneVoice: '', provider: 'groq', groqKey: '', geminiKey: '', geminiModel: '', key: '', name: '', city: '', model: 'claude-opus-5-5', speak: true, lang: 'hi-IN', ...load('settings', {}) };
 if (!load('settings', null)?.provider) settings.provider = 'groq';
 if (!load('hindiDefault', false)) { settings.lang = 'hi-IN'; save('settings', settings); save('hindiDefault', true); } // speak Hindi by default
 let tasks = load('tasks', []);          // {id, text, done, created}
@@ -212,8 +212,9 @@ function speakOffline(text, onDone, force) {
   const r = N?.piperSpeak ? N.piperSpeak(settings.offVoice, text, parseFloat(settings.offSpeed || '1')) : 'noengine';
   if (r !== 'ok') { offDone = null; if (force) toast(r === 'missing' ? 'Download the voice first' : 'Offline voice not available in this app build'); speakPhone(text, onDone); }
 }
+if (!settings.voiceDefaultV2) { settings.voiceDefaultV2 = true; if (!['cartoon', 'indic', 'eleven'].includes(settings.voiceMode)) settings.voiceMode = 'gemini'; save('settings', settings); } // Gemini first, offline then phone as backup
 if (settings.voiceMode === 'indic') setTimeout(() => window.indicWake?.(), 2000);
-if ((settings.voiceMode === 'offline' || settings.voiceMode === 'cartoon') && settings.offVoice) setTimeout(() => window.SaazNative?.piperWarm?.(settings.offVoice), 1500);
+if (['offline', 'cartoon', 'gemini'].includes(settings.voiceMode) && settings.offVoice) setTimeout(() => window.SaazNative?.piperWarm?.(settings.offVoice), 1500);
 // ---------- 🧸 cartoon voice: an original cute little-girl voice ----------
 const CARTOON_HI = 'हाय हाय बॉस! मैं हूँ आपकी छोटी सी साज़! बताओ ना, आज हम क्या मज़ेदार काम करें?';
 function cartoonEngine() {
@@ -1360,12 +1361,12 @@ function ttsPrompt(text, vibe) {
   return `Read the transcript aloud.\nAudio profile: Saaz, a personal voice assistant from India, talking one-to-one with the user.\nDirector's notes: sound like ${VIBES[vibe || settings.vibe] || VIBES.coach}. Natural Indian accent; Hindi words in natural Hindi, English words in Indian English, like real Hinglish conversation. Never robotic, never like a news reader. Do not read these notes.\nTranscript: ${text}`;
 }
 const ttsCache = new Map();
-async function geminiAudio(text, voice, key, vibe) {
+async function geminiAudio(text, voice, key, vibe, signal) {
   const ck = voice + '|' + (vibe || settings.vibe || 'coach') + '|' + text;
   if (text.length <= 40 && ttsCache.has(ck)) return ttsCache.get(ck);
   let lastErr = 'no audio';
   for (const m of ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts']) {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST',
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', signal,
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
       body: JSON.stringify({ contents: [{ parts: [{ text: ttsPrompt(text, vibe) }] }],
         generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } }) });
@@ -1374,21 +1375,36 @@ async function geminiAudio(text, voice, key, vibe) {
   }
   throw new Error(lastErr);
 }
+// Split a reply into sentence-sized parts; the first part is kept short so Saaz starts talking quickly.
+function sentenceParts(text) {
+  const raw = text.match(/[^.!?।\n]+[.!?।]*\s*/g) || [text], out = [];
+  for (const piece of raw) { const t = piece.trim(); if (!t) continue; if (out.length > 1 && out[out.length - 1].length < 60) out[out.length - 1] += ' ' + t; else out.push(t); }
+  return out.length ? out : [text];
+}
+function geminiTimed(text, voice, vibe, ms) {
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), ms);
+  return geminiAudio(text, voice, settings.geminiKey, vibe, ac.signal).finally(() => clearTimeout(to));
+}
+// Gemini voice, sentence by sentence (next sentence is made while the current one plays).
+// If Gemini is slow (first sentence over ~4s), fails or hits its limit, the rest is spoken by the backup voice.
 async function speakGemini(text, onDone, voice, vibe) {
-  const token = ++speakToken;
-  try {
-    let url = await geminiAudio(text, voice || settings.geminiVoice || 'Sulafat', settings.geminiKey, vibe), lastErr;
-    if (!url) throw new Error(lastErr);
+  const token = ++speakToken, v = voice || settings.geminiVoice || 'Sulafat', parts = sentenceParts(text);
+  const backup = rest => /^cartoon/.test(vibe || '') ? speakCartoonLocal(rest, onDone) : speakBackup(rest, onDone);
+  let next = geminiTimed(parts[0], v, vibe, 4500);
+  for (let i = 0; i < parts.length; i++) {
+    let url;
+    try { url = await next; } catch (e) {
+      if (token !== speakToken) return;
+      if (/429/.test(e.message)) { geminiTtsOffUntil = Date.now() + 3 * 3600 * 1000; toast('Gemini voice limit reached, using backup voice'); }
+      logStop('Gemini voice ' + (e.name === 'AbortError' ? 'too slow' : 'failed (' + e.message + ')') + ', used backup voice');
+      return backup(parts.slice(i).join(' '));
+    }
     if (token !== speakToken) return;
+    if (i + 1 < parts.length) { next = geminiTimed(parts[i + 1], v, vibe, 15000); next.catch(() => {}); }
     await new Promise(res => { const a = curAudio = new Audio(url); a.onended = a.onerror = () => { if (![...ttsCache.values()].includes(url)) URL.revokeObjectURL(url); res(); }; a.play().catch(res); });
     if (token !== speakToken) return;
-    curAudio = null; onDone?.();
-  } catch (e) {
-    if (token !== speakToken) return;
-    if (/429/.test(e.message)) { geminiTtsOffUntil = Date.now() + 3 * 3600 * 1000; toast('Gemini voice limit reached, using phone voice'); }
-    logStop('Gemini voice failed (' + e.message + '), used phone voice');
-    /^cartoon/.test(vibe || '') ? speakCartoonLocal(text, onDone) : speakPhone(text, onDone);
   }
+  curAudio = null; onDone?.();
 }
 function speakPhone(text, onDone) {
   if (NATIVE) {
@@ -1425,6 +1441,7 @@ function speak(text, onDone) {
   if (settings.voiceMode === 'offline' && settings.offVoice && NATIVE?.piperSpeak) return speakOffline(text, onDone);
   if (settings.voiceMode === 'eleven' && settings.elKey && settings.elVoiceId && Date.now() > elOffUntil) return speakEleven(text, onDone);
   if ((settings.voiceMode === 'gemini' || settings.voiceMode === 'eleven') && settings.geminiKey && Date.now() > geminiTtsOffUntil) return speakGemini(text, onDone);
+  if (settings.voiceMode === 'gemini' || settings.voiceMode === 'eleven') return speakBackup(text, onDone);
   if (settings.voiceMode === 'natural' && settings.groqKey && latin && text.length <= 900 && Date.now() > naturalOffUntil) return speakNatural(text, onDone);
   speakPhone(text, onDone);
 }
