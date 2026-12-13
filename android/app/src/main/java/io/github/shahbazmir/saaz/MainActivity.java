@@ -3,6 +3,7 @@ package io.github.shahbazmir.saaz;
 import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.Context;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
@@ -36,6 +37,13 @@ public class MainActivity extends Activity {
     static boolean visible = false;
     static MainActivity inst;
     static volatile TextToSpeech ttsRef;
+    /** Speak even while Saaz is in the background (driving mode). */
+    static void sayInBackground(Context c, String text) {
+        TextToSpeech t = ttsRef;
+        if (t != null) { t.speak(text, TextToSpeech.QUEUE_ADD, null, "drive" + System.currentTimeMillis()); return; }
+        final TextToSpeech[] holder = new TextToSpeech[1];
+        holder[0] = new TextToSpeech(c.getApplicationContext(), st -> { if (st == TextToSpeech.SUCCESS) { holder[0].setLanguage(new Locale("hi", "IN")); holder[0].speak(text, TextToSpeech.QUEUE_ADD, null, "drive"); } });
+    }
     static boolean speakingNow() { TextToSpeech t = ttsRef; return Piper.audible() || (t != null && t.isSpeaking()); }
     private WebView web;
     private FrameLayout rootView;
@@ -496,6 +504,29 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String piperSpeak(String id, String text, float speed) { if (tts != null) runOnUiThread(() -> tts.stop()); return Piper.speak(MainActivity.this, id, text, speed, 1.0f); }
         @JavascriptInterface public String piperSpeakPitch(String id, String text, float speed, float pitch) { if (tts != null) runOnUiThread(() -> tts.stop()); return Piper.speak(MainActivity.this, id, text, speed, pitch); }
         @JavascriptInterface public void openUrl(String url) { openExternal(url); }
+        /** Open a page or app quietly and read its screen (accessibility), then return to Saaz. */
+        @JavascriptInterface public String openAndRead(String url, String pkg) {
+            if (!SaazAccess.enabled(MainActivity.this)) return "noaccess";
+            SaazAccess.armCapture(pkg);
+            runOnUiThread(() -> openExternal(url));
+            return "reading";
+        }
+        @JavascriptInterface public void setDriving(boolean on) { Prefs.setDriving(MainActivity.this, on); }
+        @JavascriptInterface public boolean drivingOn() { return Prefs.driving(MainActivity.this); }
+        /** Bank / UPI SMS since a time (needs the SMS permission). Kept on the phone; only the matching texts are returned. */
+        @JavascriptInterface public String smsSince(long sinceMs) {
+            org.json.JSONArray out = new org.json.JSONArray();
+            if (checkSelfPermission(Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) return "NO_PERMISSION";
+            try (android.database.Cursor cur = getContentResolver().query(Uri.parse("content://sms/inbox"), new String[]{"address", "body", "date"}, "date >= ?", new String[]{String.valueOf(sinceMs)}, "date DESC")) {
+                java.util.regex.Pattern money = java.util.regex.Pattern.compile("(?i)(rs\\.?|inr|₹)\\s?[0-9]");
+                while (cur != null && cur.moveToNext() && out.length() < 400) {
+                    String body = cur.getString(1);
+                    if (body == null || !money.matcher(body).find()) continue;
+                    out.put(new org.json.JSONObject().put("from", cur.getString(0)).put("text", body).put("time", cur.getLong(2)));
+                }
+            } catch (Exception e) { return "ERROR " + e.getMessage(); }
+            return out.toString();
+        }
         @JavascriptInterface public void startVoiceEnroll() { Prefs.setWakeOn(MainActivity.this, true); WakeService.startEnroll(MainActivity.this); }
         @JavascriptInterface public void setVoiceMatch(boolean on, double min) { Prefs.setVoiceMatch(MainActivity.this, on); Prefs.setVoiceMatchMin(MainActivity.this, min); }
         @JavascriptInterface public boolean voiceEnrolled() { return Prefs.voiceprint(MainActivity.this) != null; }
@@ -563,6 +594,8 @@ public class MainActivity extends Activity {
                 o.put("mic", hasMic());
                 o.put("autosend", SaazAccess.enabled(MainActivity.this));
                 o.put("contacts", checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED);
+                o.put("autostart", !(Build.MANUFACTURER.toLowerCase(Locale.ROOT).matches(".*(xiaomi|redmi|poco|oppo|vivo|realme|oneplus).*")) || getSharedPreferences("saaz", 0).getBoolean("autostartSeen", false));
+                o.put("sms", checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED);
                 o.put("call", checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED);
                 o.put("answer", Calls.canAnswer(MainActivity.this) && checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED);
                 String enabled = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
@@ -592,6 +625,17 @@ public class MainActivity extends Activity {
                         case "battery": startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg)); break;
                         case "fullscreen": if (Build.VERSION.SDK_INT >= 34) startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkg)); break;
                         case "contacts": requestPermissions(new String[]{Manifest.permission.READ_CONTACTS}, 5); break;
+                        case "autostart": {
+                            getSharedPreferences("saaz", 0).edit().putBoolean("autostartSeen", true).apply();
+                            Intent[] tries = {
+                                new Intent().setComponent(new android.content.ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")),
+                                new Intent().setComponent(new android.content.ComponentName("com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity")),
+                                new Intent().setComponent(new android.content.ComponentName("com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity")),
+                                new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg) };
+                            for (Intent t : tries) { try { startActivity(t); break; } catch (Exception ignored) {} }
+                            break;
+                        }
+                        case "sms": requestPermissions(new String[]{Manifest.permission.READ_SMS}, 8); break;
                         case "call": requestPermissions(new String[]{Manifest.permission.CALL_PHONE}, 6); break;
                         case "answer": requestPermissions(new String[]{Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.READ_PHONE_STATE}, 7); break;
                         case "notifread": startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); break;

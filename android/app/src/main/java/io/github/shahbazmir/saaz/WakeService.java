@@ -344,6 +344,16 @@ public class WakeService extends Service implements RecognitionListener {
     }
     @Override public void onTimeout() {}
 
+    /** Swiped away from recents: come straight back so "Saaz" keeps working. */
+    @Override public void onTaskRemoved(Intent rootIntent) {
+        try {
+            Intent i = new Intent(getApplicationContext(), WakeService.class);
+            PendingIntent pi = PendingIntent.getForegroundService(this, 7, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            ((android.app.AlarmManager) getSystemService(ALARM_SERVICE)).setExactAndAllowWhileIdle(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP, android.os.SystemClock.elapsedRealtime() + 1500, pi);
+        } catch (Exception e) { Log.w(TAG, "restart after swipe failed", e); }
+        super.onTaskRemoved(rootIntent);
+    }
+
     @Override
     public void onDestroy() {
         running = false;

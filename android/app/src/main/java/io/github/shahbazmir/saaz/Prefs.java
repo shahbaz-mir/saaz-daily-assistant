@@ -19,5 +19,7 @@ final class Prefs {
         for (int i = 0; i < p.length; i++) v[i] = Double.parseDouble(p[i]);
         return v;
     }
+    static boolean driving(Context c) { return c.getSharedPreferences(FILE, 0).getBoolean("drive", false); }
+    static void setDriving(Context c, boolean on) { c.getSharedPreferences(FILE, 0).edit().putBoolean("drive", on).apply(); }
     static void setWakeOn(Context c, boolean on) { c.getSharedPreferences(FILE, 0).edit().putBoolean("wake", on).apply(); }
 }

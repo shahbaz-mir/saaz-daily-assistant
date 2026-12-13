@@ -562,7 +562,13 @@ const tools = [
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false } },
   { name: 'read_notifications', description: "Read the phone's recent notifications (messages, WhatsApp, new emails from Gmail, etc.), newest first. Optional app filter like WhatsApp or Gmail. Android app only.", strict: true,
     input_schema: { type: 'object', properties: { app: { type: 'string' } }, required: [], additionalProperties: false } },
-  { name: 'track_order', description: "Order and delivery status from shopping apps (Amazon, Flipkart, Blinkit, BigBasket, Zepto, Myntra, Meesho, JioMart, CityMall...). Uses the order notifications, order SMS and order emails Saaz has seen. app = shop name or empty for all. open = true to also open that app's Orders page on screen. Android app only.", strict: true,
+  { name: 'memory', description: "Saaz's long-term memory on the phone. action save: remember a fact the user tells you (where he kept something, a number, a password hint he chooses to share, a birthday...). kind 'birthday' with date MM-DD and name sets a yearly birthday reminder. action find: get everything remembered (then answer from it). action delete: forget an item by id.", strict: true,
+    input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['save', 'find', 'delete'] }, text: { type: 'string' }, kind: { type: 'string', enum: ['note', 'birthday'] }, name: { type: 'string' }, date: { type: 'string' }, id: { type: 'string' } }, required: ['action', 'text', 'kind', 'name', 'date', 'id'], additionalProperties: false } },
+  { name: 'driving_mode', description: 'Turn driving mode on or off. When on, Saaz reads new WhatsApp/SMS messages and incoming callers aloud, even in the background, so the user can reply or answer by voice.', strict: true,
+    input_schema: { type: 'object', properties: { on: { type: 'boolean' } }, required: ['on'], additionalProperties: false } },
+  { name: 'expenses', description: "How much the user spent, from bank / UPI debit SMS on the phone (stays on the phone). period: 'today', 'week', 'month' (this calendar month) or 'last_month'.", strict: true,
+    input_schema: { type: 'object', properties: { period: { type: 'string', enum: ['today', 'week', 'month', 'last_month'] } }, required: ['period'], additionalProperties: false } },
+  { name: 'track_order', description: "Order and delivery status from shopping apps (Amazon, Flipkart, Blinkit, BigBasket, Zepto, Myntra, Meesho, JioMart, CityMall...). Uses the order notifications, order SMS and order emails Saaz has seen. app = shop name or empty for all. Saaz reads that app's Orders page quietly in the background (needs Auto-send / accessibility on) and comes back. open = true only if the user wants to SEE the Orders page. Android app only.", strict: true,
     input_schema: { type: 'object', properties: { app: { type: 'string' }, open: { type: 'boolean' } }, required: ['app', 'open'], additionalProperties: false } },
   { name: 'read_email', description: 'Find emails (Gmail, Outlook...) on the phone, newest first. from = sender name with spellings separated by | (e.g. "Imran|इमरान"), empty for all recent emails. open = true to open that email on the phone and get its FULL text (to read aloud or summarise). Android app only.', strict: true,
     input_schema: { type: 'object', properties: { from: { type: 'string' }, open: { type: 'boolean' }, index: { type: 'number' } }, required: [], additionalProperties: false } },
@@ -609,13 +615,93 @@ async function trainSeats({ from_code, to_code, date, train = '', cls = '' }) {
 }
 let captureWait = null;
 window.saazCaptured = t => { const f = captureWait; captureWait = null; f?.(t); };
+// ---------- memory ("yaad rakhna") and birthdays ----------
+let notes = load('notes', []); // {id, text, kind, name, date (MM-DD), at}
+function nextBirthday(mmdd) {
+  const [m, d] = mmdd.split('-').map(Number); if (!m || !d) return null;
+  const now = new Date(); let t = new Date(now.getFullYear(), m - 1, d, 9, 0, 0);
+  if (t < now) t = new Date(now.getFullYear() + 1, m - 1, d, 9, 0, 0);
+  return t;
+}
+function ensureBirthdays() {
+  let changed = false;
+  for (const n of notes.filter(n => n.kind === 'birthday' && n.date)) {
+    if (reminders.some(r => r.bday === n.id && !r.fired && new Date(r.at) > new Date())) continue;
+    const t = nextBirthday(n.date); if (!t) continue;
+    const r = { id: uid(), text: '🎂 Aaj ' + (n.name || n.text) + ' ka birthday hai, wish kar do!', at: t.toISOString(), fired: false, bday: n.id };
+    reminders.push(r); window.SaazNative?.scheduleReminder?.(r.id, t.getTime(), r.text); changed = true;
+  }
+  if (changed) save('reminders', reminders);
+}
+setTimeout(ensureBirthdays, 4000);
+function memoryTool({ action, text = '', kind = 'note', name = '', date = '', id = '' }) {
+  if (action === 'save') {
+    if (!text.trim()) throw new Error('Nothing to remember.');
+    const mm = (date.match(/(\d{1,2})-(\d{1,2})$/) || []);
+    const n = { id: uid(), text: text.trim(), kind: kind === 'birthday' ? 'birthday' : 'note', name: name.trim(), date: mm.length ? String(mm[1]).padStart(2, '0') + '-' + String(mm[2]).padStart(2, '0') : '', at: Date.now() };
+    notes = notes.filter(x => !(n.kind === 'birthday' && x.kind === 'birthday' && x.name && x.name.toLowerCase() === n.name.toLowerCase()));
+    notes.unshift(n); notes = notes.slice(0, 300); save('notes', notes); ensureBirthdays();
+    return { ok: true, saved: n, note: n.kind === 'birthday' ? 'Saved; Saaz will remind every year on that day at 9 AM.' : 'Saved on the phone.' };
+  }
+  if (action === 'delete') { const before = notes.length; notes = notes.filter(n => n.id !== id); save('notes', notes); return { ok: notes.length < before }; }
+  const list = notes.map(n => ({ id: n.id, text: n.text, kind: n.kind, name: n.name || undefined, birthday: n.date || undefined, saved: new Date(n.at).toLocaleDateString() }));
+  const upcoming = notes.filter(n => n.kind === 'birthday' && n.date).map(n => ({ name: n.name || n.text, on: nextBirthday(n.date)?.toDateString() })).sort((a, b) => new Date(a.on) - new Date(b.on)).slice(0, 5);
+  return list.length ? { remembered: list, upcoming_birthdays: upcoming, how_to_answer: 'Answer his question from these items only (newest first wins if two disagree). If nothing matches, say you do not remember that.' } : { remembered: [], note: 'Nothing remembered yet.' };
+}
+
+// ---------- driving mode: messages and callers read aloud ----------
+window.saazDriveMsg = m => {
+  if (!m) return;
+  if (!m.call) { memo.notifications = [{ id: m.id, app: m.app, from: m.from, text: (m.text || '').slice(0, 80), can_reply: true }]; memo.at = Date.now(); save('memo', memo); }
+  if (mode === 'listening' || mode === 'thinking') { window.SaazNative?.speakWith?.(m.say, settings.lang, settings.phoneVoice || ''); return; }
+  setMode('speaking'); addMsg('note', '🚗 ' + m.say);
+  speak(m.say, () => { if (mode === 'speaking') { inConversation = true; followTries = 0; listenCommand(true); } });
+};
+
+// ---------- expenses from bank / UPI SMS ----------
+const DEBIT_RE = /\b(debited|debit|spent|paid|sent|withdrawn|purchase|txn of|transferred to|deducted|dr\.?)\b/i;
+const CREDIT_RE = /\b(credited|received|refund|cashback|deposited|cr\.?)\b/i;
+const OTP_RE = /\b(otp|one time password|will be debited|due|bill of|statement|minimum amount|is due|request|requested|collect request|failed|declined|reversed)\b/i;
+const CATS = [['Food', /swiggy|zomato|restaurant|cafe|dhaba|food|pizza|domino|kfc|mcdonald|blinkit|zepto|instamart|bigbasket|grocer|kirana|dmart|citymall|jiomart/i], ['Travel', /uber|ola|rapido|irctc|petrol|fuel|hpcl|bpcl|indian ?oil|fastag|metro|redbus|makemytrip|airline|indigo/i], ['Shopping', /amazon|flipkart|myntra|meesho|ajio|nykaa|store|mart|mall/i], ['Bills', /electric|bijli|recharge|jio|airtel|vi |vodafone|broadband|gas|water|dth|tata ?play|insurance|emi|loan/i], ['Health', /pharma|medic|hospital|clinic|apollo|1mg|netmeds|doctor/i], ['Entertainment', /netflix|prime|hotstar|spotify|bookmyshow|movie|youtube/i]];
+function parseDebit(t) {
+  if (OTP_RE.test(t) || !DEBIT_RE.test(t) || (CREDIT_RE.test(t) && !/debited/i.test(t))) return null;
+  const m = t.match(/(?:rs\.?|inr|₹)\s?([\d,]+(?:\.\d{1,2})?)/i); if (!m) return null;
+  const amt = parseFloat(m[1].replace(/,/g, '')); if (!(amt > 0) || amt > 5e6) return null;
+  const to = (t.match(/(?:to|at|towards|info:?|vpa)\s+([A-Za-z0-9@._ &-]{3,40})/i) || [])[1] || '';
+  const cat = (CATS.find(([, re]) => re.test(t)) || ['Other'])[0];
+  return { amt, to: to.trim().slice(0, 30), cat };
+}
+function expenses({ period = 'month' }) {
+  const N = window.SaazNative;
+  if (!N?.smsSince) throw new Error('The expense tracker needs the latest Saaz app (Settings > About > Check for updates).');
+  const now = new Date(); let from = new Date(now.getFullYear(), now.getMonth(), 1), to = now;
+  if (period === 'today') from = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (period === 'week') from = new Date(now - 7 * 864e5);
+  if (period === 'last_month') { from = new Date(now.getFullYear(), now.getMonth() - 1, 1); to = new Date(now.getFullYear(), now.getMonth(), 1); }
+  const raw = N.smsSince(from.getTime());
+  if (raw === 'NO_PERMISSION') { askPerm('sms'); throw new Error('Saaz needs permission to read SMS (bank messages stay on the phone). I asked for it: tap Allow, then ask again.'); }
+  if (raw.startsWith('ERROR')) throw new Error(raw);
+  const seen = new Set(); let total = 0, n = 0; const byCat = {}, top = [];
+  for (const s of JSON.parse(raw)) {
+    if (s.time >= to.getTime()) continue;
+    const d = parseDebit(s.text || ''); if (!d) continue;
+    const key = d.amt + '|' + Math.round(s.time / 120000); if (seen.has(key)) continue; seen.add(key); // same payment, bank + UPI app SMS
+    total += d.amt; n++; byCat[d.cat] = (byCat[d.cat] || 0) + d.amt; top.push({ amt: d.amt, to: d.to, cat: d.cat, when: new Date(s.time).toLocaleDateString() });
+  }
+  top.sort((a, b) => b.amt - a.amt);
+  const r = x => Math.round(x);
+  return { period, from: from.toDateString(), total_spent_rupees: r(total), payments: n, by_category: Object.fromEntries(Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, r(v)])), biggest: top.slice(0, 5),
+    how_to_answer: 'Say the total in rupees first, then the top 2-3 categories, in 1-2 short spoken sentences. Mention it is from bank/UPI SMS, so cash is not counted.' };
+}
+
 const ORDER_PAGES = {
   amazon: 'https://www.amazon.in/gp/css/order-history', flipkart: 'https://www.flipkart.com/account/orders', blinkit: 'https://blinkit.com/account/orders',
   bigbasket: 'https://www.bigbasket.com/order/list/', zepto: 'app:Zepto', myntra: 'https://www.myntra.com/my/orders', meesho: 'app:Meesho', jiomart: 'https://www.jiomart.com/customer/orderhistory',
   citymall: 'app:CityMall', 'city mart': 'app:CityMall', citymart: 'app:CityMall', swiggy: 'app:Swiggy', zomato: 'app:Zomato',
 };
+const SHOP_PKG = { amazon: 'in.amazon.mShop', flipkart: 'com.flipkart.android', blinkit: 'com.grofers.customerapp', bigbasket: 'com.bigbasket', zepto: 'com.zeptoconsumerapp', myntra: 'com.myntra.android', meesho: 'com.meesho.supply', jiomart: 'com.jpl.jiomart', swiggy: 'in.swiggy.android', zomato: 'com.application.zomato' };
 const ORDER_WORDS = /order|shipped|dispatched|out for delivery|delivered|delivery|arriving|packed|refund|डिलीवर|ऑर्डर/i;
-function trackOrder({ app = '', open = false }) {
+async function trackOrder({ app = '', open = false }) {
   const N = window.SaazNative;
   if (!N?.notifications) throw new Error('Order tracking only works in the Android app.');
   if (permState().notifread === false) { openSettings('perms'); askPerm('notifread'); throw new Error('Notification access is off (Saaz learns order updates from notifications). I opened the steps on screen.'); }
@@ -628,6 +714,18 @@ function trackOrder({ app = '', open = false }) {
   const seen = new Set();
   updates = updates.filter(want).filter(u => { const k = u.title + '|' + u.text; if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => b.time - a.time).slice(0, 10);
   const page = Object.entries(ORDER_PAGES).find(([k]) => key && (key.includes(k.replace(/\s/g, '')) || k.replace(/\s/g, '').includes(key)))?.[1];
+  // Read the app's Orders page quietly in the background (accessibility), then come back and say it.
+  const pkg = Object.entries(SHOP_PKG).find(([k]) => key && key.includes(k))?.[1] ?? '';
+  if (page && !open && N.openAndRead && (!updates.length || Date.now() - updates[0].time > 2 * 864e5)) {
+    const url = page.startsWith('app:') ? 'app:' + encodeURIComponent(page.slice(4)) : page;
+    const st = N.openAndRead(url, pkg);
+    if (st === 'reading') {
+      const screen = await new Promise(res => { captureWait = res; setTimeout(() => { if (captureWait === res) { captureWait = null; res(''); } }, 20000); });
+      $('#tab-voice').click();
+      if (screen) return { app, screen_text: screen.slice(0, 4000), updates: updates.slice(0, 3).map(u => ({ app: u.app, title: u.title, text: (u.text || '').slice(0, 200), when: new Date(u.time).toLocaleString() })),
+        how_to_answer: 'This is the text Saaz read from the app screen (ignore menus/buttons). Say the status of the latest 1-2 orders (item + status like delivered / arriving on <day> / out for delivery). If the screen is not an orders list (e.g. login or home page), say Saaz could not see the orders and that he may need to log in once.' };
+    }
+  }
   if (open || !updates.length) {
     if (page) pendingActions.push({ url: page.startsWith('app:') ? 'app:' + encodeURIComponent(page.slice(4)) : page, label: '📦 ' + (app || 'Orders') + ' orders' });
   }
@@ -687,6 +785,12 @@ function runTool(name, input) {
     }
     case 'read_email': return readEmail(input);
     case 'track_order': return trackOrder(input);
+    case 'memory': return memoryTool(input);
+    case 'driving_mode': { if (!window.SaazNative?.setDriving) throw new Error('Driving mode needs the latest Saaz app (Settings > About > Check for updates).');
+      window.SaazNative.setDriving(!!input.on); settings.driving = !!input.on; save('settings', settings);
+      if (input.on && permState().notifread === false) { askPerm('notifread'); return { ok: true, note: 'Driving mode is on, but notification access is off, so messages cannot be read yet. Steps are on screen.' }; }
+      return { ok: true, on: !!input.on }; }
+    case 'expenses': return expenses(input);
     case 'train_seats': return trainSeats(input);
     case 'open_notification': {
       if (!window.SaazNative?.openNotification) throw new Error('Opening notifications needs the latest app: Settings > Check for updates.');
@@ -1006,7 +1110,11 @@ For 'play X' use phone_action play_music (songs) or play_youtube (videos). For c
 CALLING / MESSAGING PEOPLE BY NAME: if the user message has a '(Contacts lookup ...)' note, use those matches (do not say the contact is missing if it lists matches); otherwise first call find_contact with several spellings (e.g. Ammi|Mummy|Mom|Maa). Contacts are usually saved in English letters, so ALWAYS include the English/Latin spelling of the name, the full name and the first name, e.g. for इमरान अख्तर pass 'Imran Akhtar|Imran|Akhtar|इमरान अख्तर'. Only say a contact is not saved after find_contact returned no matches. If several matches, ask which one (say the names). If the user did NOT say which kind of call (WhatsApp or normal/phone/mobile), ask exactly one short question naming the contact, e.g. 'Ammi ko WhatsApp call karun ya normal call?' - their answer is also the confirmation: 'WhatsApp' -> phone_action whatsapp_call (or whatsapp_video_call if they say video), 'normal/phone/simple/mobile/haan' -> phone_action call. If they already said the kind (e.g. 'Ammi ko WhatsApp call karo' or 'normal call karo'), just confirm once (e.g. 'Ammi ko WhatsApp call karun?') and after a yes place that kind of call. Never ask the call-type question twice. For 'send WhatsApp message to X' / 'X ko WhatsApp pe bolo ...', find the contact, say the exact text and ask 'भेज दूँ?', and after a yes call phone_action whatsapp with phone, text and confirmed true (Saaz opens the chat and sends it), or reply_message if replying to a notification.
 EMAIL: for 'any email from X', 'Imran ka mail padho', 'read my emails' use read_email (from = sender spellings incl. English). To read an email aloud or summarise it call read_email with open true. 'Read it aloud/padh ke sunao' = read the actual email text naturally (skip signatures, links, footers; if very long read the first part and ask to continue). 'Summarise' = 2-3 short spoken sentences with who, what and any action or date. To read messages or notifications use read_notifications and read them naturally (sender, then message; summarize if many). To reply to a message: say the reply you will send and ask 'Shall I send it?'; only after a clear yes call reply_message with confirmed true.
 Use the tools to manage to-dos and reminders (reminders ring as phone notifications even when Saaz is closed); for reminders compute the exact local datetime with the correct offset.
-ORDERS: 'mera order track karo', 'Flipkart order kab aayega', 'Amazon parcel kahan hai', 'Blinkit order' = track_order (app = shop name or empty; open true if they say 'dikhao/kholo'). Speak the latest status per app briefly; if nothing is found say so honestly and that the Orders page is open.
+MEMORY: 'yaad rakhna ...', 'note kar lo ...', 'X ka birthday 5 March ko hai' = memory save (birthday: kind birthday, name, date MM-DD). 'X kahan rakhi thi?', 'maine kya bola tha ...', 'kiska birthday aane wala hai' = memory find, then answer from it.
+SMART REPLIES: when you read him a new WhatsApp/SMS message, after reading it offer 2-3 very short reply options, numbered, e.g. 'Reply: 1) Haan aa raha hoon 2) Thodi der me call karta hoon 3) Ok'. If he says 'pehla/doosra/teesra wala bhej do' (or 1/2/3), send that option with reply_message (or phone_action whatsapp) and confirmed true; his 'bhej do' is the yes. If he picks without saying send, ask 'भेज दूँ?' once.
+DRIVING: 'driving mode on / gaadi chala raha hoon' = driving_mode on; 'driving mode band' = off. While driving keep every reply to one short sentence.
+EXPENSES: 'is mahine kitna kharch hua', 'aaj kitna kharch kiya', 'pichle mahine ka kharcha' = expenses (period).
+ORDERS: 'mera order track karo', 'Flipkart order kab aayega', 'Amazon parcel kahan hai', 'Blinkit order' = track_order (app = shop name or empty; open true ONLY if he says 'dikhao/kholo/screen pe'). Saaz checks quietly in the background and comes back; speak the latest status per app briefly. If nothing is found say so honestly.
 HONESTY: never claim an ability you do not have (jokes in Bindaas mode are fine, but if he asks seriously, tell the truth). You cannot broadcast or post anything; you can only message or call ONE contact at a time, and only after the user says yes to the exact message.
 For weather use get_weather (it knows the user's location). Use web search for news, prices, cricket scores, prayer times, nearby places and anything else current; include the user's city in local searches.
 CALLS: when a call is ringing and the user says 'call uthao', 'pick up', 'answer', use phone_action answer_call; 'kaat do', 'reject' = decline_call.
@@ -1773,6 +1881,7 @@ function drawOrb(ts) {
 requestAnimationFrame(drawOrb);
 if ($('#view-voice').classList.contains('active')) { document.body.classList.add('home-dark'); setTimeout(syncBars, 300); }
 window.saazDemo = m => m === 'word' ? formWord() : setMode(m);
+window.__saazTool = (n, i) => runTool(n, i); // test hook
 
 orb.onclick = () => {
   if (mode === 'speaking') { logStop('stopped by tap'); stopSpeaking(); backToIdle(); return; }
@@ -1800,6 +1909,8 @@ const PERMS = [
   ['fullscreen', '📲', 'Full-screen alerts', 'Wake the screen when called'],
   ['alarms', '⏰', 'Alarms & reminders', 'Ring reminders on time'],
   ['battery', '🔋', 'No battery limits', 'Keep listening in the background'],
+  ['autostart', '🚀', 'Autostart (Xiaomi / Redmi)', 'Keep Saaz working after you close or swipe it away'],
+  ['sms', '💸', 'Read bank SMS', 'Tell you how much you spent (stays on the phone)'],
   ['install', '⬇️', 'Install updates', 'Update Saaz with one tap'],
 ];
 function permState() { try { return JSON.parse(window.SaazNative.permStatus()); } catch { return {}; } }

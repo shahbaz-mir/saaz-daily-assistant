@@ -58,6 +58,31 @@ public class NotifService extends NotificationListenerService {
         } catch (Exception ignored) {}
     }
 
+    static final String[] CHATS = {"com.whatsapp", "com.whatsapp.w4b", "com.google.android.apps.messaging", "com.android.mms", "com.samsung.android.messaging", "org.telegram.messenger", "com.instagram.android"};
+    static final String[] DIALERS = {"com.google.android.dialer", "com.android.incallui", "com.android.server.telecom", "com.samsung.android.incallui", "com.android.phone"};
+    private long lastDrive = 0; private String lastDriveText = "";
+    /** Driving mode: say new messages and incoming calls aloud, hands-free. */
+    private void driveAnnounce(StatusBarNotification sbn) {
+        try {
+            String pkg = sbn.getPackageName(); Notification n = sbn.getNotification();
+            boolean chat = false, dial = false; for (String s : CHATS) if (s.equals(pkg)) chat = true; for (String s : DIALERS) if (s.equals(pkg)) dial = true;
+            boolean call = Notification.CATEGORY_CALL.equals(n.category);
+            if (!chat && !dial && !call) return;
+            Bundle e = n.extras;
+            CharSequence title = e.getCharSequence(Notification.EXTRA_TITLE), text = e.getCharSequence(Notification.EXTRA_TEXT);
+            if (title == null) return;
+            String app = label(this, pkg), t = title.toString(), x = text == null ? "" : text.toString();
+            String say = call ? t + " ka " + (pkg.startsWith("com.whatsapp") ? "WhatsApp " : "") + "call aa raha hai. Uthana ho to bolo, Saaz call uthao."
+                    : t + " ka " + app + " message: " + x + ". Reply karna ho to bolo, Saaz reply karo.";
+            long now = System.currentTimeMillis();
+            if (say.equals(lastDriveText) && now - lastDrive < 60_000) return;
+            lastDrive = now; lastDriveText = say;
+            JSONObject o = new JSONObject().put("id", sbn.getKey()).put("app", app).put("from", t).put("text", x).put("call", call).put("say", say);
+            MainActivity m = MainActivity.inst;
+            if (m != null && MainActivity.visible) m.js("window.saazDriveMsg && window.saazDriveMsg(" + o + ")");
+            else MainActivity.sayInBackground(this, say);
+        } catch (Exception ignored) {}
+    }
     static final String[] SHOPS = {"in.amazon.mShop.android.shopping", "com.amazon.mShop.android.shopping", "com.flipkart.android", "com.grofers.customerapp", "com.bigbasket.mobileapp", "com.bigbasket.bb2coreModule",
             "com.zeptoconsumerapp", "com.myntra.android", "com.meesho.supply", "in.swiggy.android", "com.application.zomato", "com.jio.rilmart", "com.dmart", "com.citymall.app", "com.citymall"};
     static final java.util.regex.Pattern ORDER = java.util.regex.Pattern.compile("(?i)order|shipped|dispatched|out for delivery|delivered|delivery|arriving|arrive|track|packed|refund|return|डिलीवर|ऑर्डर|पहुँच");
@@ -125,6 +150,7 @@ public class NotifService extends NotificationListenerService {
         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
         if (isMail(sbn.getPackageName())) archiveMail(sbn);
         archiveOrder(sbn);
+        if (Prefs.driving(this)) driveAnnounce(sbn);
         synchronized (recent) {
             recent.remove(sbn.getKey());
             recent.put(sbn.getKey(), sbn);

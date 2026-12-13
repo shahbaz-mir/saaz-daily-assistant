@@ -27,12 +27,17 @@ public class SaazAccess extends AccessibilityService {
     static void armSend() { armSend(false); }
     static void armSend(boolean media) { mediaSend = media; sendUntil = System.currentTimeMillis() + 25_000; }
 
-    static void armCapture() { captureUntil = System.currentTimeMillis() + 12_000; }
+    static volatile String capturePkg = "";
+    static volatile long captureSettle = 1500;
+    static void armCapture() { capturePkg = ""; captureSettle = 1500; captureUntil = System.currentTimeMillis() + 12_000; }
+    /** Read the screen of one app (e.g. its Orders page) once it has loaded, then come back to Saaz. */
+    static void armCapture(String pkg) { capturePkg = pkg == null ? "" : pkg; captureSettle = 3000; captureUntil = System.currentTimeMillis() + 20_000; }
 
     private final Runnable doCapture = new Runnable() { public void run() {
         if (System.currentTimeMillis() > captureUntil) return;
         AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null || String.valueOf(root.getPackageName()).startsWith("com.whatsapp")) return;
+        String rp = root == null ? "" : String.valueOf(root.getPackageName());
+        if (root == null || rp.startsWith("com.whatsapp") || rp.equals(getPackageName()) || (!capturePkg.isEmpty() && !rp.startsWith(capturePkg))) return;
         StringBuilder sb = new StringBuilder();
         java.util.Set<String> seen = new java.util.HashSet<>();
         collect(root, sb, seen, 0);
@@ -55,7 +60,7 @@ public class SaazAccess extends AccessibilityService {
 
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
         if (System.currentTimeMillis() < captureUntil && e.getPackageName() != null && !String.valueOf(e.getPackageName()).startsWith("com.whatsapp")) {
-            h.removeCallbacks(doCapture); h.postDelayed(doCapture, 1500); // read once the email finished loading
+            h.removeCallbacks(doCapture); h.postDelayed(doCapture, captureSettle); // read once the page finished loading
             return;
         }
         if (System.currentTimeMillis() > sendUntil) return;
