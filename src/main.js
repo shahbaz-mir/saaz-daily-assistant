@@ -1899,6 +1899,7 @@ renderContactDiag();
 
 window.saazVoiceNote = st => { if (st === 'ok') toast('🎙️ Voice note sent'); else { toast('⚠️ ' + st); logStop('voice note: ' + st); } };
 window.saazWakeLog = w => logStop('wake word ' + w);
+window.saazCallEnded = () => { logStop('call ended, listening for "Saaz" again'); if (mode !== 'idle' && mode !== 'wake') { stopSpeaking(); inConversation = false; } busy = false; backToIdle(); };
 // One-time: the old "Normal" (0.9) missed many first "Saaz" calls; Normal is now 0.8.
 if (!settings.wakeV2) { if (!settings.wakeStrict || +settings.wakeStrict === 0.9) settings.wakeStrict = '0.8'; if (+settings.wakeStrict === 0.97) settings.wakeStrict = '0.93'; if (+settings.wakeStrict === 0.75) settings.wakeStrict = '0.65'; settings.wakeV2 = true; save('settings', settings); $('#set-wake-strict').value = settings.wakeStrict; window.SaazNative?.setWakeStrict?.(+settings.wakeStrict); }
 window.saazVoiceMatch = w => {

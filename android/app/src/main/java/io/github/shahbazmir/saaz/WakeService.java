@@ -8,6 +8,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -75,6 +76,7 @@ public class WakeService extends Service implements RecognitionListener {
         super.onCreate();
         running = true;
         instance = this;
+        handler.postDelayed(callWatch, 3000);
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CH_LISTEN, "Listening for Saaz", NotificationManager.IMPORTANCE_LOW));
         NotificationChannel wake = new NotificationChannel(CH_WAKE, "Saaz wake up", NotificationManager.IMPORTANCE_HIGH);
@@ -113,13 +115,34 @@ public class WakeService extends Service implements RecognitionListener {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String a = intent == null ? null : intent.getAction();
-        if (ACTION_PAUSE.equals(a)) doPause(90_000);
+        if (ACTION_PAUSE.equals(a)) doPause(45_000);
         else if (ACTION_RESUME.equals(a)) doResume();
         return START_STICKY;
     }
 
+    // During a phone or WhatsApp call the call owns the mic; give it back and start listening again when the call ends.
+    private boolean callPaused = false;
+    private boolean inCall() {
+        try { int m = getSystemService(AudioManager.class).getMode(); return m == AudioManager.MODE_IN_CALL || m == AudioManager.MODE_IN_COMMUNICATION; }
+        catch (Exception e) { return false; }
+    }
+    private final Runnable callWatch = new Runnable() { @Override public void run() {
+        boolean call = inCall();
+        if (call && !callPaused) {
+            callPaused = true; Log.i(TAG, "call started: mic released");
+            if (speech != null) { speech.stop(); speech.shutdown(); speech = null; }
+        } else if (!call && callPaused) {
+            callPaused = false; Log.i(TAG, "call ended: listening again");
+            handler.postDelayed(() -> { if (!paused && !callPaused) { if (speech != null) { speech.stop(); speech.shutdown(); speech = null; } startRecognizer(); } }, 1500);
+            MainActivity m = MainActivity.inst;
+            if (m != null) m.js("window.saazCallEnded && window.saazCallEnded()");
+        }
+        else if (!call && !paused && speech == null && model != null) startRecognizer(); // self-heal: never stay deaf
+        handler.postDelayed(this, call ? 2000 : 3000);
+    } };
+
     private void startRecognizer() {
-        if (model == null || speech != null) return;
+        if (model == null || speech != null || callPaused) return;
         try {
             Recognizer rec = new Recognizer(model, 16000.0f, GRAMMAR);
             rec.setWords(true);
@@ -282,7 +305,7 @@ public class WakeService extends Service implements RecognitionListener {
     }
 
     private void onWake() {
-        doPause(90_000);
+        doPause(45_000); // safety net: listen again after 45 s even if the app never says it is idle
         PowerManager pm = getSystemService(PowerManager.class);
         @SuppressWarnings("deprecation")
         PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "saaz:wake");
@@ -314,7 +337,11 @@ public class WakeService extends Service implements RecognitionListener {
     @Override public void onPartialResult(String h) { check(h, "partial"); }
     @Override public void onResult(String h) { check(h, "text"); }
     @Override public void onFinalResult(String h) { check(h, "text"); }
-    @Override public void onError(Exception e) { Log.e(TAG, "vosk error", e); }
+    @Override public void onError(Exception e) {
+        Log.e(TAG, "vosk error", e); // mic lost (another app took it): start again shortly
+        handler.post(() -> { if (speech != null) { try { speech.stop(); speech.shutdown(); } catch (Exception ignored) {} speech = null; } });
+        handler.postDelayed(() -> { if (!paused) startRecognizer(); }, 1500);
+    }
     @Override public void onTimeout() {}
 
     @Override
