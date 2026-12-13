@@ -1,0 +1,31 @@
+name: Deploy fast voice server (Modal)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['modal/**', 'hf-space/linked_voice.py', 'hf-space/saaz_linked.py', '.github/workflows/modal-voice.yml']
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Deploy to Modal
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          SAAZ_KEY: ${{ secrets.SAAZ_KEY }}
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ]; then echo "No MODAL_TOKEN_ID / MODAL_TOKEN_SECRET secrets yet: add them in GitHub repo Settings > Secrets > Actions, then run this again."; exit 0; fi
+          pip install -q modal
+          modal deploy modal/saaz_voice.py 2>&1 | tee deploy.log
+          url=$(grep -oE 'https://[a-z0-9-]+--saaz-voice-voice-web\.modal\.run' deploy.log | head -1)
+          echo "Server: $url"
+          printf '### Saaz fast voice server deployed\n\nPaste this in Saaz (Voices > Hindi server voices > Fast server): **%s**\n\nTest: %s/warm\n' "$url" "$url" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$url" ]; then
+            t0=$(date +%s); curl -s -m 180 "$url/warm"; echo; echo "woke in $(( $(date +%s) - t0 ))s"
+            for i in 1 2 3; do curl -s -m 60 -o s.wav -D - -X POST "$url/linked" -H 'Content-Type: application/json' ${SAAZ_KEY:+-H "x-saaz-key: $SAAZ_KEY"} -d '{"text":"जी बॉस, आज मौसम बहुत अच्छा है।","voice":"tara"}' | grep -i x-gen-seconds; done
+          fi

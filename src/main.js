@@ -314,7 +314,45 @@ function speakBackup(text, onDone) { // the voice to use when the Indic server i
   if (settings.offVoice && NATIVE?.piperSpeak && NATIVE.piperInstalled?.(settings.offVoice)) return speakOffline(text, onDone);
   speakPhone(text, onDone);
 }
+// Tara / Veer (Saaz Linked): fast GPU server first (Modal), then the free Hugging Face server, then the backup voice.
+// Sentence streaming: the first sentence is requested at once and starts playing while the rest are being made.
+const linkedServers = () => [settings.linkedUrl, settings.indicUrl].map(u => (u || '').replace(/\/+$/, '')).filter(Boolean);
+let linkedWarmAt = 0;
+window.linkedWarm = () => { if (!linkedVoice() || settings.voiceMode !== 'indic' || Date.now() - linkedWarmAt < 30000) return; linkedWarmAt = Date.now(); const u = linkedServers()[0]; if (u) fetch(u + '/warm').catch(() => {}); };
+async function linkedPart(text, ms) {
+  let last;
+  for (const u of linkedServers()) {
+    const ac = new AbortController(), to = setTimeout(() => ac.abort(), ms);
+    try {
+      const r = await fetch(u + '/linked', { method: 'POST', signal: ac.signal, headers: { 'Content-Type': 'application/json', ...(settings.indicKey ? { 'x-saaz-key': settings.indicKey } : {}) }, body: JSON.stringify({ text, voice: linkedVoice() }) });
+      if (!r.ok) throw new Error(String(r.status));
+      return URL.createObjectURL(await r.blob());
+    } catch (e) { last = e; } finally { clearTimeout(to); }
+  }
+  throw last || new Error('no server');
+}
+async function speakLinked(text, onDone) {
+  const token = ++speakToken;
+  const parts = (text.match(/[^।.!?]+[।.!?]*/g) || [text]).map(x => x.trim()).filter(Boolean);
+  const jobs = parts.map((p, i) => i === 0 ? linkedPart(p, 12000) : null);
+  try {
+    for (let i = 0; i < parts.length; i++) {
+      if (i + 1 < parts.length && !jobs[i + 1]) jobs[i + 1] = linkedPart(parts[i + 1], 20000); // make the next one while this one plays
+      const url = await jobs[i];
+      if (token !== speakToken) return;
+      if (i === 0) lap('Linked voice ready');
+      await new Promise(res => { const el = curAudio = new Audio(url); el.onended = el.onerror = () => { URL.revokeObjectURL(url); res(); }; el.play().catch(res); });
+      if (token !== speakToken) return;
+    }
+    curAudio = null; onDone?.();
+  } catch (e) {
+    if (token !== speakToken) return;
+    logStop('Tara/Veer voice failed (' + (e.name === 'AbortError' ? 'too slow' : e.message) + '), used backup voice');
+    speakBackup(text, onDone);
+  }
+}
 async function speakIndic(text, onDone) {
+  if (linkedVoice() && linkedServers().length) return speakLinked(text, onDone);
   const token = ++speakToken;
   if (text.length > (linkedVoice() ? 1200 : 220) || Date.now() < indicOffUntil) return speakBackup(text, onDone);
   try {
@@ -332,15 +370,18 @@ async function speakIndic(text, onDone) {
 }
 window.indicWake = () => { if (indicUrl()) fetch(indicUrl() + '/').catch(() => {}); }; // wakes a sleeping server early
 function indicFill() {
-  $('#set-indic-url').value = settings.indicUrl || ''; $('#set-indic-key').value = settings.indicKey || '';
+  $('#set-linked-url').value = settings.linkedUrl || ''; $('#set-indic-url').value = settings.indicUrl || ''; $('#set-indic-key').value = settings.indicKey || '';
   $('#set-indic-preset').value = settings.indicPreset || 'divya'; $('#indic-desc').value = settings.indicDesc || INDIC_DESC.divya;
   $('#indic-desc-box').style.display = settings.indicPreset === 'custom' ? '' : 'none';
 }
-['#set-indic-url', '#set-indic-key', '#set-indic-preset', '#indic-desc'].forEach(id => $(id).onchange = () => {
-  Object.assign(settings, { indicUrl: $('#set-indic-url').value.trim().replace(/\/+$/, ''), indicKey: $('#set-indic-key').value.trim(), indicPreset: $('#set-indic-preset').value, indicDesc: $('#indic-desc').value.trim() });
+['#set-indic-url', '#set-indic-key', '#set-indic-preset', '#indic-desc', '#set-linked-url'].forEach(id => $(id).onchange = () => {
+  Object.assign(settings, { linkedUrl: $('#set-linked-url').value.trim().replace(/\/+$/, ''), indicUrl: $('#set-indic-url').value.trim().replace(/\/+$/, ''), indicKey: $('#set-indic-key').value.trim(), indicPreset: $('#set-indic-preset').value, indicDesc: $('#indic-desc').value.trim() });
   save('settings', settings); indicFill();
 });
 $('#indic-test').onclick = async () => {
+  if (linkedVoice() && linkedServers().length) { const st = $('#indic-status'), t0 = Date.now(); st.textContent = '⏳ Bana raha hoon…'; stopSpeaking();
+    try { const u = await linkedPart('जी बॉस, मैं साज़ हूँ। आज आपके लिए क्या करूँ?', 60000); st.textContent = '✅ ' + ((Date.now() - t0) / 1000).toFixed(1) + 's me bana (pehli baar server jaagne me zyada lagta hai).'; const el = curAudio = new Audio(u); el.play().catch(() => {}); }
+    catch (e) { st.textContent = '❌ Server tak nahi pahunch paya (' + (e.name === 'AbortError' ? 'bahut der' : e.message) + '). Address check karo.'; } return; }
   if (!indicUrl()) { $('#indic-status').textContent = 'First set up your free server (steps below) and paste its address.'; return; }
   stopSpeaking(); const st = $('#indic-status'), t0 = Date.now(), btn = $('#indic-test'); btn.disabled = true;
   const tick = setInterval(() => { st.textContent = '⏳ Making the voice… ' + Math.round((Date.now() - t0) / 1000) + 's (free server is slow; first time after sleep can take 1-2 minutes)'; }, 1000);
@@ -1878,7 +1919,7 @@ function speak(text, onDone) {
   const gem = (settings.voiceMode === 'gemini' || settings.voiceMode === 'eleven') && settings.geminiKey && Date.now() > geminiTtsOffUntil && (cached || !netSlow());
   if (!gem) lapEnd((/gemini|eleven/.test(settings.voiceMode) ? 'backup' : settings.voiceMode) + ' voice starts');
   if (settings.voiceMode === 'cartoon') return speakCartoon(text, onDone);
-  if (settings.voiceMode === 'indic' && (settings.indicUrl || '')) return speakIndic(text, onDone);
+  if (settings.voiceMode === 'indic' && (settings.indicUrl || settings.linkedUrl || '')) return speakIndic(text, onDone);
   if (settings.voiceMode === 'offline' && settings.offVoice && NATIVE?.piperSpeak) return speakOffline(text, onDone);
   if (settings.voiceMode === 'eleven' && settings.elKey && settings.elVoiceId && Date.now() > elOffUntil) return speakEleven(text, onDone);
   if (gem) return speakGemini(text, onDone); // slow net: the offline / phone voice below starts at once
@@ -1934,6 +1975,7 @@ window.saazWake = (barge) => {
   if (mode === 'thinking' && stuck > 35000) { logStop('was stuck thinking, woke up anyway'); busy = false; setMode('idle'); } $('#tab-voice').click(); if (mode !== 'thinking') { beep(); listenCommand(); } else NATIVE?.idle(); };
 let listenWatch = null, inConversation = false;
 function listenCommand(followUp = false) {
+  window.linkedWarm?.(); // wake the voice server while he is still talking
   if (NATIVE) {
     stopSpeaking();
     setMode('listening', followUp ? 'Anything else?' : 'Listening…');
