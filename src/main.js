@@ -1087,7 +1087,8 @@ function phoneAction(a) {
       url = 'https://www.irctc.co.in/nget/train-search'; label = '🚆 Book on IRCTC'; break;
     }
     case 'search_in_app': { const app = a.app || memo.app?.name || 'Google'; url = appSearchUrl(app, a.query || ''); label = '🔎 ' + (a.query || '') + ' · ' + app; memo.app = { name: app, at: Date.now() }; save('memo', memo); break; }
-    case 'open_app': openedApp = true; memo.app = { name: a.query || '', at: Date.now() }; save('memo', memo); if (!window.SaazNative) throw new Error('Opening apps only works in the Android app.'); url = 'app:' + encodeURIComponent(a.query || ''); label = '📱 Open ' + (a.query || 'app'); break;
+    case 'open_app': if (/^\s*(camera|कैमरा|front camera|back camera|selfie camera)?\s*$/i.test(a.query || '')) { if (!(a.query || '').trim()) throw new Error('Which app? Ask the user.'); openCam().catch(e => toast(e.message)); return { ok: true, note: "Saaz's own camera is open. Say: Camera on hai, boss. Kya dekhun?" }; }
+      openedApp = true; memo.app = { name: a.query || '', at: Date.now() }; save('memo', memo); if (!window.SaazNative) throw new Error('Opening apps only works in the Android app.'); url = 'app:' + encodeURIComponent(a.query || ''); label = '📱 Open ' + (a.query || 'app'); break;
     case 'close_app': if (!window.SaazNative) throw new Error('Closing apps only works in the Android app.'); window.SaazNative.closeApp(a.query || ''); return { ok: true, note: 'Went to the home screen and stopped the app in the background. Android does not allow fully force-closing other apps.' };
     case 'set_alarm': {
       if (!window.SaazNative) throw new Error('Phone alarms only work in the Android app. Offer a reminder instead.');
@@ -1613,8 +1614,11 @@ async function askAny(text, onStatus) {
     }
   }
   const cm = text.trim().match(/^(?:(?:hey\s+)?saaz[\s,]+)?(?:(front|back|selfie|peeche\s*wala|aage\s*wala|piche\s*ka|aage\s*ka)\s+)?(?:camera|कैमरा)\s*(?:kholo|khol\s*do|on\s*karo|on|live\s*karo|chalu\s*karo|open|start|खोलो|चालू\s*करो)?[\s.!।]*$|^(?:open|start)\s+(?:the\s+)?(front|back)?\s*camera[\s.!]*$/i);
-  if (cm && /camera|कैमरा/i.test(text)) {
-    const side = (cm[1] || cm[2] || '').toLowerCase(), front = /front|selfie|aage/.test(side) ? true : /back|peeche|piche/.test(side) ? false : undefined;
+  const cm2 = !cm && text.length < 45 && /camera|कैमरा|kemra|kaimra/i.test(text) && /\b(khol|kholo|kholiye|khol\s*do|khol\s*de|open|on|chalu|chaalu|start|live)\b|खोल|चालू|ओपन|ऑन|शुरू/i.test(text) && !/\b(band|close|off|bandh)\b|बंद/i.test(text) && !/\b(ko|se|me|mein|par|aur)\b|को|से|में|पर|और/i.test(text.replace(/camera|कैमरा/ig, ''))
+    ? (text.match(/\b(front|back|selfie|peeche|piche|aage)\b/i) || []).concat([undefined]) : null;
+  if ((cm || cm2) && /camera|कैमरा|kemra|kaimra/i.test(text)) {
+    const cmx = cm || [null, cm2[1], undefined];
+    const side = (cmx[1] || cmx[2] || '').toLowerCase(), front = /front|selfie|aage/.test(side) ? true : /back|peeche|piche/.test(side) ? false : undefined;
     try { if (front !== undefined) { settings.camFront = front; save('settings', settings); if (camStream) closeCam(); } await openCam(); $('#cam-status').textContent = 'Bolo "ye kya hai?"'; oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: 'Camera on hai, boss.' }); return 'Camera on hai, boss. Kya dekhun?'; }
     catch (e) { return e.message; }
   }

@@ -338,13 +338,14 @@ public class MainActivity extends Activity {
 
     void openApp(String name) {
         String n = name.toLowerCase(Locale.ROOT).trim();
+        if (n.length() < 2) { toast("Kaunsa app kholun, boss?"); return; } // an empty name used to match the first app (often Contacts)
         android.content.pm.PackageManager pm = getPackageManager();
         Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
         android.content.pm.ResolveInfo best = null;
         for (android.content.pm.ResolveInfo ri : pm.queryIntentActivities(main, 0)) {
             String label = String.valueOf(ri.loadLabel(pm)).toLowerCase(Locale.ROOT);
             if (label.equals(n)) { best = ri; break; }
-            if (best == null && (label.contains(n) || n.contains(label))) best = ri;
+            if (best == null && label.length() >= 3 && (label.contains(n) || n.contains(label))) best = ri;
         }
         if (best == null) { toast("I couldn't find an app called " + name + "."); return; }
         Intent i = pm.getLaunchIntentForPackage(best.activityInfo.packageName);
