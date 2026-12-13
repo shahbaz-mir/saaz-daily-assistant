@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
     static boolean visible = false;
     static MainActivity inst;
     static volatile TextToSpeech ttsRef;
-    static boolean speakingNow() { TextToSpeech t = ttsRef; return Piper.playing || (t != null && t.isSpeaking()); }
+    static boolean speakingNow() { TextToSpeech t = ttsRef; return Piper.audible() || (t != null && t.isSpeaking()); }
     private WebView web;
     private FrameLayout rootView;
     private WebView reader;

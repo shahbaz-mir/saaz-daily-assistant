@@ -1133,7 +1133,11 @@ const oTools = [
     parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'], additionalProperties: false } } },
 ];
 async function groqFetch(body) {
-  const r = await fetch(GROQ_URL, { method: 'POST', headers: { Authorization: 'Bearer ' + settings.groqKey, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 25000); // never hang forever
+  let r;
+  try { r = await fetch(GROQ_URL, { method: 'POST', signal: ac.signal, headers: { Authorization: 'Bearer ' + settings.groqKey, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+  catch (e) { const err = new Error(e.name === 'AbortError' ? 'Groq took too long' : e.message); err.status = e.name === 'AbortError' ? 504 : 0; throw err; }
+  finally { clearTimeout(to); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
     const err = new Error(r.status === 401 ? 'Your Groq key looks wrong. Check Settings.' : (j.error?.message || 'HTTP ' + r.status));
@@ -1302,7 +1306,9 @@ const SR = NATIVE ? null : (window.SpeechRecognition || window.webkitSpeechRecog
 const orb = $('#orb');
 let mode = 'idle'; // idle | wake | listening | thinking | speaking
 const wakeOn = () => $('#wake').checked && (!!SR || !!NATIVE);
+let modeAt = 0;
 function setMode(m, status) {
+  if (m !== mode) modeAt = Date.now();
   mode = m; orb.className = m === 'idle' ? '' : m;
   $('#v-status').textContent = status ?? ({ idle: 'Tap the circle and speak', wake: 'Say "Saaz"…', listening: 'Listening…', thinking: 'Thinking…', speaking: 'Speaking… (tap to stop)' })[m];
 }
@@ -1499,7 +1505,14 @@ function lap(what) { if (lapT0) laps.push(what + ' @' + Math.round(performance.n
 function lapEnd(what) { if (!lapT0) return; lap(what); logStop('⏱ ' + laps.join(' → ')); lapT0 = 0; }
 function logStop(why) { stopLog.unshift(new Date().toLocaleTimeString() + ' ' + why); stopLog = stopLog.slice(0, 5); const el = document.getElementById('stop-log'); if (el) el.textContent = 'Speech log: ' + stopLog.join(' | '); }
 // While Saaz is talking, the wake-word engine can mistake Saaz's own Hindi voice ("sa", "saath"...) for "Saaz". Ignore it then.
-window.saazWake = () => { if (mode === 'speaking') { logStop('ignored a wake word heard while speaking'); return; } $('#tab-voice').click(); if (mode !== 'thinking') { beep(); listenCommand(); } };
+window.saazWake = () => {
+  const stuck = Date.now() - modeAt;
+  if (mode === 'speaking') {
+    const audible = (curAudio && !curAudio.paused) || NATIVE?.isSpeaking?.();
+    if (audible || stuck < 4000) { logStop('ignored a wake word heard while speaking'); return; }
+    logStop('was stuck in speaking, woke up anyway'); stopSpeaking(); // never stay deaf to "Saaz"
+  }
+  if (mode === 'thinking' && stuck > 35000) { logStop('was stuck thinking, woke up anyway'); busy = false; setMode('idle'); } $('#tab-voice').click(); if (mode !== 'thinking') { beep(); listenCommand(); } };
 let listenWatch = null, inConversation = false;
 function listenCommand(followUp = false) {
   if (NATIVE) {

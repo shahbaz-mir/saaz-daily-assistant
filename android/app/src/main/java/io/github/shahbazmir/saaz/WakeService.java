@@ -246,6 +246,7 @@ public class WakeService extends Service implements RecognitionListener {
     }
 
     /** True when voice match is off, or the speaker sounds like the enrolled owner. */
+    private long lastReject = 0;
     private boolean voiceOk(String json) {
         double[] owner = Prefs.voiceprint(this);
         if (owner == null || !Prefs.voiceMatch(this)) return true;
@@ -253,6 +254,10 @@ public class WakeService extends Service implements RecognitionListener {
         if (v == null) return true; // no speaker data for this phrase: don't block
         double sim = cosine(v, owner);
         boolean ok = sim >= Prefs.voiceMatchMin(this);
+        long now = System.currentTimeMillis();
+        // Saying "Saaz" again within 10 s gets through even if the match was unsure (a cold or a noisy room must not lock him out).
+        if (!ok && now - lastReject < 10_000 && sim >= Prefs.voiceMatchMin(this) - 0.2) { lastReject = 0; report("accepted on 2nd try " + String.format(java.util.Locale.ROOT, "%.2f", sim)); return true; }
+        if (!ok) lastReject = now;
         report((ok ? "match " : "other voice ") + String.format(java.util.Locale.ROOT, "%.2f", sim));
         return ok;
     }

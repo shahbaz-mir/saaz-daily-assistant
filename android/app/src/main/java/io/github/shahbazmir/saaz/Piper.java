@@ -156,6 +156,11 @@ public class Piper {
         if (!engineOk() || !installed(c, id)) return;
         speakExec.submit(() -> { try { ensure(c, id); } catch (Throwable t) { js("window.saazPiper && window.saazPiper('warnload'," + q(String.valueOf(t)) + ")"); } });
     }
+    /** True only while sound is really coming out (a stuck flag must never make Saaz deaf to its wake word). */
+    static boolean audible() {
+        if (!playing) return false;
+        synchronized (Piper.class) { return track == null || track.getPlayState() == AudioTrack.PLAYSTATE_PLAYING; }
+    }
     static void stop() {
         gen++; playing = false;
         synchronized (Piper.class) { if (track != null) try { track.pause(); track.flush(); } catch (Throwable ignored) {} }
