@@ -282,6 +282,8 @@ const tools = [
     input_schema: { type: 'object', properties: { app: { type: 'string' } }, required: [], additionalProperties: false } },
   { name: 'read_email', description: 'Find emails (Gmail, Outlook...) on the phone, newest first. from = sender name with spellings separated by | (e.g. "Imran|इमरान"), empty for all recent emails. open = true to open that email on the phone and get its FULL text (to read aloud or summarise). Android app only.', strict: true,
     input_schema: { type: 'object', properties: { from: { type: 'string' }, open: { type: 'boolean' }, index: { type: 'number' } }, required: [], additionalProperties: false } },
+  { name: 'train_seats', description: 'Get LIVE train seat availability (how many seats are available, RAC or waiting list number, per class) between two stations on a date, by reading train booking sites in the background. from_code / to_code = Indian Railways station codes (e.g. NDLS New Delhi, BCT Mumbai Central, CSMT, JAT Jammu Tawi, SVDK Katra, LKO, PNBE, HWH, MAS, SBC); date = YYYY-MM-DD; train = optional train number or name to focus on; cls = optional class like SL, 3A, 2A, 1A, CC, 3E. Android app only. Takes about 10-30 seconds.', strict: true,
+    input_schema: { type: 'object', properties: { from_code: { type: 'string' }, to_code: { type: 'string' }, date: { type: 'string' }, train: { type: 'string' }, cls: { type: 'string' } }, required: ['from_code', 'to_code', 'date'], additionalProperties: false } },
   { name: 'open_notification', description: 'Open a notification (like tapping it), e.g. open the WhatsApp chat or email it came from. Use the id from read_notifications.', strict: true,
     input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'], additionalProperties: false } },
   { name: 'reply_message', description: 'Reply to a message notification (WhatsApp, Telegram, SMS) by its id from read_notifications. ONLY call this after you read the exact reply back to the user and they clearly said yes / send it; set confirmed true.', strict: true,
@@ -298,6 +300,29 @@ const tools = [
   { type: 'web_search_20260318', name: 'web_search', max_uses: 5 },
 ];
 
+let pageWait = null;
+window.saazPage = (text, url) => { const f = pageWait; pageWait = null; f?.({ text, url }); };
+const SEAT_RE = '(\\bAVL\\b|AVAILABLE|\\bGNWL|\\bWL\\s*\\d|\\bRAC\\s*\\d|REGRET|\\bRLWL|\\bPQWL)';
+async function trainSeats({ from_code, to_code, date, train = '', cls = '' }) {
+  const N = window.SaazNative;
+  if (!N?.readPages) throw new Error('Live seat check needs the latest Saaz app: Settings > Check for updates.');
+  const F = String(from_code).trim().toUpperCase(), T = String(to_code).trim().toUpperCase();
+  const [y, m, d] = String(date).split('-');
+  const urls = [
+    `https://www.confirmtkt.com/rbooking-d/trains/from/${F}/to/${T}/${d}-${m}-${y}`,
+    `https://www.ixigo.com/search/result/train/${F}/${T}/${d}${m}${y}//1/0/0/0/ALL`,
+    `https://www.railyatri.in/booking/trains-between-stations?from_code=${F}&to_code=${T}&journey_date=${d}-${m}-${y}`];
+  setMode('thinking', 'Checking live seats…');
+  const r = await new Promise(res => { pageWait = res; N.readPages(JSON.stringify(urls), SEAT_RE, 16000); setTimeout(() => { if (pageWait === res) { pageWait = null; res({ text: '', url: '' }); } }, 70000); });
+  if (!r.text) return { found: false, note: 'Could not read live availability from the booking sites right now. Tell the user honestly, then offer to open the availability screen (phone_action train_search).' };
+  // keep only the lines that matter: train names/numbers, classes and seat status
+  const lines = r.text.split('\n').map(l => l.trim()).filter(Boolean), keep = new Set(), re = new RegExp(SEAT_RE + '|\\b\\d{5}\\b|\\b(1A|2A|3A|3E|SL|CC|EC|2S|FC)\\b|Express|Exp\\b|Mail|Rajdhani|Shatabdi|Vande|Duronto|Superfast|SF\\b|\\d{1,2}:\\d{2}', 'i');
+  lines.forEach((l, i) => { if (re.test(l)) for (let k = Math.max(0, i - 1); k <= Math.min(lines.length - 1, i + 1); k++) keep.add(k); });
+  let text = [...keep].sort((a, b) => a - b).map(i => lines[i]).join('\n');
+  if (text.length > 6000) text = text.slice(0, 6000);
+  return { found: true, source: (r.url || '').split('/')[2] || '', route: F + ' to ' + T, date, focus_train: train, focus_class: cls, page_text: text,
+    how_to_answer: 'From page_text, tell per train and class the status: AVL/AVAILABLE n = n seats free, RAC n, GNWL/WL n = waiting list number, REGRET = no tickets. Speak briefly: the 2-3 best trains (or the asked train/class) like "Rajdhani 3AC me 24 seat khali, Sleeper me waiting 35". Mention this is live from ' + ((r.url || '').split('/')[2] || 'the booking site') + ' and can change.' };
+}
 let captureWait = null;
 window.saazCaptured = t => { const f = captureWait; captureWait = null; f?.(t); };
 async function readEmail({ from = '', open = false, index = 0 }) {
@@ -352,6 +377,7 @@ function runTool(name, input) {
       return { count: list.length, notifications: list.map(n => ({ ...n, time: new Date(n.time).toLocaleString() })) };
     }
     case 'read_email': return readEmail(input);
+    case 'train_seats': return trainSeats(input);
     case 'open_notification': {
       if (!window.SaazNative?.openNotification) throw new Error('Opening notifications needs the latest app: Settings > Check for updates.');
       const r = window.SaazNative.openNotification(input.id);
@@ -670,7 +696,7 @@ Use the tools to manage to-dos and reminders (reminders ring as phone notificati
 For weather use get_weather (it knows the user's location). Use web search for news, prices, cricket scores, prayer times, nearby places and anything else current; include the user's city in local searches.
 CALLS: when a call is ringing and the user says 'call uthao', 'pick up', 'answer', use phone_action answer_call; 'kaat do', 'reject' = decline_call.
 VOICE NOTE: 'X ko voice message/voice note bhejo ...' = find_contact, say the exact words, ask 'भेज दूँ?', after yes phone_action voice_note with phone, text, confirmed true (it is sent in Saaz's voice).
-TRAINS: for 'koi train ticket khali hai?' ask (one short question) from where, to where and which date if any is missing. Then use web_search for trains on that route (names, times, running days) and tell the top 2-3 briefly, then call phone_action train_search to open live seat availability on screen and say 'seats screen pe dikh rahi hain'. Be honest: you cannot see live seat counts yourself unless the search results show them. For 'ticket book kar do' call phone_action train_book with from, to, date and tell the user to log in, pick the train and passengers; Saaz NEVER pays: the user always makes the payment himself.
+TRAINS: for 'koi train ticket khali hai?' ask (one short question) from where, to where and which date if any is missing. Then call train_seats (station codes, date) and SAY the live status per class for the best 2-3 trains (e.g. 'Rajdhani 3AC me 24 seat khali, Sleeper me waiting 35'). Before calling it say nothing long; it takes a few seconds. If train_seats fails, use web_search for trains on that route and call phone_action train_search to open availability on screen. Never invent seat numbers. For 'ticket book kar do' call phone_action train_book with from, to, date and tell the user to log in, pick the train and passengers; Saaz NEVER pays: the user always makes the payment himself.
 A "morning brief" = greeting, today's weather in their city, 3 top headlines (India + world), and their open to-dos and today's reminders.${personaRule()}`;
 }
 

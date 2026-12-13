@@ -38,6 +38,8 @@ public class MainActivity extends Activity {
     static volatile TextToSpeech ttsRef;
     static boolean speakingNow() { TextToSpeech t = ttsRef; return t != null && t.isSpeaking(); }
     private WebView web;
+    private FrameLayout rootView;
+    private WebView reader;
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private SpeechRecognizer recognizer;
@@ -53,6 +55,7 @@ public class MainActivity extends Activity {
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#FBF6F1"));
         FrameLayout root = new FrameLayout(this);
+        rootView = root;
         root.setBackgroundColor(Color.parseColor("#FBF6F1"));
         root.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         setContentView(root);
@@ -212,6 +215,49 @@ public class MainActivity extends Activity {
         });
     }
 
+    // Hidden page reader: loads train availability sites behind the Saaz screen and returns their visible text.
+    void readPages(String urlsJson, String pattern, int perPageMs) {
+        runOnUiThread(() -> {
+            try {
+                org.json.JSONArray urls = new org.json.JSONArray(urlsJson);
+                java.util.regex.Pattern pat = java.util.regex.Pattern.compile(pattern, java.util.regex.Pattern.CASE_INSENSITIVE);
+                if (reader != null) { rootView.removeView(reader); reader.destroy(); }
+                reader = new WebView(this);
+                WebSettings rs = reader.getSettings(); rs.setJavaScriptEnabled(true); rs.setDomStorageEnabled(true); rs.setLoadsImagesAutomatically(false);
+                reader.setWebViewClient(new WebViewClient());
+                rootView.addView(reader, 0, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)); // underneath the Saaz screen
+                final WebView rv = reader;
+                final android.os.Handler hh = new android.os.Handler(android.os.Looper.getMainLooper());
+                final int[] idx = {0}; final long[] started = {0}; final String[] best = {"", ""};
+                final Runnable[] next = new Runnable[1], poll = new Runnable[1];
+                final Runnable finish = () -> {
+                    hh.removeCallbacksAndMessages(null);
+                    js("window.saazPage && window.saazPage(" + org.json.JSONObject.quote(best[0]) + "," + org.json.JSONObject.quote(best[1]) + ")");
+                    if (reader == rv) { rootView.removeView(rv); rv.destroy(); reader = null; }
+                };
+                next[0] = () -> {
+                    if (reader != rv) return;
+                    if (idx[0] >= urls.length()) { finish.run(); return; }
+                    String u = urls.optString(idx[0]++); started[0] = System.currentTimeMillis();
+                    rv.loadUrl(u); hh.postDelayed(poll[0], 2500);
+                };
+                poll[0] = () -> {
+                    if (reader != rv) return;
+                    rv.evaluateJavascript("(function(){try{window.scrollBy(0,700);}catch(e){}return document.body?document.body.innerText:''})()", v -> {
+                        String txt = "";
+                        try { txt = new org.json.JSONTokener(v).nextValue().toString(); } catch (Exception ignored) {}
+                        boolean hit = pat.matcher(txt).find();
+                        if (hit && txt.length() > best[0].length()) { best[0] = txt.length() > 12000 ? txt.substring(0, 12000) : txt; best[1] = rv.getUrl(); }
+                        long el = System.currentTimeMillis() - started[0];
+                        if (hit && el > 6000) { finish.run(); return; } // give lazy-loaded rows a few seconds, then stop
+                        if (el > perPageMs) { if (best[0].length() > 0) finish.run(); else next[0].run(); return; }
+                        hh.postDelayed(poll[0], 1500);
+                    });
+                };
+                next[0].run();
+            } catch (Exception e) { js("window.saazPage && window.saazPage('','')"); }
+        });
+    }
     void js(String code) { runOnUiThread(() -> web.evaluateJavascript(code, null)); }
 
     static String q(String s) { return JSONObject.quote(s == null ? "" : s); }
@@ -570,6 +616,7 @@ public class MainActivity extends Activity {
             String r = NotifService.open(MainActivity.this, id);
             return "ok".equals(r) ? (can ? "reading" : "opened") : r;
         }
+        @JavascriptInterface public void readPages(String urlsJson, String pattern, int perPageMs) { MainActivity.this.readPages(urlsJson, pattern, perPageMs); }
         @JavascriptInterface public String openNotification(String id) { return NotifService.open(MainActivity.this, id); }
         @JavascriptInterface public boolean isSpeaking() { return tts != null && tts.isSpeaking(); }
         @JavascriptInterface public String replyNotification(String id, String text) { return NotifService.reply(MainActivity.this, id, text); }
