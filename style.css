@@ -659,3 +659,9 @@ label.wake .sw{background:#3a3438}
 #ask-cam:active,#ask-mic:active{background:#ffffff12!important}
 #input{background:#121117!important;border:1px solid #ffffff1a!important;color:#f6eee8!important}
 #view-settings label.row,#view-settings .dpage label.row,#view-settings .perm,#faces-list .perm{border-color:#ffffff12!important}
+/* Ask bar: roomier text, tighter icons */
+#ask-bar{gap:2px!important;padding:5px 5px 5px 6px!important}
+#ask-bar #ask-input,#ask-bar input#ask-input{flex:1 1 auto!important;min-width:0!important;width:auto!important;border:0!important;outline:0!important;box-shadow:none!important;background:transparent!important;-webkit-appearance:none;appearance:none;border-radius:0!important;margin:0!important;font-size:16px!important}
+#ask-plus{width:34px!important;height:34px!important;flex:none}
+#ask-cam,#ask-mic{width:36px!important;height:36px!important;padding:0!important;flex:none}
+#ask-cam svg,#ask-mic svg{width:21px;height:21px}
