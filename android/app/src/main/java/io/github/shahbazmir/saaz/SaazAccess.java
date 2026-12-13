@@ -24,8 +24,21 @@ public class SaazAccess extends AccessibilityService {
     }
 
     static volatile boolean mediaSend = false;
+    static volatile String expectText = null; // the exact draft he approved: Send is pressed only when the box holds it
+    static volatile long armedAt = 0;
     static void armSend() { armSend(false); }
-    static void armSend(boolean media) { mediaSend = media; sendUntil = System.currentTimeMillis() + 25_000; }
+    static void armSend(boolean media) { armSend(media, null); }
+    static void armSend(boolean media, String text) {
+        mediaSend = media; expectText = text == null ? null : norm(text); long at = System.currentTimeMillis(); armedAt = at; sendUntil = at + 25_000;
+        // Nothing pressed in time? Tell Saaz it was NOT sent, so it never says "sent" for a message that is still waiting.
+        new Handler(Looper.getMainLooper()).postDelayed(() -> { if (armedAt == at && sendUntil != 0) { sendUntil = 0; report(false, "timeout"); } }, 26_000);
+    }
+    static String norm(String t) { return t.replaceAll("\\s+", " ").trim(); }
+    /** Tell the web app the real outcome (and bring Saaz back on success). */
+    static void report(boolean ok, String why) {
+        MainActivity m = MainActivity.inst;
+        if (m != null) m.js(ok ? "window.saazSendDone && window.saazSendDone(true)" : "window.saazSendDone && window.saazSendDone(false," + org.json.JSONObject.quote(why) + ")");
+    }
 
     static volatile String capturePkg = "";
     static volatile long captureSettle = 1500;
@@ -101,16 +114,29 @@ public class SaazAccess extends AccessibilityService {
         AccessibilityNodeInfo entry = first(root.findAccessibilityNodeInfosByViewId(pkg + ":id/entry"));
         if (send == null) return;
         if (!mediaSend && (entry == null || entry.getText() == null || entry.getText().length() == 0)) return;
+        // Only press Send when the box holds exactly the draft he said yes to (not an old draft in some other chat).
+        if (!mediaSend && expectText != null && !norm(entry.getText().toString()).equals(expectText)) return;
         AccessibilityNodeInfo target = send;
         while (target != null && !target.isClickable()) target = target.getParent();
         if (target == null) return;
         sendUntil = 0;
-        target.performAction(AccessibilityNodeInfo.ACTION_CLICK);
-        if (backToSaaz) h.postDelayed(() -> {
+        if (!target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) { report(false, "click"); return; }
+        final String sentPkg = pkg;
+        // Confirm it went: the typed box empties after a real send (media: the share dialog closes).
+        h.postDelayed(() -> {
+            AccessibilityNodeInfo r2 = getRootInActiveWindow();
+            boolean ok;
+            if (mediaSend) ok = r2 == null || first(r2.findAccessibilityNodeInfosByViewId("android:id/button1")) == null;
+            else { AccessibilityNodeInfo e2 = r2 == null ? null : first(r2.findAccessibilityNodeInfosByViewId(sentPkg + ":id/entry"));
+                   ok = e2 == null || e2.getText() == null || e2.getText().length() == 0 || !norm(e2.getText().toString()).equals(expectText == null ? "" : expectText); }
+            if (!ok) { report(false, "not confirmed"); return; }
+            report(true, "");
+            if (backToSaaz) h.postDelayed(() -> {
             Intent i = new Intent(this, MainActivity.class).putExtra("saaz_sent", true)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
             try { startActivity(i); } catch (Exception ignored) {}
-        }, 900);
+        }, 400);
+        }, 700);
     }
 
     private static AccessibilityNodeInfo first(List<AccessibilityNodeInfo> l) { return l == null || l.isEmpty() ? null : l.get(0); }

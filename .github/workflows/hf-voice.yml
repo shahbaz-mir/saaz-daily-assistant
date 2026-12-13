@@ -1,10 +1,7 @@
-name: Deploy free Hindi voice server (Hugging Face)
+name: Deploy Hindi voice server (Hugging Face, needs PRO)
 
 on:
-  workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['hf-space/**', '.github/workflows/hf-voice.yml']
+  workflow_dispatch: # manual only: Docker Spaces now need a paid PRO plan, so this must not run (or pretend to pass) on every push
 
 jobs:
   deploy:
@@ -16,7 +13,7 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           SAAZ_KEY: ${{ secrets.SAAZ_KEY }}
         run: |
-          if [ -z "$HF_TOKEN" ]; then echo "No HF_TOKEN secret yet: add it in GitHub repo Settings > Secrets > Actions, then run this again."; exit 0; fi
+          if [ -z "$HF_TOKEN" ]; then echo "::error::Not deployed: the HF_TOKEN secret is missing."; echo "### Not deployed: HF_TOKEN missing" >> "$GITHUB_STEP_SUMMARY"; exit 1; fi
           pip install -q huggingface_hub
           python - <<'PY'
           import os
@@ -33,5 +30,27 @@ jobs:
           print("Space:", "https://huggingface.co/spaces/" + repo)
           print("Paste this URL in Saaz:", url)
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
-              f.write(f"### Saaz voice server deployed\n\nPaste this in Saaz (Voices > Indic): **{url}**\n\nFirst start takes 5-10 minutes while it downloads the model.\n")
+              f.write(f"### Saaz voice server uploaded\n\nAddress: **{url}** (checking that it really returns audio...)\n")
+          # Green only if the Space starts and /linked returns audio (up to 20 minutes for the first build).
+          import time, urllib.request, json as J
+          t0 = time.time(); stage = ""
+          while time.time() - t0 < 1200:
+              stage = api.get_space_runtime(repo).stage
+              print("stage:", stage, flush=True)
+              if stage == "RUNNING": break
+              if stage in ("BUILD_ERROR", "RUNTIME_ERROR", "CONFIG_ERROR", "NO_APP_FILE", "PAUSED"): raise SystemExit(f"::error::Space failed: {stage}")
+              time.sleep(30)
+          else: raise SystemExit(f"::error::Space not running after 20 minutes (stage {stage})")
+          hdr = {"Content-Type": "application/json"}
+          if os.environ.get("SAAZ_KEY"): hdr["x-saaz-key"] = os.environ["SAAZ_KEY"]
+          for attempt in range(6):
+              try:
+                  req = urllib.request.Request(url + "/linked", data=J.dumps({"text": "जी बॉस।", "voice": "tara"}).encode(), headers=hdr)
+                  b = urllib.request.urlopen(req, timeout=180).read()
+                  if b[:4] == b"RIFF" and len(b) > 8000: print("Audio OK:", len(b), "bytes"); break
+                  print("not audio yet:", len(b))
+              except Exception as e: print("try", attempt, e)
+              time.sleep(30)
+          else: raise SystemExit("::error::The server did not return audio from /linked.")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f: f.write("Audio check passed: paste the address in Saaz (Voices > Hindi server voices).\n")
           PY

@@ -7,10 +7,13 @@ export function quickClock(text, lang = 'hi') {
   let m = t.match(/^(?:saaz\s+)?(\d+|[a-z]+)\s*(second|sec|seconds|minute|minutes|min|mins|ghante|ghanta|hour|hours)\s*(?:ka|ki|for)?\s*(?:ek\s+)?timer\s*(?:laga\s*do|lagao|set\s*karo|set\s*kar\s*do|chalu\s*karo|start\s*karo)?$/);
   if (m) { const n = num(m[1]); if (!(n > 0)) return null; const sec = Math.round(n * (/^s/.test(m[2]) ? 1 : /^m/.test(m[2]) ? 60 : 3600));
     return { args: { action: 'set_timer', seconds: sec, label: '' }, say: (lang || 'hi').startsWith('hi') ? `ठीक है बॉस, ${m[1]} ${/^s/.test(m[2]) ? 'सेकंड' : /^m/.test(m[2]) ? 'मिनट' : 'घंटे'} का टाइमर लगा दिया।` : 'Timer set, boss.' }; }
-  m = t.match(/^(?:saaz\s+)?(?:(subah|sube|savere|morning|dopahar|dopehar|shaam|sham|evening|raat|night)\s+(?:ke\s+|ko\s+)?)?(\d{1,2}|[a-z]+)(?:[:.](\d{2}))?\s*(?:baje|bje|o'?clock|am|pm|a m|p m)?\s*(?:ka|ki|ke)?\s*alarm\s*(?:laga\s*do|lagao|laga\s*de|set\s*karo|set\s*kar\s*do|set)?$/);
+  m = t.match(/^(?:saaz\s+)?(?:(subah|sube|savere|morning|dopahar|dopehar|shaam|sham|evening|raat|night)\s+(?:ke\s+|ko\s+)?)?(\d{1,2}|[a-z]+)(?:[:.](\d{2}))?\s*(am|pm|a\.?\s?m\.?|p\.?\s?m\.?)?\s*(?:baje|bje|o'?clock)?\s*(?:ka|ki|ke)?\s*alarm\s*(?:laga\s*do|lagao|laga\s*de|set\s*karo|set\s*kar\s*do|set)?$/);
   if (m) { let h = num(m[2]); const mi = +(m[3] || 0); if (!(h >= 0 && h <= 23) || mi > 59) return null;
-    const part = m[1] || '', pm = /\bpm|p m/.test(t);
-    if ((/dopahar|dopehar/.test(part) && h < 12 && h !== 12 && h <= 5) || (/shaam|sham|evening|raat|night/.test(part) && h < 12 && !(/raat|night/.test(part) && h >= 1 && h <= 4)) || (pm && h < 12)) h += 12;
+    const part = m[1] || '', ap = (m[4] || '').replace(/[^ap]/g, '');
+    if (ap) { if (h > 12 || h === 0) return null; h = ap === 'a' ? h % 12 : (h % 12) + 12; }
+    else if (/raat|night/.test(part)) { if (h === 12) h = 0; else if (h >= 5 && h < 12) h += 12; }
+    else if (/shaam|sham|evening/.test(part)) { if (h < 12) h += 12; }
+    else if (/dopahar|dopehar/.test(part)) { if (h >= 1 && h <= 5) h += 12; }
     const hh = h % 24; const say = (lang || 'hi').startsWith('hi') ? `ठीक है बॉस, ${String(hh).padStart(2, '0')}:${String(mi).padStart(2, '0')} का अलार्म लगा दिया।` : `Alarm set for ${hh}:${String(mi).padStart(2, '0')}, boss.`;
     return { args: { action: 'set_alarm', hour: hh, minute: mi, label: '', days: '' }, say }; }
   return null;
@@ -25,14 +28,36 @@ export function quickOpen(text) {
 }
 
 // "call uthao" / "call kaat do": answer or cut a ringing call with no AI call.
+// Safe by design: any negation ("call mat uthana", "don't pick up") does nothing, and a bare verb only counts
+// when it is the whole command ("uthao", "pick up") so "pick up the groceries" never answers a call.
+// The same patterns live in android/.../WakeService.java (ring listener): keep the two in step.
+export const NEG_RE = /\b(mat|matt|na|nahi|nahin|nhi|nai|don'?t|dont|do\s+not|not|never|no)\b|मत|नहीं|नही|(?:^|\s)ना(?=\s|$|[.!।])/i;
+const CALLW = '(?:call|कॉल|phone|फ़ोन|फोन)';
+const ANS = '(?:utha(?:o|a|\\s*lo|\\s*do)?|उठा(?:ओ|\\s*लो|\\s*दो)?|receive|recieve|रिसीव|answer|आंसर|pick(?:\\s*up)?|accept)';
+const DEC = '(?:kaat(?:o|\\s*do)?|kato|काट(?:ो|\\s*दो)?|cut|कट|reject|रिजेक्ट|decline)';
+const TAIL = '(?:\\s*(?:karo|kar\\s*do|kar\\s*lo|lo|do|please|it|करो|कर\\s*दो|लो|दो))?[\\s.!।]*$';
+export const RING_ANSWER_RE = new RegExp(`${CALLW}\\s*(?:ko\\s*|को\\s*)?${ANS}|${ANS}\\s*(?:kar(?:o|\\s*do)?\\s*)?(?:the\\s*|this\\s*)?${CALLW}|^(?:saaz[\\s,]*)?(?:haan?\\s*|हाँ\\s*)?${ANS}${TAIL}`, 'i');
+export const RING_DECLINE_RE = new RegExp(`${CALLW}\\s*(?:ko\\s*|को\\s*)?${DEC}|${DEC}\\s*(?:kar(?:o|\\s*do)?\\s*)?(?:the\\s*|this\\s*)?${CALLW}|^(?:saaz[\\s,]*)?${DEC}${TAIL}`, 'i');
+// A trailing "na" is a soft "please" ("uthao na", "bhej do na"), not a no.
+const softNa = t => (t || '').trim().replace(/[\s,]+(?:na|naa|ना)[\s.!।]*$/i, '');
+export function negated(text) { return NEG_RE.test(softNa(text)); }
 export function quickCall(text) {
-  if (text.length >= 40) return '';
-  return (/(call|कॉल|phone|फ़ोन|फोन).{0,10}(utha|उठा|receive|rec[ie]{2}ve|रिसीव|answer|आंसर|pick)|^(uthao|utha lo|उठाओ|उठा लो|receive karo|रिसीव करो|answer karo|pick up)(?![a-z])/i.test(text) ? 'answer_call'
-    : /(call|कॉल|phone|फ़ोन|फोन).{0,10}(kaat|काट|cut|कट|reject|decline)|^(kaat do|काट दो|cut karo|reject karo)(?![a-z])/i.test(text) ? 'decline_call' : '');
+  const t = softNa(text);
+  if (!t || t.length >= 40 || negated(t)) return '';
+  return RING_DECLINE_RE.test(t) ? 'decline_call' : RING_ANSWER_RE.test(t) ? 'answer_call' : '';
 }
 
 // Did he say yes / no (for confirming a message before it is sent)?
 export const YES_RE = /\b(haan?|ha|han|hn|yes|yeah|yep|yup|ok|okay|theek|thik|bhej|send|sent|kar\s*do|kardo|de\s*do|dedo|pakka|sure|ji)\b|हाँ|हां|हा\b|भेज|ठीक|जी|ओके|कर दो|दे दो|पक्का/i;
+// A send only goes out on a clear yes: a yes word and no negation anywhere ("do not send", "nahi mat bhejo" are a no).
+export function isYes(text) { const t = softNa(text); return !!t && YES_RE.test(t) && !NO_RE.test(t) && !negated(t); }
 export const NO_RE = /\b(nahi|nahin|nhi|mat|no|nope|cancel|ruko|ruk)\b|नहीं|नही|मत|रुको/i;
+// Is this the draft Saaz just read out to him? (So a "haan" approves that exact text and nothing else.)
+const words = t => (t || '').toLowerCase().normalize('NFC').replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+export function draftMatches(text, said) {
+  const w = words(text), s = new Set(words(said));
+  if (!w.length || !s.size) return false;
+  return w.filter(x => s.has(x)).length / w.length >= 0.8;
+}
 // "stop", "bas", "ok" end a conversation.
 export const STOP_WORDS = /^\s*(stop|ok|okay|ok thanks|thanks|thank you|bas|bas karo|ruk|ruko|ruk jao|chup|chup karo|band karo|cancel|enough|no thanks|nothing|kuch nahi|rehne do|shukriya|धन्यवाद|शुक्रिया|बस|रुको|रुक जाओ|चुप|चुप करो|बंद करो|ओके|कुछ नहीं|रहने दो)[\s.!,]*$/i;

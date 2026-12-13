@@ -604,6 +604,13 @@ public class MainActivity extends Activity {
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             try { startActivity(i); return true; } catch (Exception e) { return false; }
         }
+        /** Android lets no app cancel a Clock timer that is still counting: a ringing one can be dismissed, otherwise open the Clock's timers. */
+        @JavascriptInterface public String stopClockTimer(boolean ringing) {
+            if (ringing && Build.VERSION.SDK_INT >= 28) {
+                try { startActivity(new Intent(android.provider.AlarmClock.ACTION_DISMISS_TIMER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return "dismissed"; } catch (Exception ignored) {}
+            }
+            try { startActivity(new Intent(android.provider.AlarmClock.ACTION_SHOW_TIMERS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return "opened"; } catch (Exception e) { return "none"; }
+        }
         @JavascriptInterface public void showAlarms() {
             try { startActivity(new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception ignored) {}
         }
@@ -687,7 +694,7 @@ public class MainActivity extends Activity {
         /** Open the WhatsApp chat with the text typed in, and let the accessibility helper press Send. */
         @JavascriptInterface public boolean whatsappSend(String phone, String text) {
             if (!SaazAccess.enabled(MainActivity.this)) return false;
-            SaazAccess.armSend();
+            SaazAccess.armSend(false, text);
             openExternal("https://wa.me/" + phone.replaceAll("[^0-9]", "") + "?text=" + Uri.encode(text));
             return true;
         }
