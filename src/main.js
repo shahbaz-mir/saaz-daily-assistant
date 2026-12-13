@@ -1044,7 +1044,7 @@ function expenses({ period = 'month' }) {
 
 const ORDER_PAGES = {
   amazon: 'https://www.amazon.in/gp/css/order-history', flipkart: 'https://www.flipkart.com/account/orders', blinkit: 'https://blinkit.com/account/orders',
-  bigbasket: 'https://www.bigbasket.com/order/list/', zepto: 'app:Zepto', myntra: 'https://www.myntra.com/my/orders', meesho: 'app:Meesho', jiomart: 'https://www.jiomart.com/customer/orderhistory',
+  bigbasket: 'app:bigbasket', 'big basket': 'app:bigbasket', zepto: 'app:Zepto', myntra: 'https://www.myntra.com/my/orders', meesho: 'app:Meesho', jiomart: 'https://www.jiomart.com/customer/orderhistory',
   citymall: 'app:CityMall', 'city mart': 'app:CityMall', citymart: 'app:CityMall', swiggy: 'app:Swiggy', zomato: 'app:Zomato',
 };
 const SHOP_PKG = { amazon: 'in.amazon.mShop', flipkart: 'com.flipkart.android', blinkit: 'com.grofers.customerapp', bigbasket: 'com.bigbasket', zepto: 'com.zeptoconsumerapp', myntra: 'com.myntra.android', meesho: 'com.meesho.supply', jiomart: 'com.jpl.jiomart', swiggy: 'in.swiggy.android', zomato: 'com.application.zomato' };
@@ -1064,7 +1064,8 @@ async function trackOrder({ app = '', open = false }) {
   const page = Object.entries(ORDER_PAGES).find(([k]) => key && (key.includes(k.replace(/\s/g, '')) || k.replace(/\s/g, '').includes(key)))?.[1];
   // Read the app's Orders page quietly in the background (accessibility), then come back and say it.
   const pkg = Object.entries(SHOP_PKG).find(([k]) => key && key.includes(k))?.[1] ?? '';
-  if (page && !open && N.openAndRead && (!updates.length || Date.now() - updates[0].time > 2 * 864e5)) {
+  // He named a shop: read its Orders screen unless a fresh update (last 6 hours) already answers it.
+  if (page && !open && N.openAndRead && (!updates.length || Date.now() - updates[0].time > 6 * 3600e3)) {
     const url = page.startsWith('app:') ? 'app:' + encodeURIComponent(page.slice(4)) : page;
     const st = N.openAndRead(url, pkg);
     if (st === 'noaccess') { askPerm('autosend'); return { updates: updates.slice(0, 3), needs: 'accessibility', note: 'To read the orders page inside the app, Saaz needs Accessibility turned on (Settings > Accessibility > Saaz). I opened that screen: he should turn Saaz on once, then ask again. Tell him this in one short line.' }; }

@@ -53,24 +53,31 @@ public class SaazAccess extends AccessibilityService {
         for (int i = 0; i < n.getChildCount(); i++) { AccessibilityNodeInfo r = findTap(n.getChild(i), re); if (r != null) return r; }
         return null;
     }
-    static void armCapture(String pkg) { navSteps = 0; capturePkg = pkg == null ? "" : pkg; captureSettle = 3000; captureUntil = System.currentTimeMillis() + 20_000; }
+    // Labels shops use (CityMall, BigBasket, Blinkit, Zepto, Amazon, Flipkart, Meesho, Myntra, JioMart, Swiggy...).
+    static final String ORDERS_RE = "(?i)^(your |my |past |all )?orders?( history| & returns| and returns| list)?$|^order history$|^track (my )?orders?$|^my bookings$|^(मेरे |आपके )?ऑर्डर(्स)?$";
+    static final String ACCOUNT_RE = "(?i)^(account|my account|your account|profile|my profile|you|me|menu|more|settings & more|hi,? .{1,20})$|^(अकाउंट|प्रोफाइल|मेरा खाता)$";
+    static void armCapture(String pkg) { navSteps = 0; capturePkg = pkg == null ? "" : pkg; captureSettle = 3000; captureUntil = System.currentTimeMillis() + 30_000; } // shopping apps can be slow to open
 
     private final Runnable doCapture = new Runnable() { public void run() {
         if (System.currentTimeMillis() > captureUntil) return;
         AccessibilityNodeInfo root = getRootInActiveWindow();
         String rp = root == null ? "" : String.valueOf(root.getPackageName());
         boolean browser = rp.matches("com\\.android\\.chrome|com\\.mi\\.globalbrowser|com\\.android\\.browser|org\\.mozilla\\..*|com\\.opera\\..*|com\\.brave\\.browser|com\\.sec\\.android\\.app\\.sbrowser|com\\.microsoft\\.emmx");
-        if (root == null || rp.startsWith("com.whatsapp") || rp.equals(getPackageName()) || (!capturePkg.isEmpty() && !rp.startsWith(capturePkg) && !browser)) return;
+        boolean system = rp.matches("(?i).*(launcher|\\.home|systemui|com\\.android\\.settings|packageinstaller|permissioncontroller).*"); // home screen / pop-ups while the app opens
+        if (root == null || system || rp.startsWith("com.whatsapp") || rp.equals(getPackageName()) || (!capturePkg.isEmpty() && !rp.startsWith(capturePkg) && !browser)) return;
         StringBuilder sb = new StringBuilder();
         java.util.Set<String> seen = new java.util.HashSet<>();
         collect(root, sb, seen, 0);
         if (sb.length() < 40) return; // still loading
         // Landed on the home page? Tap "Orders" / "My orders" / "Account" (up to 3 steps), then read again.
         String all = sb.toString().toLowerCase(java.util.Locale.ROOT);
-        boolean ordersShown = all.matches("(?s).*(delivered|arriving|shipped|out for delivery|order placed|order id|ordered on|cancelled|refund|डिलीवर|ऑर्डर).*");
-        if (!ordersShown && navSteps < 3) {
-            AccessibilityNodeInfo hit = findTap(root, navSteps == 0 ? "(?i)^(your |my )?orders?( history)?$|^order history$|^ऑर्डर" : "(?i)^(your |my )?orders?( history)?$|^order history$|^ऑर्डर|^(account|my account|profile|you|me)$");
-            if (hit != null) { navSteps++; hit.performAction(AccessibilityNodeInfo.ACTION_CLICK); captureUntil = System.currentTimeMillis() + 12_000; h.postDelayed(this, 2500); return; }
+        // An orders list, not a home page that only says "delivered in 10 mins": order ids, order dates, delivery dates, statuses with a date.
+        boolean ordersShown = all.matches("(?s).*(order id|order #|order no|ordered on|order placed on|placed on|delivered on|delivered \\d|arriving|out for delivery|shipped|cancelled on|refund (initiated|processed)|ऑर्डर आईडी|डिलीवर हो गया).*");
+        if (!ordersShown && navSteps < 4) {
+            // 1) an Orders button if one is on screen; 2) otherwise the Account / Profile / Menu tab where shops keep "My Orders"
+            AccessibilityNodeInfo hit = findTap(root, ORDERS_RE);
+            if (hit == null) hit = findTap(root, ACCOUNT_RE);
+            if (hit != null) { navSteps++; hit.performAction(AccessibilityNodeInfo.ACTION_CLICK); captureUntil = System.currentTimeMillis() + 15_000; h.postDelayed(this, 2800); return; }
         }
         captureUntil = 0;
         MainActivity m = MainActivity.inst;
