@@ -1110,8 +1110,10 @@ async function trackOrder({ app = '', open = false }) {
     if (st === 'reading') {
       const screen = await new Promise(res => { captureWait = res; setTimeout(() => { if (captureWait === res) { captureWait = null; res(''); } }, 30000); });
       $('#tab-voice').click();
-      if (screen) return { app, screen_text: screen.slice(0, 4000), updates: updates.slice(0, 3).map(u => ({ app: u.app, title: u.title, text: (u.text || '').slice(0, 200), when: new Date(u.time).toLocaleString() })),
-        how_to_answer: 'This is the text Saaz read from the app screen (ignore menus/buttons). Say the status of the latest 1-2 orders (item + status like delivered / arriving on <day> / out for delivery). If the screen is not an orders list (e.g. login or home page), say Saaz could not see the orders and that he may need to log in once.' };
+      if (screen) return { app, steps: orderLog, screen_text: screen.slice(0, 5000), updates: updates.slice(0, 3).map(u => ({ app: u.app, title: u.title, text: (u.text || '').slice(0, 200), when: new Date(u.time).toLocaleString() })),
+        how_to_answer: 'This is the text Saaz read from the app (ignore menus/buttons). If there is ORDER DETAILS, it is the newest order opened: say what it is and WHEN it will arrive (date / time / "aaj 7 baje tak" / delivered on), in one or two short lines. Otherwise say the status of the latest 1-2 orders. If it is not an orders screen (login or home page), say Saaz could not reach the orders page, and say the last step from steps (e.g. "Account tak gaya, par My Orders nahi mila"), and that he may need to log in once.' };
+      // nothing came back in 30 s: say where it stopped
+      return { app, steps: orderLog || 'the app opened but Saaz got no screen from it (Accessibility for Saaz may be off or blocked)', updates: updates.slice(0, 3).map(u => ({ app: u.app, title: u.title, text: (u.text || '').slice(0, 200) })), how_to_answer: 'Saaz could not read the orders page. In one short line say where it stopped (from steps) and suggest: Settings > Accessibility > Saaz ko off karke on karo, phir dobara pucho.' };
     }
   }
   if (open || !updates.length) {
@@ -2285,6 +2287,9 @@ window.saazSendDone = (ok, why) => {
   const t = settings.lang?.startsWith('hi') ? 'Boss, message nahi gaya. WhatsApp me khud Send daba do.' : "Boss, the message didn't go. Please tap Send in WhatsApp.";
   toast(t); speak(t);
 };
+// What the order reader did, step by step ("open app → tap account → tap orders → open latest order → order details read").
+window.saazOrderLog = log => { orderLog = log; logStop('orders: ' + log); const el = document.getElementById('order-log'); if (el) el.textContent = 'Last order check: ' + log; };
+let orderLog = '';
 window.saazSent = () => { $('#tab-voice').click(); const t = settings.lang?.startsWith('hi') ? 'भेज दिया बॉस।' : 'Sent, boss.'; $('#v-reply').textContent = t; setMode('speaking'); speak(t, () => { inConversation = true; followTries = 0; listenCommand(true); }); };
 window.saazStop = src => { if (mode === 'speaking' && src !== 'final' && src !== 'voice') { logStop('ignored an unclear "stop" heard while speaking'); return; } if (mode === 'speaking' || mode === 'listening' || mode === 'thinking') { logStop('stopped by voice: ' + (src || 'stop')); if (mode === 'thinking') { cancelReq(); busy = false; } stopSpeaking(); window.SaazNative?.stopListening(); $('#v-reply').textContent = ''; backToIdle(); } };
 async function voiceAsk(text) {
