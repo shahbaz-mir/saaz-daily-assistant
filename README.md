@@ -52,3 +52,17 @@ Commit the rebuilt `app.js`; GitHub Pages serves the repo root.
 Install the app to your home screen (Chrome ⋮ → *Install app*), then say "Hey Google, open Saaz".
 
 Note: web apps can't listen when the phone is locked or the app is closed. The wake word works while Saaz is open on screen.
+
+## Code structure (for developers)
+| Path | What it does |
+|---|---|
+| `src/main.js` | App wiring: UI, voice loop (wake → listen → think → speak → follow-up), AI tool calls |
+| `src/lib/intents.js` | Fast on-phone intents with no AI call: timers/alarms, "X kholo", "call uthao", yes/no/stop |
+| `src/lib/expenses.js` | Bank/UPI SMS → spend entry parser |
+| `test/*.test.mjs` | Unit tests for `src/lib` (`npm test`) |
+| `android/` | Native app: `WakeService` (offline wake word, barge-in, call-ringing listener), `MainActivity` (WebView bridge `window.SaazNative`), `NotifService`, `SaazAccess`, `SaazTile` |
+| `sw.js` | Offline cache; bump `CACHE` on every release |
+
+Build: `npm run build` (bundles to `app.js`). Test: `npm test`. Pushing to `main` deploys the web app (GitHub Pages) and, for `android/` changes, builds `Saaz.apk`.
+
+Voice UX follows smart-speaker patterns: a clear listening earcon and a softer "got it" earcon, music pauses while you speak, a very clear "Saaz" cuts in while Saaz is talking (barge-in), quick end-of-speech detection, and follow-up listening after every answer.

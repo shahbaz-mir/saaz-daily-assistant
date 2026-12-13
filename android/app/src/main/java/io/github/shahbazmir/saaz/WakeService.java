@@ -297,7 +297,14 @@ public class WakeService extends Service implements RecognitionListener {
                 if (!close && now - lastNear >= 10_000) { lastNear = now; return; }
                 lastNear = 0;
             }
-            if (MainActivity.visible && MainActivity.speakingNow()) return; // Saaz's own voice, not the user
+            if (MainActivity.visible && MainActivity.speakingNow()) {
+                // Barge-in (like smart speakers): a very clear "Saaz" while Saaz talks cuts it off and listens. Anything softer is Saaz's own voice.
+                MainActivity m = MainActivity.inst;
+                if (!fin || best < 0.92 || m == null || !voiceOk(json)) return;
+                long now2 = System.currentTimeMillis(); if (now2 - lastWake < 3000) return; lastWake = now2;
+                wakeLog("barge-in " + String.format(java.util.Locale.ROOT, "%.2f", best));
+                doPause(12_000); m.js("window.saazWake && window.saazWake(true)"); return;
+            }
             if (!voiceOk(json)) return;
             long now = System.currentTimeMillis();
             if (now - lastWake < 3000) return;

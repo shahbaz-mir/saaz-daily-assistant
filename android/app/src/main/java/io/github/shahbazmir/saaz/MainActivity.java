@@ -376,7 +376,7 @@ public class MainActivity extends Activity {
                 @Override public void onEndOfSpeech() {}
                 @Override public void onEvent(int t, Bundle b) {}
                 @Override public void onError(int error) {
-                    if (done) return; done = true; showPill(false);
+                    if (done) return; done = true; showPill(false); focusOff();
                     js("window.saazNativeEnd && window.saazNativeEnd(" + q("error-" + error) + ")");
                 }
                 @Override public void onPartialResults(Bundle b) {
@@ -384,7 +384,7 @@ public class MainActivity extends Activity {
                     if (r != null && !r.isEmpty()) js("window.saazNativePartial && window.saazNativePartial(" + q(r.get(0)) + ")");
                 }
                 @Override public void onResults(Bundle b) {
-                    if (done) return; done = true; showPill(false);
+                    if (done) return; done = true; showPill(false); focusOff();
                     ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     String text = (r != null && !r.isEmpty()) ? r.get(0) : "";
                     if (text.isEmpty()) js("window.saazNativeEnd && window.saazNativeEnd('empty')");
@@ -396,11 +396,25 @@ public class MainActivity extends Activity {
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
             i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+            // Wait less after he stops talking (quicker replies), a little more in the middle of a sentence.
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L);
+            i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L);
+            focusOn(); // pause music while he speaks, like a smart speaker
             final SpeechRecognizer r = recognizer;
             // Small delay so the mic is free after the wake-word service / text-to-speech let go of audio.
-            web.postDelayed(() -> { if (recognizer == r) try { r.startListening(i); } catch (Exception e) { js("window.saazNativeEnd && window.saazNativeEnd('start')"); } }, 250);
+            web.postDelayed(() -> { if (recognizer == r) try { r.startListening(i); } catch (Exception e) { js("window.saazNativeEnd && window.saazNativeEnd('start')"); } }, 150);
         });
     }
+
+    private android.media.AudioFocusRequest focusReq = null;
+    void focusOn() {
+        try {
+            if (focusReq == null) focusReq = new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANT).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build()).build();
+            getSystemService(android.media.AudioManager.class).requestAudioFocus(focusReq);
+        } catch (Exception ignored) {}
+    }
+    void focusOff() { try { if (focusReq != null) getSystemService(android.media.AudioManager.class).abandonAudioFocusRequest(focusReq); } catch (Exception ignored) {} }
 
     java.util.List<android.speech.tts.Voice> sortedVoices(String lang) {
         String base = lang.split("-")[0].toLowerCase(Locale.ROOT);

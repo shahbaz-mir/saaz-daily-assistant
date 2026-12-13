@@ -1,3 +1,5 @@
+import { quickClock, quickOpen, quickCall, YES_RE, NO_RE, STOP_WORDS } from './lib/intents.js';
+import { parseDebit } from './lib/expenses.js';
 import Anthropic from '@anthropic-ai/sdk';
 
 // ---------- storage ----------
@@ -832,18 +834,6 @@ window.saazDriveMsg = m => {
 };
 
 // ---------- expenses from bank / UPI SMS ----------
-const DEBIT_RE = /\b(debited|debit|spent|paid|sent|withdrawn|purchase|txn of|transferred to|deducted|dr\.?)\b/i;
-const CREDIT_RE = /\b(credited|received|refund|cashback|deposited|cr\.?)\b/i;
-const OTP_RE = /\b(otp|one time password|will be debited|due|bill of|statement|minimum amount|is due|request|requested|collect request|failed|declined|reversed)\b/i;
-const CATS = [['Food', /swiggy|zomato|restaurant|cafe|dhaba|food|pizza|domino|kfc|mcdonald|blinkit|zepto|instamart|bigbasket|grocer|kirana|dmart|citymall|jiomart/i], ['Travel', /uber|ola|rapido|irctc|petrol|fuel|hpcl|bpcl|indian ?oil|fastag|metro|redbus|makemytrip|airline|indigo/i], ['Shopping', /amazon|flipkart|myntra|meesho|ajio|nykaa|store|mart|mall/i], ['Bills', /electric|bijli|recharge|jio|airtel|vi |vodafone|broadband|gas|water|dth|tata ?play|insurance|emi|loan/i], ['Health', /pharma|medic|hospital|clinic|apollo|1mg|netmeds|doctor/i], ['Entertainment', /netflix|prime|hotstar|spotify|bookmyshow|movie|youtube/i]];
-function parseDebit(t) {
-  if (OTP_RE.test(t) || !DEBIT_RE.test(t) || (CREDIT_RE.test(t) && !/debited/i.test(t))) return null;
-  const m = t.match(/(?:rs\.?|inr|₹)\s?([\d,]+(?:\.\d{1,2})?)/i); if (!m) return null;
-  const amt = parseFloat(m[1].replace(/,/g, '')); if (!(amt > 0) || amt > 5e6) return null;
-  const to = (t.match(/(?:to|at|towards|info:?|vpa)\s+([A-Za-z0-9@._ &-]{3,40})/i) || [])[1] || '';
-  const cat = (CATS.find(([, re]) => re.test(t)) || ['Other'])[0];
-  return { amt, to: to.trim().slice(0, 30), cat };
-}
 function expenses({ period = 'month' }) {
   const N = window.SaazNative;
   if (!N?.smsSince) throw new Error('The expense tracker needs the latest Saaz app (Settings > About > Check for updates).');
@@ -1538,30 +1528,6 @@ function quickReply(calls, outs) {
   }
   return [...new Set(said)].join(' ');
 }
-// "5 minute ka timer", "subah 6 baje alarm laga do": done on the phone with no AI call (works on a slow net).
-const HI_NUM = { ek: 1, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, che: 6, saat: 7, aath: 8, nau: 9, das: 10, gyarah: 11, barah: 12, pandrah: 15, bees: 20, tees: 30, aadha: 0.5 };
-function quickClock(text) {
-  const t = text.toLowerCase().replace(/[.!?।]/g, ' ').trim();
-  const num = w => w == null ? NaN : /^\d+$/.test(w) ? +w : HI_NUM[w] ?? NaN;
-  let m = t.match(/^(?:saaz\s+)?(\d+|[a-z]+)\s*(second|sec|seconds|minute|minutes|min|mins|ghante|ghanta|hour|hours)\s*(?:ka|ki|for)?\s*(?:ek\s+)?timer\s*(?:laga\s*do|lagao|set\s*karo|set\s*kar\s*do|chalu\s*karo|start\s*karo)?$/);
-  if (m) { const n = num(m[1]); if (!(n > 0)) return null; const sec = Math.round(n * (/^s/.test(m[2]) ? 1 : /^m/.test(m[2]) ? 60 : 3600));
-    return { args: { action: 'set_timer', seconds: sec, label: '' }, say: (settings.lang || 'hi').startsWith('hi') ? `ठीक है बॉस, ${m[1]} ${/^s/.test(m[2]) ? 'सेकंड' : /^m/.test(m[2]) ? 'मिनट' : 'घंटे'} का टाइमर लगा दिया।` : 'Timer set, boss.' }; }
-  m = t.match(/^(?:saaz\s+)?(?:(subah|sube|savere|morning|dopahar|dopehar|shaam|sham|evening|raat|night)\s+(?:ke\s+|ko\s+)?)?(\d{1,2}|[a-z]+)(?:[:.](\d{2}))?\s*(?:baje|bje|o'?clock|am|pm|a m|p m)?\s*(?:ka|ki|ke)?\s*alarm\s*(?:laga\s*do|lagao|laga\s*de|set\s*karo|set\s*kar\s*do|set)?$/);
-  if (m) { let h = num(m[2]); const mi = +(m[3] || 0); if (!(h >= 0 && h <= 23) || mi > 59) return null;
-    const part = m[1] || '', pm = /\bpm|p m/.test(t);
-    if ((/dopahar|dopehar/.test(part) && h < 12 && h !== 12 && h <= 5) || (/shaam|sham|evening|raat|night/.test(part) && h < 12 && !(/raat|night/.test(part) && h >= 1 && h <= 4)) || (pm && h < 12)) h += 12;
-    const hh = h % 24; const say = (settings.lang || 'hi').startsWith('hi') ? `ठीक है बॉस, ${String(hh).padStart(2, '0')}:${String(mi).padStart(2, '0')} का अलार्म लगा दिया।` : `Alarm set for ${hh}:${String(mi).padStart(2, '0')}, boss.`;
-    return { args: { action: 'set_alarm', hour: hh, minute: mi, label: '', days: '' }, say }; }
-  return null;
-}
-// "YouTube kholo" / "open Instagram": open straight away, no AI call at all.
-const OPEN_RE = /^(?:(?:hey\s+)?saaz[\s,]+)?(?:open\s+(.+?)|(.+?)\s+(?:kholo|khol\s*do|khol\s*de|kholiye|open\s*kar(?:o|\s*do|\s*de)?|open|चालू\s*करो|खोलो|खोल\s*दो|खोल\s*दे|ओपन\s*करो))(?:\s+(?:please|plz|na|zara|जरा|ना))?[\s.!।]*$/i;
-function quickOpen(text) {
-  const m = text.trim().match(OPEN_RE); if (!m) return '';
-  const app = (m[1] || m[2] || '').replace(/^(?:zara|please|जरा)\s+/i, '').trim();
-  if (!app || /camera|कैमरा/i.test(app) || app.split(/\s+/).length > 3 || /\b(ko|ke|ki|me|mein|aur|and|se|par|pe|chat|message|msg|order|email|mail|notification)\b|को|में|और|से|पर/i.test(app)) return '';
-  return app;
-}
 async function askGroq(text, onStatus) {
   if (!settings.groqKey) throw new Error('Add your free Groq key in Settings first.');
   oHistory.push({ role: 'user', content: text });
@@ -1628,8 +1594,6 @@ function renderHistory() {
 let busy = false;
 // Saaz may send a message only right after he says yes to it (the AI alone can never approve a send).
 let lastUserSaid = '', lastUserAt = 0;
-const YES_RE = /\b(haan?|ha|han|hn|yes|yeah|yep|yup|ok|okay|theek|thik|bhej|send|sent|kar\s*do|kardo|de\s*do|dedo|pakka|sure|ji)\b|हाँ|हां|हा\b|भेज|ठीक|जी|ओके|कर दो|दे दो|पक्का/i;
-const NO_RE = /\b(nahi|nahin|nhi|mat|no|nope|cancel|ruko|ruk)\b|नहीं|नही|मत|रुको/i;
 function userApproved() { return Date.now() - lastUserAt < 3 * 60 * 1000 && YES_RE.test(lastUserSaid) && !NO_RE.test(lastUserSaid); }
 let openedApp = false;
 async function askAny(text, onStatus) {
@@ -1653,11 +1617,9 @@ async function askAny(text, onStatus) {
     catch (e) { return e.message; }
   }
   // "call uthao" / "call kaato": answer or cut a ringing call at once, no AI call
-  const qc = window.SaazNative?.answerCall && text.length < 40 && (
-    /(call|कॉल|phone|फ़ोन|फोन).{0,10}(utha|उठा|receive|rec[ie]{2}ve|रिसीव|answer|आंसर|pick)|^(uthao|utha lo|उठाओ|उठा लो|receive karo|रिसीव करो|answer karo|pick up)(?![a-z])/i.test(text) ? 'answer_call'
-    : /(call|कॉल|phone|फ़ोन|फोन).{0,10}(kaat|काट|cut|कट|reject|decline)|^(kaat do|काट दो|cut karo|reject karo)(?![a-z])/i.test(text) ? 'decline_call' : '');
+  const qc = window.SaazNative?.answerCall && quickCall(text);
   if (qc) { const out = await runTool('phone_action', { action: qc }).catch(e => ({ error: e.message })); if (out?.error) return out.error; lap(qc + ' with no AI call'); return qc === 'answer_call' ? 'Okay boss' : 'Kaat diya, boss.'; }
-  const qt = window.SaazNative && quickClock(text);
+  const qt = window.SaazNative && quickClock(text, settings.lang);
   if (qt) { try { const out = await runTool('phone_action', qt.args); if (!out?.error) { oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: qt.say }); lap('clock with no AI call'); return qt.say; } } catch {} }
   const qApp = window.SaazNative && quickOpen(text);
   if (qApp) {
@@ -1920,7 +1882,7 @@ function stopRec() { if (rec) { rec.onend = null; rec.onresult = null; try { rec
 
 // Listen for one command, then answer it.
 window.saazNativePartial = t => ($('#v-heard').textContent = '“' + t + '”');
-window.saazNativeResult = t => { clearTimeout(listenWatch); followTries = 0; if (mode === 'listening') voiceAsk(t); };
+window.saazNativeResult = t => { clearTimeout(listenWatch); followTries = 0; if (mode === 'listening') { beep(587); voiceAsk(t); } }; // soft lower tone: "got it"
 let followTries = 0, appFollow = false;
 window.saazNativeEnd = () => {
   clearTimeout(listenWatch);
@@ -1947,8 +1909,9 @@ function lap(what) { if (lapT0) laps.push(what + ' @' + Math.round(performance.n
 function lapEnd(what) { if (!lapT0) return; lap(what); logStop('⏱ ' + laps.join(' → ')); lapT0 = 0; }
 function logStop(why) { stopLog.unshift(new Date().toLocaleTimeString() + ' ' + why); stopLog = stopLog.slice(0, 5); const el = document.getElementById('stop-log'); if (el) el.textContent = 'Speech log: ' + stopLog.join(' | '); }
 // While Saaz is talking, the wake-word engine can mistake Saaz's own Hindi voice ("sa", "saath"...) for "Saaz". Ignore it then.
-window.saazWake = () => {
+window.saazWake = (barge) => {
   const stuck = Date.now() - modeAt;
+  if (barge === true && mode === 'speaking') { logStop('barge-in: "Saaz" while speaking'); stopSpeaking(); inConversation = true; followTries = 0; beep(); listenCommand(true); return; }
   if (mode === 'speaking') {
     const audible = (curAudio && !curAudio.paused) || NATIVE?.isSpeaking?.();
     if (audible || stuck < 4000) { logStop('ignored a wake word heard while speaking'); NATIVE?.idle(); return; } // keep the mic open: next "Saaz" must work
@@ -2003,7 +1966,6 @@ function startWake() {
   try { r.start(); } catch {}
 }
 
-const STOP_WORDS = /^\s*(stop|ok|okay|ok thanks|thanks|thank you|bas|bas karo|ruk|ruko|ruk jao|chup|chup karo|band karo|cancel|enough|no thanks|nothing|kuch nahi|rehne do|shukriya|धन्यवाद|शुक्रिया|बस|रुको|रुक जाओ|चुप|चुप करो|बंद करो|ओके|कुछ नहीं|रहने दो)[\s.!,]*$/i;
 window.saazSent = () => { $('#tab-voice').click(); const t = settings.lang?.startsWith('hi') ? 'भेज दिया बॉस।' : 'Sent, boss.'; $('#v-reply').textContent = t; setMode('speaking'); speak(t, () => { inConversation = true; followTries = 0; listenCommand(true); }); };
 window.saazStop = src => { if (mode === 'speaking' && src !== 'final' && src !== 'voice') { logStop('ignored an unclear "stop" heard while speaking'); return; } if (mode === 'speaking' || mode === 'listening' || mode === 'thinking') { logStop('stopped by voice: ' + (src || 'stop')); stopSpeaking(); window.SaazNative?.stopListening(); $('#v-reply').textContent = ''; backToIdle(); } };
 async function voiceAsk(text) {
