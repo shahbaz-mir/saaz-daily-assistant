@@ -2133,7 +2133,11 @@ orb.onclick = () => {
   if (mode === 'thinking') return;
   beep(); listenCommand();
 };
-$('#wake').onchange = () => { settings.wake = $('#wake').checked; save('settings', settings); NATIVE?.setWake(settings.wake); wakeOn() ? startWake() : (stopRec(), setMode('idle')); };
+function syncHomeWake() { const on = $('#wake').checked, b = $('#home-wake'); if (!b) return; b.classList.toggle('off', !on); b.querySelector('span').textContent = on ? 'Saaz ON · sun raha hai' : 'Saaz OFF · mic band'; }
+$('#home-wake').onclick = () => { $('#wake').checked = !$('#wake').checked; $('#wake').onchange(); };
+window.saazWakeChanged = on => { $('#wake').checked = !!on; settings.wake = !!on; save('settings', settings); if (on) startWake(); else { stopRec(); setMode('idle'); } syncHomeWake(); };
+setTimeout(syncHomeWake, 0);
+$('#wake').onchange = () => { syncHomeWake(); settings.wake = $('#wake').checked; save('settings', settings); NATIVE?.setWake(settings.wake); wakeOn() ? startWake() : (stopRec(), setMode('idle')); };
 document.addEventListener('visibilitychange', () => { if (NATIVE) return; if (document.hidden) { stopRec(); if (mode === 'wake' || mode === 'listening') setMode('idle'); } else if (mode === 'idle') backToIdle(); });
 $('#mic').onclick = () => { $('#tab-voice').click(); orb.click(); };
 if (!NATIVE && 'speechSynthesis' in window) speechSynthesis.getVoices();

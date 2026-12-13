@@ -33,7 +33,8 @@ public class WakeService extends Service implements RecognitionListener {
     static final String TAG = "SaazWake";
     static final String EXTRA_WAKE = "saaz_wake";
     static final String EXTRA_STOP = "saaz_stop";
-    static final String ACTION_PAUSE = "pause", ACTION_RESUME = "resume";
+    static final String ACTION_PAUSE = "pause", ACTION_RESUME = "resume", ACTION_OFF = "off", ACTION_ON = "on";
+    static final int OFF_NOTE_ID = 3;
     static final String CH_LISTEN = "listen", CH_WAKE = "wake";
     static final int NOTE_ID = 1, WAKE_NOTE_ID = 2;
 
@@ -62,6 +63,19 @@ public class WakeService extends Service implements RecognitionListener {
         try { c.startForegroundService(i); } catch (Exception e) { Log.w(TAG, "start failed", e); }
     }
     static void stop(Context c) { c.stopService(new Intent(c, WakeService.class)); }
+    /** Saaz OFF: mic fully off until he turns it on again (notification, Quick Settings tile or the app). */
+    static void turnOff(Context c) {
+        Prefs.setWakeOn(c, false);
+        stop(c); tellApp(false); SaazTile.refresh(c);
+        Notification n = new Notification.Builder(c, CH_LISTEN)
+                .setSmallIcon(R.drawable.ic_saaz).setContentTitle("Saaz is off").setContentText("Mic is off. Tap \"Saaz chalu karo\" to listen again.")
+                .addAction(new Notification.Action.Builder(null, "Saaz chalu karo",
+                        PendingIntent.getForegroundService(c, 12, new Intent(c, WakeService.class).setAction(ACTION_ON), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build())
+                .build();
+        try { c.getSystemService(NotificationManager.class).notify(OFF_NOTE_ID, n); } catch (Exception ignored) {}
+    }
+    static void turnOn(Context c) { Prefs.setWakeOn(c, true); start(c); tellApp(true); SaazTile.refresh(c); }
+    static void tellApp(boolean on) { MainActivity m = MainActivity.inst; if (m != null) m.js("window.saazWakeChanged && window.saazWakeChanged(" + on + ")"); }
     static void pause(Context c) { if (running) send(c, ACTION_PAUSE); }
     static void resume(Context c) { if (running) send(c, ACTION_RESUME); }
     private static void send(Context c, String action) {
@@ -88,7 +102,10 @@ public class WakeService extends Service implements RecognitionListener {
                 .setContentText("Say \"Saaz\" to talk. Tap to open.")
                 .setContentIntent(openIntent(false))
                 .setOngoing(true)
+                .addAction(new Notification.Action.Builder(null, "Saaz band karo (mic off)",
+                        PendingIntent.getService(this, 11, new Intent(this, WakeService.class).setAction(ACTION_OFF), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build())
                 .build();
+        getSystemService(NotificationManager.class).cancel(OFF_NOTE_ID);
         if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
         else startForeground(NOTE_ID, n);
 
@@ -115,6 +132,8 @@ public class WakeService extends Service implements RecognitionListener {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String a = intent == null ? null : intent.getAction();
+        if (ACTION_OFF.equals(a)) { turnOff(this); return START_NOT_STICKY; }
+        if (ACTION_ON.equals(a)) { Prefs.setWakeOn(this, true); tellApp(true); SaazTile.refresh(this); }
         if (ACTION_PAUSE.equals(a)) doPause(45_000);
         else if (ACTION_RESUME.equals(a)) doResume();
         return START_STICKY;
@@ -347,6 +366,7 @@ public class WakeService extends Service implements RecognitionListener {
 
     /** Swiped away from recents: come straight back so "Saaz" keeps working. */
     @Override public void onTaskRemoved(Intent rootIntent) {
+        if (!Prefs.wakeOn(this)) { super.onTaskRemoved(rootIntent); return; }
         try {
             Intent i = new Intent(getApplicationContext(), WakeService.class);
             PendingIntent pi = PendingIntent.getForegroundService(this, 7, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);

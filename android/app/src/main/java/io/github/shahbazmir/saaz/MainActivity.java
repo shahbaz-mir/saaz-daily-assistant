@@ -550,6 +550,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean wakeOn() { return Prefs.wakeOn(MainActivity.this); }
         @JavascriptInterface public void setWake(boolean on) {
             Prefs.setWakeOn(MainActivity.this, on);
+            SaazTile.refresh(MainActivity.this);
+            if (on) try { getSystemService(android.app.NotificationManager.class).cancel(WakeService.OFF_NOTE_ID); } catch (Exception ignored) {}
             runOnUiThread(() -> {
                 if (on) {
                     if (!hasMic()) { askPermissions(); return; }
