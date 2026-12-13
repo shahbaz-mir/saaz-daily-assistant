@@ -27,7 +27,13 @@ function showTab(name) {
   $('#tab-' + name).classList.add('active');
   $('#view-' + name).classList.add('active');
   if (name === 'tasks') renderLists();
+  movePill();
 }
+function movePill() {
+  const t = document.querySelector('.tab.active'), p = document.querySelector('.tab-pill'); if (!t || !p) return;
+  p.style.transform = `translateX(${t.offsetLeft}px)`; p.style.width = t.offsetWidth + 'px';
+}
+addEventListener('resize', movePill); setTimeout(movePill, 50);
 // ---------- settings side drawer with category pages ----------
 const PAGE_TITLES = { home: 'Settings', you: 'Profile & location', ai: 'AI brain', voice: 'Voice & language', perms: 'Permissions', check: 'Check & fix', about: 'About & updates' };
 let drawerPage = 'home';

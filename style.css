@@ -372,3 +372,43 @@ body.native{padding-top:0}
 #ver-text{font-size:14px;color:#44403c}
 .dhead h2{font-size:18px}
 .dprofile .dlogo{background:radial-gradient(110% 110% at 50% 10%,#24130c,#0f0a08);color:#fff;box-shadow:0 0 0 2px #f97316,0 6px 18px #f9731666;font-size:13px}
+
+/* ===== v3.2: tab bar, drawer polish ===== */
+#bottom-nav{position:relative;align-items:stretch;padding:8px 10px calc(8px + env(safe-area-inset-bottom));gap:4px}
+.tab{max-width:none;z-index:1;gap:4px;padding:8px 0 6px;border-radius:18px}
+.tab.active::before{display:none}
+.tab-pill{position:absolute;left:0;top:8px;bottom:calc(8px + env(safe-area-inset-bottom));width:0;border-radius:18px;
+  background:linear-gradient(135deg,#fff1e6,#ffe4e6);box-shadow:inset 0 0 0 1px #fed7aa,0 6px 16px #f9731622;
+  transition:transform .45s cubic-bezier(.32,.72,0,1),width .45s cubic-bezier(.32,.72,0,1)}
+.ti{width:26px;height:26px;overflow:visible;transition:transform .45s cubic-bezier(.32,.72,0,1)}
+.ti .f{fill:none;transition:fill .3s,stroke .3s}
+.tab b{font-size:11.5px;font-weight:600;letter-spacing:.2px;color:#78716c;transition:color .3s}
+.tab.active b{color:#c2410c;font-weight:700}
+.tab.active .ti{transform:translateY(-1px) scale(1.08)}
+.tab.active .ti .f{fill:url(#tg);stroke:url(#tg)}
+.tab.active .ti .d{stroke:#fff;stroke-width:2}
+.tab:not(.active) .ti{color:#57534e}
+.tab:active .ti{transform:scale(.86)}
+/* drawer */
+body.native .drawer{padding-top:0}
+.drawer{width:min(86vw,400px);transition:transform .5s cubic-bezier(.32,.72,0,1),box-shadow .5s}
+main,#bottom-nav{transition:transform .5s cubic-bezier(.32,.72,0,1),filter .4s,border-radius .5s}
+body.drawer-open main{transform:translateX(26px) scale(.94);filter:saturate(.8) blur(1px);border-radius:28px;overflow:hidden}
+body.drawer-open #bottom-nav{transform:translateX(26px) scale(.94) translateY(20px)}
+#scrim{transition:opacity .45s}
+.dhead{display:flex;align-items:center;gap:10px;padding:14px 18px 6px}
+.dhead h2{flex:1;text-align:left;font-size:27px;font-weight:800;letter-spacing:-.8px;color:#1c1917;margin:0}
+.drawer.sub .dhead h2{font-size:22px;letter-spacing:-.4px}
+.drawer:not(.sub) #d-back{display:none}
+.dhead .iconbtn{width:38px;height:38px;border-radius:50%;font-size:18px;background:#f5ede5;border:0;box-shadow:none;color:#44403c}
+#d-back{font-size:26px;line-height:1;padding-bottom:3px}
+.dpage{padding:8px 18px 24px}
+.drow{animation:rowIn .55s cubic-bezier(.32,.72,0,1) backwards}
+body:not(.drawer-open) .drow{animation:none}
+@keyframes rowIn{from{opacity:0;transform:translateX(-24px) scale(.98)}}
+.drow b{font-size:15.5px;font-weight:700;letter-spacing:-.2px}
+.drow small{font-size:12.5px;color:#8a7d72;margin-top:1px}
+.dprofile{padding:14px 16px;border-radius:22px}
+.dprofile b{font-size:17px;font-weight:800;letter-spacing:-.3px}
+.dlogo{width:50px;height:50px;border-radius:15px;font-size:12px}
+.dpage .card{animation:rowIn .5s cubic-bezier(.32,.72,0,1) backwards}
