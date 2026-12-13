@@ -639,3 +639,23 @@ label.wake .sw{background:#3a3438}
 #view-tasks ul li{background:linear-gradient(180deg,#15131a,#111016)!important;border:1px solid #ffffff12!important;box-shadow:0 8px 24px #0007!important}
 #view-tasks ul li.empty,#view-tasks ul li small{color:#9d938d!important}
 #view-tasks h2{font-family:var(--head);color:#ffb07a!important;text-shadow:0 0 10px #ff7a3a55;letter-spacing:2px}
+/* Settings inputs: dark, readable */
+#view-settings select,#view-settings input:not([type=checkbox]),#view-settings textarea{background:#121117!important;color:#f6eee8!important;box-shadow:inset 0 0 0 1px #ffffff1c!important;font-weight:500}
+#view-settings select:focus,#view-settings input:not([type=checkbox]):focus,#view-settings textarea:focus{box-shadow:inset 0 0 0 1.5px #ff8a4c,0 0 16px #ff7a3a33!important}
+#view-settings input::placeholder,#view-settings textarea::placeholder{color:#6f6662!important}
+#view-settings .dpage label{color:#b9aea7!important}
+#view-settings hr,#view-settings .sep{border-color:#ffffff14!important}
+.drawer.sub .dhead h2{font-size:22px!important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.4px!important}
+.dfoot{background:#0a090dee!important;border-top:1px solid #ffffff10!important}
+/* Known faces */
+#faces-list .pi{width:46px;height:46px;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:linear-gradient(135deg,#ff9a5a,#ea580c)!important;color:#fff;font:700 18px var(--head);box-shadow:0 0 14px #ff7a3a44}
+#faces-list .pi img{width:100%;height:100%;object-fit:cover}
+/* Home ask bar: one clean glowing pill (no box inside) */
+#ask-input{background:none!important;border:0!important;box-shadow:none!important;outline:0!important;color:#fff7ef!important;padding:10px 6px!important}
+#ask-bar{transition:box-shadow .2s,border-color .2s}
+#ask-bar:focus-within{border-color:#ff8a4c88!important;box-shadow:0 0 0 3px #ff7a3a1f,0 0 22px #ff7a3a33!important}
+#ask-plus{color:#ffb07a!important;font-size:24px!important;width:38px;height:38px}
+#ask-cam,#ask-mic{color:#d8ccc4!important;width:40px;height:40px;border-radius:50%}
+#ask-cam:active,#ask-mic:active{background:#ffffff12!important}
+#input{background:#121117!important;border:1px solid #ffffff1a!important;color:#f6eee8!important}
+#view-settings label.row,#view-settings .dpage label.row,#view-settings .perm,#faces-list .perm{border-color:#ffffff12!important}

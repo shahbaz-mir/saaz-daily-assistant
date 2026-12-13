@@ -737,12 +737,13 @@ function whoIs(desc) {
   for (const f of faces) for (const d of f.desc) { const x = fdist(desc, d); if (x < bd) { bd = x; best = f; } }
   return bd < 0.5 ? { name: best.name, dist: bd } : null;
 }
+const esc1 = c => c.replace(/[&<>"']/g, '');
 function renderFaces() {
   const box = $('#faces-list'); if (!box) return;
   box.innerHTML = faces.length ? '' : '<small class="hint">No faces yet. Open the camera and say "ye mera dost Javed hai".</small>';
   for (const f of faces) {
     const row = document.createElement('div'); row.className = 'perm';
-    row.innerHTML = `<span class="pi">🙂</span><span class="pt"><b></b><small>${f.desc.length} photo${f.desc.length > 1 ? 's' : ''} · ${new Date(f.at).toLocaleDateString()}</small></span>`;
+    row.innerHTML = `<span class="pi">${f.thumb ? `<img alt="" src="${f.thumb}">` : esc1(f.name.trim()[0] || '?').toUpperCase()}</span><span class="pt"><b></b><small>${f.desc.length} photo${f.desc.length > 1 ? 's' : ''} · ${new Date(f.at).toLocaleDateString()}</small></span>`;
     row.querySelector('b').textContent = f.name;
     const b = document.createElement('button'); b.className = 'pill'; b.textContent = 'Delete';
     b.onclick = () => { faces = faces.filter(x => x !== f); save('faces', faces); renderFaces(); };
@@ -766,6 +767,7 @@ async function cameraTool({ action, question = '', name = '', about = '' }) {
     for (let i = 0; i < 2; i++) { await new Promise(r => setTimeout(r, 350)); if (!v) break; try { const more = await facesIn(camFrame(v)); const m = more.sort((a, b) => b.detection.box.area - a.detection.box.area)[0]; if (m && fdist(m.descriptor, big.descriptor) < 0.6) descs.push(Array.from(m.descriptor)); } catch {} }
     let f = faces.find(x => x.name.toLowerCase() === name.toLowerCase());
     if (!f) { f = { id: uid(), name, desc: [], at: Date.now() }; faces.push(f); }
+    try { const bx = big.detection.box; if (bx.width > 1) { const pad = bx.width * 0.25, c = document.createElement('canvas'); c.width = c.height = 96; c.getContext('2d').drawImage(frame, bx.x - pad, bx.y - pad, bx.width + 2 * pad, bx.height + 2 * pad, 0, 0, 96, 96); f.thumb = c.toDataURL('image/jpeg', 0.7); } } catch {}
     f.desc = [...f.desc, ...descs].slice(-12); f.at = Date.now(); if (about.trim()) f.about = about.trim(); greeted[name] = Date.now(); save('faces', faces); renderFaces();
     $('#cam-status').textContent = '✓ ' + name + ' yaad ho gaya';
     return { saved: true, name, note: `Saved ${name}'s face on the phone only. Greet ${name} warmly by name in one friendly line (e.g. 'Hi ${name}, kaise ho? Bade acche lag rahe ho!'). Next time Saaz will recognise ${name}.` };
@@ -2256,9 +2258,12 @@ if ($('#vm-enroll')) {
 }
 
 // ---------- home ask bar ----------
-$('#ask-bar').onsubmit = e => { e.preventDefault(); const t = $('#ask-input').value.trim(); if (!t) { orb.click(); return; } $('#ask-input').value = ''; $('#ask-input').blur(); if (mode === 'thinking') return; $('#v-heard').textContent = '“' + t + '”'; voiceAsk(t); };
+$('#ask-bar').onsubmit = e => { e.preventDefault(); const t = $('#ask-input').value.trim(); if (!t) { orb.click(); return; } $('#ask-input').value = ''; $('#ask-input').dispatchEvent(new Event('input')); $('#ask-input').blur(); if (mode === 'thinking') return; $('#v-heard').textContent = '“' + t + '”'; voiceAsk(t); };
 $('#ask-mic').onclick = () => orb.click();
-$('#ask-plus').onclick = () => $('.suggest').scrollIntoView({ behavior: 'smooth', block: 'center' });
+$('#ask-plus').onclick = () => { $('#tab-chat').click(); setTimeout(() => $('.suggest')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 150); }; // quick actions live in Chat
+// Ask bar: the big button sends when there is text, talks when empty.
+const ASK_TALK = $('#ask-voice').innerHTML, ASK_SEND = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg>';
+$('#ask-input').addEventListener('input', () => { const t = !!$('#ask-input').value.trim(); $('#ask-bar').classList.toggle('has-text', t); $('#ask-voice').innerHTML = t ? ASK_SEND : ASK_TALK; $('#ask-voice').setAttribute('aria-label', t ? 'Send' : 'Talk'); });
 $('#h-sched-go').onclick = () => $('#tab-tasks').click();
 $('#h-task-add').onclick = () => { $('#ask-input').value = 'Add to my list: '; $('#ask-input').focus(); };
 $('#avatar').onclick = () => openSettings('you', 'right'); // profile slides in from its own (right) side
