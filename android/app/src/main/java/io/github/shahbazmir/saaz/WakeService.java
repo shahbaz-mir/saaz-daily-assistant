@@ -237,14 +237,15 @@ public class WakeService extends Service implements RecognitionListener {
             double need = camOpen ? Math.min(Prefs.wakeConf(this), 0.6) : Prefs.wakeConf(this); // camera on: wake even on a soft "Saaz"
             if (!fin && Prefs.voiceMatch(this) && Prefs.voiceprint(this) != null) return; // voice match needs the finished phrase
             if (!fin) { // wake while he is still talking when "Saaz" is already very clear (no wait for the pause)
-                if (best < Math.max(need, 0.9)) return;
+                if (best < Math.max(need, 0.85)) return;
             } else if (best < need) {
                 // Close but unsure: a second unsure "Saaz" within 10 s wakes up (never make him say it 3 times).
                 long now = System.currentTimeMillis();
                 boolean near = best >= Math.max(0.45, need - 0.35);
                 wakeLog((near ? "unsure " : "weak ") + String.format(java.util.Locale.ROOT, "%.2f", best) + (near && now - lastNear < 10_000 ? ", 2nd try: waking" : ""));
                 if (!near) return;
-                if (now - lastNear >= 10_000) { lastNear = now; return; }
+                boolean close = best >= need - 0.15; // only a little short: wake on the first call
+                if (!close && now - lastNear >= 10_000) { lastNear = now; return; }
                 lastNear = 0;
             }
             if (MainActivity.visible && MainActivity.speakingNow()) return; // Saaz's own voice, not the user
@@ -325,7 +326,7 @@ public class WakeService extends Service implements RecognitionListener {
     }
 
     private void onWake() {
-        doPause(45_000); // safety net: listen again after 45 s even if the app never says it is idle
+        doPause(12_000); // safety net: listen again after 12 s even if the app never says it is idle
         PowerManager pm = getSystemService(PowerManager.class);
         @SuppressWarnings("deprecation")
         PowerManager.WakeLock wl = pm.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "saaz:wake");

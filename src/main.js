@@ -171,7 +171,7 @@ function fillSettings() {
   $('#set-bindaas').checked = !!settings.bindaas;
   $('#set-bindaas').onchange = e => { if (e.target.checked && !confirm('Bindaas mode (18+): Saaz will use slang and roast you with gaali. Are you 18 or older and want this on?')) { e.target.checked = false; return; } settings.bindaas = e.target.checked; save('settings', settings); oHistory = []; gHistory = []; history = []; save('oHistory', oHistory); save('gHistory', gHistory); save('history', history); toast(settings.bindaas ? 'Bindaas mode ON 😎' : 'Bindaas mode OFF'); };
   $('#set-autoloc').checked = settings.autoLoc !== false; $('#loc-now').textContent = geo?.city ? '📍 ' + geo.city + (geo.region ? ', ' + geo.region : '') : '';
-  $('#set-wake-strict').value = settings.wakeStrict || '0.8'; $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Sulafat'; $('#set-vibe').value = settings.vibe || 'coach'; renderVoicePicker(); $('#set-elkey').value = settings.elKey || ''; $('#el-desc').value = settings.elDesc || EL_DESC; elStatus(); $('#set-off-speed').value = settings.offSpeed || '1'; $('#set-cartoon-engine').value = settings.cartoonEngine || 'auto'; $('#set-cartoon-kid').value = settings.cartoonKid || 'girl'; indicFill(); $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
+  $('#set-wake-strict').value = settings.wakeStrict || '0.7'; $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Sulafat'; $('#set-vibe').value = settings.vibe || 'coach'; renderVoicePicker(); $('#set-elkey').value = settings.elKey || ''; $('#el-desc').value = settings.elDesc || EL_DESC; elStatus(); $('#set-off-speed').value = settings.offSpeed || '1'; $('#set-cartoon-engine').value = settings.cartoonEngine || 'auto'; $('#set-cartoon-kid').value = settings.cartoonKid || 'girl'; indicFill(); $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
   $('#set-provider').value = settings.provider; $('#set-gkey').value = settings.geminiKey; $('#set-qkey').value = settings.groqKey || ''; showProvider();
   $('#set-key').value = settings.key; $('#set-name').value = settings.name; $('#set-city').value = settings.city; if ($('#set-passengers')) $('#set-passengers').value = settings.passengers || '';
   $('#set-model').value = settings.model; $('#set-speak').checked = settings.speak; $('#set-lang').value = settings.lang;
@@ -1942,10 +1942,10 @@ window.saazWake = () => {
   const stuck = Date.now() - modeAt;
   if (mode === 'speaking') {
     const audible = (curAudio && !curAudio.paused) || NATIVE?.isSpeaking?.();
-    if (audible || stuck < 4000) { logStop('ignored a wake word heard while speaking'); return; }
+    if (audible || stuck < 4000) { logStop('ignored a wake word heard while speaking'); NATIVE?.idle(); return; } // keep the mic open: next "Saaz" must work
     logStop('was stuck in speaking, woke up anyway'); stopSpeaking(); // never stay deaf to "Saaz"
   }
-  if (mode === 'thinking' && stuck > 35000) { logStop('was stuck thinking, woke up anyway'); busy = false; setMode('idle'); } $('#tab-voice').click(); if (mode !== 'thinking') { beep(); listenCommand(); } };
+  if (mode === 'thinking' && stuck > 35000) { logStop('was stuck thinking, woke up anyway'); busy = false; setMode('idle'); } $('#tab-voice').click(); if (mode !== 'thinking') { beep(); listenCommand(); } else NATIVE?.idle(); };
 let listenWatch = null, inConversation = false;
 function listenCommand(followUp = false) {
   if (NATIVE) {
@@ -2136,7 +2136,7 @@ orb.onclick = () => {
   beep(); listenCommand();
 };
 function syncHomeWake() { const on = $('#wake').checked, b = $('#home-wake'); if (!b) return; b.classList.toggle('off', !on); b.querySelector('span').textContent = on ? 'Saaz ON · sun raha hai' : 'Saaz OFF · mic band'; }
-$('#home-wake').onclick = () => { $('#wake').checked = !$('#wake').checked; $('#wake').onchange(); };
+if ($('#home-wake')) $('#home-wake').onclick = () => { $('#wake').checked = !$('#wake').checked; $('#wake').onchange(); };
 window.saazWakeChanged = on => { $('#wake').checked = !!on; settings.wake = !!on; save('settings', settings); if (on) startWake(); else { stopRec(); setMode('idle'); } syncHomeWake(); };
 setTimeout(syncHomeWake, 0);
 $('#wake').onchange = () => { syncHomeWake(); settings.wake = $('#wake').checked; save('settings', settings); NATIVE?.setWake(settings.wake); wakeOn() ? startWake() : (stopRec(), setMode('idle')); };
@@ -2265,6 +2265,7 @@ window.saazWakeLog = w => logStop('wake word ' + w);
 window.saazCallEnded = () => { logStop('call ended, listening for "Saaz" again'); if (mode !== 'idle' && mode !== 'wake') { stopSpeaking(); inConversation = false; } busy = false; backToIdle(); };
 // One-time: the old "Normal" (0.9) missed many first "Saaz" calls; Normal is now 0.8.
 if (!settings.wakeV2) { if (!settings.wakeStrict || +settings.wakeStrict === 0.9) settings.wakeStrict = '0.8'; if (+settings.wakeStrict === 0.97) settings.wakeStrict = '0.93'; if (+settings.wakeStrict === 0.75) settings.wakeStrict = '0.65'; settings.wakeV2 = true; save('settings', settings); $('#set-wake-strict').value = settings.wakeStrict; window.SaazNative?.setWakeStrict?.(+settings.wakeStrict); }
+if (!settings.wakeV3) { if (!settings.wakeStrict || +settings.wakeStrict === 0.8) settings.wakeStrict = '0.7'; settings.wakeV3 = true; save('settings', settings); $('#set-wake-strict').value = settings.wakeStrict; window.SaazNative?.setWakeStrict?.(+settings.wakeStrict); }
 window.saazVoiceMatch = w => {
   const el = $('#vm-status'); if (!el) return;
   if (w.startsWith('enroll:')) {
