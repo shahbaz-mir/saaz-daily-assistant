@@ -78,27 +78,28 @@ function dotReveal(page) {
   const items = [...page.querySelectorAll('.drow, .dprofile, .vnow, .vcard, select, input:not([type=checkbox]), textarea, .use-voice, button.secondary, label.row')]
     .map(e => e.getBoundingClientRect()).filter(r => r.width > 20 && r.height > 10 && r.top < dr.bottom && r.bottom > dr.top).slice(0, 14);
   if (!items.length) return;
-  const run = ++revealRun, pts = [], per = Math.max(20, Math.floor(420 / items.length)), cl = (v, a, b) => Math.max(a, Math.min(b, v));
-  items.forEach((r, k) => { const L = r.left - dr.left, T = r.top - dr.top, w = r.width, h = r.height, peri = 2 * (w + h);
-    for (let i = 0; i < per; i++) { let d = (i / per) * peri, px, py; if (d < w) { px = L + d; py = T; } else if ((d -= w) < h) { px = L + w; py = T + d; } else if ((d -= h) < w) { px = L + w - d; py = T + h; } else { d -= w; px = L; py = T + h - d; }
-      const a = Math.random() * 6.283, rr = 30 + Math.random() * 90;
-      pts.push({ sx: cl(px + Math.cos(a) * rr, 8, W - 8), sy: cl(py + Math.sin(a) * rr, 8, H - 8), tx: cl(px, 6, W - 6), ty: py, delay: k * 0.07 + Math.random() * 0.35, sw: (Math.random() - .5) * 2.2, h: 3 + Math.floor(Math.random() * 10), big: Math.random() < .08 }); } });
-  page.classList.add('revealing'); const t0 = performance.now();
-  setTimeout(() => page.classList.remove('revealing'), 1150); // content fades in as the dots arrive
+  const run = ++revealRun, pts = [], per = Math.max(16, Math.floor(300 / items.length));
+  const boxes = items.map(r => ({ L: r.left - dr.left, T: r.top - dr.top, w: r.width, h: r.height }));
+  const at = (bx, d) => { const { L, T, w, h } = bx, peri = 2 * (w + h); d = ((d % peri) + peri) % peri;
+    if (d < w) return [L + d, T + 1.5]; if ((d -= w) < h) return [L + w - 1.5, T + d]; if ((d -= h) < w) return [L + w - d, T + h - 1.5]; d -= w; return [L + 1.5, T + h - d]; };
+  boxes.forEach((bx, k) => { const peri = 2 * (bx.w + bx.h);
+    for (let i = 0; i < per; i++) { const d = (i / per) * peri; // each dot glides along its own row's border into place
+      pts.push({ bx, d, from: d - (40 + Math.random() * 120), delay: k * 0.025 + Math.random() * 0.08, h: 3 + Math.floor(Math.random() * 10), big: Math.random() < .08 }); } });
+  const t0 = performance.now(), DUR = 0.55;
   const step = now => {
-    if (run !== revealRun) return;
+    if (run !== revealRun || !document.body.classList.contains('drawer-open')) { x.clearRect(0, 0, W, H); return; }
     const t = (now - t0) / 1000; x.clearRect(0, 0, W, H);
-    const fade = t > 1.55 ? Math.max(0, 1 - (t - 1.55) / 0.6) : 1;
+    x.save(); x.beginPath(); for (const bx of boxes) x.rect(bx.L, bx.T, bx.w, bx.h); x.clip(); // dots never leave the rows
+    const fade = t > 0.38 ? Math.max(0, 1 - (t - 0.38) / (DUR - 0.38)) : 1;
     for (const p of pts) {
-      const k = Math.min(1, Math.max(0, (t - p.delay) / 1.1)), e = 1 - Math.pow(1 - k, 3);
+      const k = Math.min(1, Math.max(0, (t - p.delay) / 0.3)), e = 1 - Math.pow(1 - k, 3);
       if (k <= 0) continue;
-      const sw = p.sw * (1 - e) * 18, ang = Math.atan2(p.ty - p.sy, p.tx - p.sx) + Math.PI / 2; // dots swirl in on a curve
-      const px = p.sx + (p.tx - p.sx) * e + Math.cos(ang) * sw, py = p.sy + (p.ty - p.sy) * e + Math.sin(ang) * sw;
-      const d = (p.big ? 13 : 8) * (1.25 - e * 0.45) * (0.85 + 0.15 * Math.sin(t * 9 + p.h));
-      x.globalAlpha = fade * (0.3 + 0.7 * e); x.drawImage(GSPR[p.h], px - d / 2, py - d / 2, d, d);
+      const [px, py] = at(p.bx, p.from + (p.d - p.from) * e);
+      const d = (p.big ? 9 : 6) * (0.9 + 0.1 * Math.sin(t * 12 + p.h));
+      x.globalAlpha = fade * (0.35 + 0.65 * e); x.drawImage(GSPR[p.h], px - d / 2, py - d / 2, d, d);
     }
-    x.globalAlpha = 1;
-    if (t < 2.2) requestAnimationFrame(step); else x.clearRect(0, 0, W, H);
+    x.restore(); x.globalAlpha = 1;
+    if (t < DUR) requestAnimationFrame(step); else x.clearRect(0, 0, W, H);
   };
   requestAnimationFrame(step);
 }

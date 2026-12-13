@@ -544,3 +544,4 @@ body.dr-right.drawer-open main{transform:translateX(-26px) scale(.94)}
 body.dr-right.drawer-open #bottom-nav{transform:translateX(-26px) scale(.94) translateY(20px)}
 body.dr-jump .drawer{transition:none!important}
 .drawer{contain:layout paint}
+.drawer,main,#bottom-nav{transition-duration:.36s!important}
