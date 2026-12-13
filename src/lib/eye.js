@@ -21,7 +21,7 @@ export function eyeDecide(st, o) {
   if (main !== st.main) { st.main = main; st.mainSince = now; }
   const newFocus = main && main !== st.talkedMain && now - st.mainSince > 600;
   const since = now - st.lastLook, moving = st.moveSince && now - st.moveSince > 300;
-  if (o.busy && !(o.camTalking && newFocus && since > 1500)) return { look: false, reason: '', fresh };
+  if (o.busy) return { look: false, reason: '', fresh }; // never cut a sentence: the new focus is picked up right after it ends
   let reason = '';
   if (newFocus && since > 1500) reason = 'new-focus';                                 // focus moved to another object: talk about that one now
   else if (fresh.some(l => l !== 'person') && since > 2000) reason = 'new-object';    // a new thing came in view: look at once
@@ -30,5 +30,5 @@ export function eyeDecide(st, o) {
   else if (moving && (o.labels || []).includes('person') && since > 8000) reason = 'activity'; // someone is busy doing something
   else if (moving && since > 12000) reason = 'activity';
   if (reason) { st.lastLook = now; if (main) st.talkedMain = main; if (reason === 'activity') st.lastActivity = now; }
-  return { look: !!reason, reason, fresh, interrupt: !!reason && !!o.busy };
+  return { look: !!reason, reason, fresh };
 }

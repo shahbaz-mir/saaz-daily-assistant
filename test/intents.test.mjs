@@ -72,3 +72,15 @@ test('a yes only approves the draft Saaz just read out', async () => {
   assert.ok(!draftMatches('Main nahi aa paunga', 'Arman ko ye bhejun: "Kal 5 baje milte hain." भेज दूँ?'));
   assert.ok(!draftMatches('Kal 5 baje milte hain', ''));
 });
+test('teaching a face by voice (camera open)', async () => {
+  const { faceTeach } = await import('../src/lib/intents.js');
+  assert.equal(faceTeach('ye Arman hai').name, 'Arman');
+  assert.equal(faceTeach('iska naam Arman Khan hai').name, 'Arman Khan');
+  assert.equal(faceTeach('this is Javed').name, 'Javed');
+  const r = faceTeach('ye mera dost Arman hai jo mere saath rehta hai'); assert.equal(r.name, 'Arman'); assert.match(r.about, /dost/); assert.match(r.about, /malik ke saath/);
+  assert.equal(faceTeach('Arman', true).name, 'Arman');
+  assert.equal(faceTeach('Arman', false), null);
+  assert.equal(faceTeach('ye kya hai'), null);
+  assert.equal(faceTeach('ye cup hai'), null);
+  assert.equal(faceTeach('Arman ko call karo'), null);
+});

@@ -1,4 +1,4 @@
-import { quickClock, quickOpen, quickCall, isYes, draftMatches, STOP_WORDS } from './lib/intents.js';
+import { quickClock, quickOpen, quickCall, isYes, draftMatches, faceTeach, STOP_WORDS } from './lib/intents.js';
 import { parseDebit, summarize } from './lib/expenses.js';
 import { newEyeState, eyeDecide, hiName } from './lib/eye.js';
 import Anthropic from '@anthropic-ai/sdk';
@@ -818,7 +818,6 @@ async function noticeScene(known = [], strangers = 0) {
   // Only wait while he is actually talking (clear speech in the last ~1.2s), not because the mic hears a fan or the TV.
   const busy = mode === 'speaking' || mode === 'thinking' || (mode === 'listening' && now - voiceAt < 1200);
   const ev = eyeDecide(eyeState, { now, move, changed, labels, main: hands.holding || objMain, hands: hands.n, handMove: hands.move, busy, camTalking: camTalking && mode === 'speaking' });
-  if (ev.interrupt) { stopSpeaking(); camTalking = false; setMode('idle'); } // he moved the camera on: drop the old line, talk about the new thing
   if (!ev.look) return;
   const seenHi = labels.filter(l => l !== 'person').map(hiName);
   if (!visionKey()) { // no AI key: still say what the on-device eye sees
@@ -870,7 +869,7 @@ function startFaceLoop() {
     if (!faceApi) { noticeScene([], 0).catch(() => {}); return; } // face model still loading: the eye already works
     busyF = true;
     try {
-      const found = await facesIn(camFrame($('#cam-video'), 416), 320);
+      const found = await facesIn(camFrame($('#cam-video'), 512), 320);
       const names = [...new Set(found.map(d => whoIs(d.descriptor)?.name).filter(Boolean))]; lastNames = names;
       const fresh = names.filter(n => Date.now() - (greeted[n] || 0) > 10 * 60 * 1000);
       $('#cam-status').textContent = names.length ? '🙂 ' + names.join(', ') : found.length ? 'Naya chehra' : '';
@@ -914,13 +913,18 @@ function camFrame(v, w) {
 }
 async function facesIn(canvas, size = 416) {
   const fa = await loadFaceApi();
-  return fa.detectAllFaces(canvas, new fa.TinyFaceDetectorOptions({ inputSize: size, scoreThreshold: 0.45 })).withFaceLandmarks(true).withFaceDescriptors();
+  return fa.detectAllFaces(canvas, new fa.TinyFaceDetectorOptions({ inputSize: size, scoreThreshold: 0.4 })).withFaceLandmarks(true).withFaceDescriptors();
 }
 const fdist = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) { const d = a[i] - b[i]; s += d * d; } return Math.sqrt(s); };
+// Nearest known person. A bit more forgiving than before (0.55; face-api's own default is 0.6), but only when the
+// second-closest person is clearly further away, so two similar faces are never mixed up.
 function whoIs(desc) {
-  let best = null, bd = 9;
-  for (const f of faces) for (const d of f.desc) { const x = fdist(desc, d); if (x < bd) { bd = x; best = f; } }
-  return bd < 0.5 ? { name: best.name, dist: bd } : null;
+  const per = faces.map(f => ({ f, d: Math.min(...f.desc.map(d => fdist(desc, d))) })).sort((a, b) => a.d - b.d);
+  const [a, b] = per; if (!a || !(a.d < 0.55)) return null;
+  if (b && b.d - a.d < 0.05) return null; // too close to call
+  // keep learning: a confident match in new light / a new angle is added to that person's samples (max 20, one per 30s)
+  if (a.d < 0.42 && a.d > 0.2 && Date.now() - (a.f.learnAt || 0) > 30000) { a.f.desc = [...a.f.desc, Array.from(desc)].slice(-20); a.f.learnAt = Date.now(); save('faces', faces); }
+  return { name: a.f.name, dist: a.d };
 }
 const esc1 = c => c.replace(/[&<>"']/g, '');
 function renderFaces() {
@@ -949,11 +953,11 @@ async function cameraTool({ action, question = '', name = '', about = '' }) {
     if (!found.length) { $('#cam-status').textContent = 'Koi chehra nahi dikha'; return { saved: false, note: 'No face in view. Ask him to point the camera at the face, close and well lit.' }; }
     const big = found.sort((a, b) => b.detection.box.area - a.detection.box.area)[0];
     const descs = [Array.from(big.descriptor)]; if (pend && fdist(pend.desc, big.descriptor) > 0.01 && fdist(pend.desc, big.descriptor) < 0.6) descs.push(pend.desc);
-    for (let i = 0; i < 2; i++) { await new Promise(r => setTimeout(r, 350)); if (!v) break; try { const more = await facesIn(camFrame(v)); const m = more.sort((a, b) => b.detection.box.area - a.detection.box.area)[0]; if (m && fdist(m.descriptor, big.descriptor) < 0.6) descs.push(Array.from(m.descriptor)); } catch {} }
+    for (let i = 0; i < 4; i++) { await new Promise(r => setTimeout(r, 300)); /* a few frames: small head turns make recognition steadier */ if (!v) break; try { const more = await facesIn(camFrame(v)); const m = more.sort((a, b) => b.detection.box.area - a.detection.box.area)[0]; if (m && fdist(m.descriptor, big.descriptor) < 0.6) descs.push(Array.from(m.descriptor)); } catch {} }
     let f = faces.find(x => x.name.toLowerCase() === name.toLowerCase());
     if (!f) { f = { id: uid(), name, desc: [], at: Date.now() }; faces.push(f); }
     try { const bx = big.detection.box; if (bx.width > 1) { const pad = bx.width * 0.25, c = document.createElement('canvas'); c.width = c.height = 96; c.getContext('2d').drawImage(frame, bx.x - pad, bx.y - pad, bx.width + 2 * pad, bx.height + 2 * pad, 0, 0, 96, 96); f.thumb = c.toDataURL('image/jpeg', 0.7); } } catch {}
-    f.desc = [...f.desc, ...descs].slice(-12); f.at = Date.now(); if (about.trim()) f.about = about.trim(); greeted[name] = Date.now(); save('faces', faces); renderFaces();
+    f.desc = [...f.desc, ...descs].slice(-20); f.at = Date.now(); if (about.trim()) f.about = about.trim(); greeted[name] = Date.now(); save('faces', faces); renderFaces();
     $('#cam-status').textContent = '✓ ' + name + ' yaad ho gaya';
     return { saved: true, name, note: `Saved ${name}'s face on the phone only. Greet ${name} warmly by name in one friendly line (e.g. 'Hi ${name}, kaise ho? Bade acche lag rahe ho!'). Next time Saaz will recognise ${name}.` };
   }
@@ -1837,6 +1841,17 @@ async function askAny(text, onStatus) {
   draftSaid = lastBotSaid; // what Saaz said just before this (the draft a "haan bhej do" answers)
   lastUserSaid = text.replace(/\n\n\(Contacts lookup[\s\S]*$/, ''); lastUserAt = Date.now();
   openedApp = false;
+  // Camera open and he names the person ("ye Arman hai", or just "Arman" after Saaz asked): save the face right here.
+  // Never goes to the AI, so it can't turn into a contacts search or a call.
+  const ft = (camStream || camFrozen) && faceTeach(text, !!(pendingFace && Date.now() - pendingFace.at < 180000));
+  if (ft) {
+    try {
+      const r = await cameraTool({ action: 'remember_face', name: ft.name, about: ft.about, question: '' });
+      if (!r.saved) return 'Boss, chehra saaf nahi dikha. Camera ' + ft.name + ' ke chehre ke saamne thoda paas le jao, aur phir se naam bolo.';
+      lap('face saved with no AI call');
+      return `Theek hai boss, ${ft.name} yaad ho gaya${ft.about ? ', jo ' + ft.about : ''}. Hi ${ft.name}, kaise ho?`;
+    } catch (e) { return e.message; }
+  }
   // "call uthao" / "call kaato": answer or cut a ringing call at once, before any contacts lookup or AI call.
   const qc = window.SaazNative?.answerCall && quickCall(text);
   if (qc) {

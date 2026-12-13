@@ -23,16 +23,13 @@ test('still, unchanged view stays quiet', () => {
   assert.equal(eyeDecide(st, { now: 60000, move: 0.5, changed: 2, labels: [] }).look, false);
   assert.equal(hiName('book'), 'kitaab');
 });
-test('focus moves to another object: talk about it, even cutting a chatty line short', () => {
+test('focus moves to another object: talk about it after the current line, never cutting it', () => {
   const st = newEyeState();
   assert.equal(eyeDecide(st, { now: 1000, move: 0, changed: 0, labels: ['cup'], main: 'cup' }).reason, 'new-object');
   assert.equal(eyeDecide(st, { now: 1700, move: 0, changed: 0, labels: ['cup'], main: 'cup' }).look, false); // same focus: quiet
-  eyeDecide(st, { now: 4000, move: 5, changed: 0, labels: ['laptop'], main: 'laptop', busy: true, camTalking: true });
-  const r = eyeDecide(st, { now: 4700, move: 0, changed: 0, labels: ['laptop'], main: 'laptop', busy: true, camTalking: true });
-  assert.equal(r.reason, 'new-focus'); assert.equal(r.interrupt, true);
-  // while he is talking (busy, not a chatty line) Saaz waits
-  eyeDecide(st, { now: 8000, move: 0, changed: 0, labels: ['bottle'], main: 'bottle', busy: true });
-  assert.equal(eyeDecide(st, { now: 9000, move: 0, changed: 0, labels: ['bottle'], main: 'bottle', busy: true }).look, false);
+  eyeDecide(st, { now: 4000, move: 5, changed: 0, labels: ['laptop'], main: 'laptop', busy: true });
+  assert.equal(eyeDecide(st, { now: 4700, move: 0, changed: 0, labels: ['laptop'], main: 'laptop', busy: true }).look, false); // still speaking
+  assert.equal(eyeDecide(st, { now: 6000, move: 0, changed: 0, labels: ['laptop'], main: 'laptop' }).reason, 'new-focus'); // right after
 });
 test('busy hands count as an activity even with no person in view', () => {
   const st = newEyeState();

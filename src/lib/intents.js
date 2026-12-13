@@ -61,3 +61,29 @@ export function draftMatches(text, said) {
 }
 // "stop", "bas", "ok" end a conversation.
 export const STOP_WORDS = /^\s*(stop|ok|okay|ok thanks|thanks|thank you|bas|bas karo|ruk|ruko|ruk jao|chup|chup karo|band karo|cancel|enough|no thanks|nothing|kuch nahi|rehne do|shukriya|धन्यवाद|शुक्रिया|बस|रुको|रुक जाओ|चुप|चुप करो|बंद करो|ओके|कुछ नहीं|रहने दो)[\s.!,]*$/i;
+
+// Camera open: "ye Arman hai", "iska naam Arman hai", "this is Arman", "ye mera dost Arman hai jo mere saath rehta hai",
+// or just "Arman" right after Saaz asked the name -> teach that face (never contacts, never a call).
+const NOT_NAME = /^(kya|kaun|kon|kaise|kaisa|kaisi|kahan|kab|kitna|mera|meri|mere|tera|teri|aap|tum|wo|woh|vo|ye|yeh|is|us|kuch|sab|bahut|accha|acha|theek|haan|nahi|ok|okay|camera|phone|call|message|chai|cup|laptop|kitaab|what|who|this|that|the|a|an|my|it)$/i;
+const cap = w => w.charAt(0).toUpperCase() + w.slice(1);
+export function faceTeach(text, justAsked = false) {
+  const t = (text || '').trim().replace(/[.!?।]+$/, '').replace(/^(?:saaz[\s,]+)?(?:yaad\s+(?:rakh(?:o|na|\s*lo)?|kar(?:o|\s*lo)?)[\s,]+)?/i, '');
+  if (!t || t.length > 90 || /\b(call|phone|message|msg|whatsapp|bhejo|bhej|karo\s+call)\b|कॉल|फोन/i.test(t)) return null;
+  const REL = '(?:mera|meri|mere|hamara|hamari)\\s+(?:\\w+\\s+)?(?:dost|friend|bhai|bhaiya|behen|didi|papa|abbu|ammi|mummy|maa|chacha|chachi|mama|mami|beta|beti|biwi|wife|husband|cousin|padosi|neighbour|boss|colleague|sir|madam)';
+  const NAME = '([A-Za-z\\u0900-\\u097F]{2,20}(?:\\s+[A-Za-z\\u0900-\\u097F]{2,20})?)';
+  let m = t.match(new RegExp(`^(?:ye|yeh|ye\\s+to|yeh\\s+to|ise|isko|inko|ye\\s+jo\\s+hai)\\s+(?:(${REL})\\s+)?${NAME}\\s+(?:hai|hain|he|h)\\b(.*)$`, 'i'))
+    || t.match(new RegExp(`^(?:iska|iski|inka|inki|is\\s*ka|is\\s*ki)\\s+naam\\s+${NAME}\\s+(?:hai|hain|he|h)\\b()()(.*)$`, 'i'))
+    || t.match(new RegExp(`^this\\s+is\\s+(?:my\\s+\\w+\\s+)?${NAME}()()(.*)$`, 'i'))
+    || t.match(new RegExp(`^${NAME}\\s+(?:hai|hain|he|h)\\s+(?:ye|yeh)\\b()()(.*)$`, 'i'));
+  let name = '', rel = '', rest = '';
+  if (m) { if (m.length === 4) { rel = m[1] || ''; name = m[2]; rest = m[3] || ''; } else { name = m[1]; rest = m[4] || m[3] || ''; } }
+  else if (justAsked && /^[A-Za-zऀ-ॿ]{2,20}(?:\s+[A-Za-zऀ-ॿ]{2,20})?$/.test(t)) name = t; // just the name, right after "iska naam kya hai?"
+  if (!name) return null;
+  const words = name.split(/\s+/);
+  if (words.some(w => NOT_NAME.test(w))) return null;
+  let about = (rest || '').replace(/^[\s,]*(?:aur\s+)?(?:jo|ye|yeh)\s+/i, '').trim();
+  if (rel) about = (about ? rel + ', ' + about : rel);
+  // say it about the owner: "mere saath rehta hai" -> "malik ke saath rehte hain"
+  about = about.replace(/\bmer[aie]\b/gi, 'malik ke').replace(/\bmujhse\b/gi, 'malik se').replace(/\bmalik ke\s+(dost|bhai|friend)\b/gi, 'malik ke $1').replace(/\s+/g, ' ').trim();
+  return { name: words.map(cap).join(' '), about };
+}
