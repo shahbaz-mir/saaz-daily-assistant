@@ -93,12 +93,18 @@ public class WakeService extends Service implements RecognitionListener {
         LibVosk.setLogLevel(LogLevel.WARNINGS);
         StorageService.unpack(this, "model-en-in", "model", m -> {
             model = m;
-            StorageService.unpack(this, "model-spk", "spk", sm -> {
-                try { spkModel = new org.vosk.SpeakerModel(sm.getAbsolutePath()); } catch (Exception ex) { Log.w(TAG, "speaker model", ex); }
-                if (speech != null) { speech.stop(); speech.shutdown(); speech = null; }
-                startRecognizer();
-            }, ex -> Log.w(TAG, "no speaker model", ex));
             startRecognizer();
+            new Thread(() -> { // speaker model for voice match (optional)
+                try {
+                    String dir = StorageService.sync(this, "model-spk", "spk");
+                    org.vosk.SpeakerModel sm = new org.vosk.SpeakerModel(dir);
+                    handler.post(() -> {
+                        spkModel = sm;
+                        if (speech != null) { speech.stop(); speech.shutdown(); speech = null; }
+                        startRecognizer();
+                    });
+                } catch (Exception ex) { Log.w(TAG, "no speaker model", ex); }
+            }).start();
         }, e -> Log.e(TAG, "model unpack failed", e));
     }
 
