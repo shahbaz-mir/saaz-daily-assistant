@@ -112,7 +112,7 @@ function fillSettings() {
   $('#set-bindaas').checked = !!settings.bindaas;
   $('#set-bindaas').onchange = e => { if (e.target.checked && !confirm('Bindaas mode (18+): Saaz will use slang and roast you with gaali. Are you 18 or older and want this on?')) { e.target.checked = false; return; } settings.bindaas = e.target.checked; save('settings', settings); oHistory = []; gHistory = []; history = []; save('oHistory', oHistory); save('gHistory', gHistory); save('history', history); toast(settings.bindaas ? 'Bindaas mode ON 😎' : 'Bindaas mode OFF'); };
   $('#set-autoloc').checked = settings.autoLoc !== false; $('#loc-now').textContent = geo?.city ? '📍 ' + geo.city + (geo.region ? ', ' + geo.region : '') : '';
-  $('#set-wake-strict').value = settings.wakeStrict || '0.9'; $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Sulafat'; $('#set-vibe').value = settings.vibe || 'coach'; renderVoicePicker(); $('#set-elkey').value = settings.elKey || ''; $('#el-desc').value = settings.elDesc || EL_DESC; elStatus(); $('#set-off-speed').value = settings.offSpeed || '1'; $('#set-cartoon-engine').value = settings.cartoonEngine || 'auto'; $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
+  $('#set-wake-strict').value = settings.wakeStrict || '0.9'; $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Sulafat'; $('#set-vibe').value = settings.vibe || 'coach'; renderVoicePicker(); $('#set-elkey').value = settings.elKey || ''; $('#el-desc').value = settings.elDesc || EL_DESC; elStatus(); $('#set-off-speed').value = settings.offSpeed || '1'; $('#set-cartoon-engine').value = settings.cartoonEngine || 'auto'; $('#set-cartoon-kid').value = settings.cartoonKid || 'girl'; $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
   $('#set-provider').value = settings.provider; $('#set-gkey').value = settings.geminiKey; $('#set-qkey').value = settings.groqKey || ''; showProvider();
   $('#set-key').value = settings.key; $('#set-name').value = settings.name; $('#set-city').value = settings.city;
   $('#set-model').value = settings.model; $('#set-speak').checked = settings.speak; $('#set-lang').value = settings.lang;
@@ -179,18 +179,23 @@ if ((settings.voiceMode === 'offline' || settings.voiceMode === 'cartoon') && se
 const CARTOON_HI = 'हाय हाय बॉस! मैं हूँ आपकी छोटी सी साज़! बताओ ना, आज हम क्या मज़ेदार काम करें?';
 function cartoonEngine() {
   const e = settings.cartoonEngine || 'auto';
-  const gem = settings.geminiKey && Date.now() > geminiTtsOffUntil, off = settings.offVoice && window.SaazNative?.piperSpeakPitch && window.SaazNative.piperInstalled?.(settings.offVoice);
+  const gem = settings.geminiKey && Date.now() > geminiTtsOffUntil, off = !!cartoonOffVoice() && !!window.SaazNative?.piperSpeakPitch;
   if (e === 'gemini') return gem ? 'gemini' : off ? 'offline' : 'phone';
   if (e === 'offline') return off ? 'offline' : 'phone';
   if (e === 'phone') return 'phone';
   return gem ? 'gemini' : off ? 'offline' : 'phone';
 }
+function cartoonOffVoice() {
+  const N = window.SaazNative; if (!N?.piperInstalled) return '';
+  const pref = settings.cartoonKid === 'boy' ? ['hi_IN-pratham-medium', 'hi_IN-rohan-medium', settings.offVoice] : [settings.offVoice, 'hi_IN-priyamvada-medium'];
+  return pref.find(v => v && N.piperInstalled(v)) || '';
+}
 function speakCartoonLocal(text, onDone) {
-  const N = window.SaazNative;
-  if (settings.offVoice && N?.piperSpeakPitch && N.piperInstalled?.(settings.offVoice) && (settings.cartoonEngine || 'auto') !== 'phone') {
+  const N = window.SaazNative, cv = cartoonOffVoice(), boy = settings.cartoonKid === 'boy';
+  if (cv && N?.piperSpeakPitch && (settings.cartoonEngine || 'auto') !== 'phone') {
     offText = text; const done = offDone = onDone || (() => {}); clearTimeout(offTimer);
     offTimer = setTimeout(() => { if (offDone !== done) return; offDone = null; N.stopSpeaking?.(); speakCartoonPhone(text, done); }, 20000 + text.length * 120);
-    if (N.piperSpeakPitch(settings.offVoice, text, 1.08, 1.45) === 'ok') return;
+    if (N.piperSpeakPitch(cv, text, 1.06, boy && /pratham|rohan/.test(cv) ? 1.6 : 1.45) === 'ok') return;
     offDone = null; clearTimeout(offTimer);
   }
   speakCartoonPhone(text, onDone);
@@ -200,7 +205,7 @@ function speakCartoonPhone(text, onDone) {
     const done = () => { if (nativeSpoken === done) { nativeSpoken = null; onDone?.(); } };
     nativeSpoken = done;
     const started = Date.now(), poll = setInterval(() => { if (nativeSpoken !== done) return clearInterval(poll); const t = Date.now() - started; if ((!NATIVE.isSpeaking() && t > 1500) || t > 120000) { clearInterval(poll); done(); } }, 700);
-    NATIVE.speakPitched(text, settings.lang, settings.phoneVoice || '', 1.7, 1.05); return;
+    NATIVE.speakPitched(text, settings.lang, settings.phoneVoice || '', settings.cartoonKid === 'boy' ? 1.55 : 1.7, 1.05); return;
   }
   if (!NATIVE && 'speechSynthesis' in window) {
     speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.lang = settings.lang; u.pitch = 1.9; u.rate = 1.05;
@@ -211,15 +216,18 @@ function speakCartoonPhone(text, onDone) {
 }
 function speakCartoon(text, onDone) {
   const e = cartoonEngine();
-  if (e === 'gemini') return speakGemini(text, onDone, 'Leda', 'cartoon');
+  const boy = settings.cartoonKid === 'boy';
+  if (e === 'gemini') return speakGemini(text, onDone, boy ? 'Puck' : 'Leda', boy ? 'cartoonBoy' : 'cartoon');
   speakCartoonLocal(text, onDone);
 }
+$('#set-cartoon-kid').onchange = () => { settings.cartoonKid = $('#set-cartoon-kid').value; save('settings', settings); $('#cartoon-test').click(); };
 $('#set-cartoon-engine').onchange = () => { settings.cartoonEngine = $('#set-cartoon-engine').value; save('settings', settings); };
 $('#cartoon-test').onclick = () => {
   if (!settings.geminiKey && $('#set-gkey')?.value.trim()) settings.geminiKey = $('#set-gkey').value.trim();
   stopSpeaking(); const e = cartoonEngine();
   $('#cartoon-status').textContent = 'Playing with: ' + ({ gemini: 'Gemini', offline: 'offline voice', phone: 'phone voice' })[e] + (e === 'phone' && !settings.offVoice ? '. Tip: for a nicer free voice, tap 🆓 Offline and download Priyamvada first.' : '');
-  speakCartoon(/^hi|^ur/.test(settings.lang) ? CARTOON_HI : "Hiii boss! I'm your little Saaz! So, what fun thing shall we do today?");
+  const boy = settings.cartoonKid === 'boy';
+  speakCartoon(/^hi|^ur/.test(settings.lang) ? (boy ? 'हे हे बॉस! मैं आपका नन्हा साज़ हूँ! चलो ना, आज कुछ शरारत वाला मज़ेदार काम करते हैं!' : CARTOON_HI) : (boy ? "Hehe boss! I'm your little Saaz! Come on, let's do something fun today!" : "Hiii boss! I'm your little Saaz! So, what fun thing shall we do today?"));
 };
 // ---------- ElevenLabs signature voice ----------
 const EL_DESC = 'A young Indian woman in her mid-20s with a clean, sweet and warm voice. Speaks natural Hinglish, Hindi mixed with English, with a soft North Indian accent. Friendly, smiling and caring, like a close friend helping you. Clear studio-quality recording, relaxed conversational pace, gentle and expressive, never robotic.';
@@ -1251,6 +1259,7 @@ const VIBES = {
   calm: 'a calm, soft and soothing Indian voice. Slow, gentle and reassuring, like talking to someone late at night',
   energetic: 'an energetic, excited young Indian voice. Upbeat, bubbly and fast, full of enthusiasm',
   pro: 'a clear, confident Indian voice assistant. Crisp and professional but still friendly',
+  cartoonBoy: 'an original cute animated cartoon character: a sweet, naughty little Indian boy about 7 years old from a village, innocent and mischievous, giggling, full of joy and wonder, speaking soft clear Hindi with a playful sing-song tone; high-pitched child voice, every word very clear and easy to understand',
   cartoon: 'an original cute animated cartoon character: a cheerful little Indian girl about 8 years old. High-pitched, bubbly, playful and sweet, smiling all the time, with an excited sing-song tone, but every word very clear, slow enough and easy to understand'};
 function ttsPrompt(text, vibe) {
   return `Read the transcript aloud.\nAudio profile: Saaz, a personal voice assistant from India, talking one-to-one with the user.\nDirector's notes: sound like ${VIBES[vibe || settings.vibe] || VIBES.coach}. Natural Indian accent; Hindi words in natural Hindi, English words in Indian English, like real Hinglish conversation. Never robotic, never like a news reader. Do not read these notes.\nTranscript: ${text}`;
@@ -1283,7 +1292,7 @@ async function speakGemini(text, onDone, voice, vibe) {
     if (token !== speakToken) return;
     if (/429/.test(e.message)) { geminiTtsOffUntil = Date.now() + 3 * 3600 * 1000; toast('Gemini voice limit reached, using phone voice'); }
     logStop('Gemini voice failed (' + e.message + '), used phone voice');
-    vibe === 'cartoon' ? speakCartoonLocal(text, onDone) : speakPhone(text, onDone);
+    /^cartoon/.test(vibe || '') ? speakCartoonLocal(text, onDone) : speakPhone(text, onDone);
   }
 }
 function speakPhone(text, onDone) {

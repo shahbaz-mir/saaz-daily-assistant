@@ -150,7 +150,7 @@
         <button type="button" data-vm="offline"><i>🆓</i><b>Offline</b><small>Free forever, no internet</small></button>
         <button type="button" data-vm="gemini"><i>✨</i><b>Gemini</b><small>Very natural, free limit</small></button>
         <button type="button" data-vm="eleven"><i>💎</i><b>ElevenLabs</b><small>Own voice, small free limit</small></button>
-        <button type="button" data-vm="cartoon"><i>🧸</i><b>Cartoon</b><small>Cute little girl, clear</small></button>
+        <button type="button" data-vm="cartoon"><i>🧸</i><b>Cartoon</b><small>Cute kid voice, clear</small></button>
         <button type="button" data-vm="phone"><i>📱</i><b>Phone</b><small>Unlimited, basic</small></button>
       </div>
       <label hidden>Voice style
@@ -164,7 +164,13 @@
         </select>
       </label>
       <div id="cartoon-box">
-        <div class="vp-head"><b>🧸 Cartoon voice</b><small>Saaz's own cute little-girl cartoon voice: playful, but every word clear.</small></div>
+        <div class="vp-head"><b>🧸 Cartoon voice</b><small>Saaz's own cute kid cartoon voice: playful, but every word clear.</small></div>
+        <label>Character
+          <select id="set-cartoon-kid">
+            <option value="girl">🧸 Sweet little girl</option>
+            <option value="boy">🪈 Naughty little boy: sweet, mischievous, innocent</option>
+          </select>
+        </label>
         <label>Made with
           <select id="set-cartoon-engine">
             <option value="auto">Best available (Gemini, else offline, else phone)</option>
