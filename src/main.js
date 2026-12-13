@@ -1099,7 +1099,7 @@ function backToIdle() { if (wakeOn()) startWake(); else setMode('idle'); NATIVE?
 const WAKE = /(?:\b(?:hey|hi|ok|okay|hello)\s+)?\b(saaz|saz|saaj|saj|sauz|sauce|saas|sas|sass|sars|soz|alexa)\b|साज़|साज|ساز/i;
 function startWake() {
   if (!wakeOn()) return setMode('idle');
-  if (NATIVE) { setMode('wake', 'Say "Saaz"… (works with the screen off too)'); NATIVE.idle(); return; }
+  if (NATIVE) { setMode('wake', 'Bolo "Saaz" ya circle dabao'); NATIVE.idle(); return; }
   stopRec();
   const r = rec = new SR(); r.lang = settings.lang; r.interimResults = true; r.continuous = true;
   setMode('wake');
