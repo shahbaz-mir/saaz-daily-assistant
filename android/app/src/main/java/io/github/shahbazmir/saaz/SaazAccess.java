@@ -31,17 +31,34 @@ public class SaazAccess extends AccessibilityService {
     static volatile long captureSettle = 1500;
     static void armCapture() { capturePkg = ""; captureSettle = 1500; captureUntil = System.currentTimeMillis() + 12_000; }
     /** Read the screen of one app (e.g. its Orders page) once it has loaded, then come back to Saaz. */
-    static void armCapture(String pkg) { capturePkg = pkg == null ? "" : pkg; captureSettle = 3000; captureUntil = System.currentTimeMillis() + 20_000; }
+    static volatile int navSteps = 0;
+    private static AccessibilityNodeInfo findTap(AccessibilityNodeInfo n, String re) {
+        if (n == null) return null;
+        CharSequence t = n.getText(), d = n.getContentDescription();
+        String s = (t != null ? t : d != null ? d : "").toString().trim();
+        if (!s.isEmpty() && s.length() < 30 && s.matches(re)) { AccessibilityNodeInfo c = n; while (c != null && !c.isClickable()) c = c.getParent(); if (c != null) return c; }
+        for (int i = 0; i < n.getChildCount(); i++) { AccessibilityNodeInfo r = findTap(n.getChild(i), re); if (r != null) return r; }
+        return null;
+    }
+    static void armCapture(String pkg) { navSteps = 0; capturePkg = pkg == null ? "" : pkg; captureSettle = 3000; captureUntil = System.currentTimeMillis() + 20_000; }
 
     private final Runnable doCapture = new Runnable() { public void run() {
         if (System.currentTimeMillis() > captureUntil) return;
         AccessibilityNodeInfo root = getRootInActiveWindow();
         String rp = root == null ? "" : String.valueOf(root.getPackageName());
-        if (root == null || rp.startsWith("com.whatsapp") || rp.equals(getPackageName()) || (!capturePkg.isEmpty() && !rp.startsWith(capturePkg))) return;
+        boolean browser = rp.matches("com\\.android\\.chrome|com\\.mi\\.globalbrowser|com\\.android\\.browser|org\\.mozilla\\..*|com\\.opera\\..*|com\\.brave\\.browser|com\\.sec\\.android\\.app\\.sbrowser|com\\.microsoft\\.emmx");
+        if (root == null || rp.startsWith("com.whatsapp") || rp.equals(getPackageName()) || (!capturePkg.isEmpty() && !rp.startsWith(capturePkg) && !browser)) return;
         StringBuilder sb = new StringBuilder();
         java.util.Set<String> seen = new java.util.HashSet<>();
         collect(root, sb, seen, 0);
         if (sb.length() < 40) return; // still loading
+        // Landed on the home page? Tap "Orders" / "My orders" / "Account" (up to 3 steps), then read again.
+        String all = sb.toString().toLowerCase(java.util.Locale.ROOT);
+        boolean ordersShown = all.matches("(?s).*(delivered|arriving|shipped|out for delivery|order placed|order id|ordered on|cancelled|refund|डिलीवर|ऑर्डर).*");
+        if (!ordersShown && navSteps < 3) {
+            AccessibilityNodeInfo hit = findTap(root, navSteps == 0 ? "(?i)^(your |my )?orders?( history)?$|^order history$|^ऑर्डर" : "(?i)^(your |my )?orders?( history)?$|^order history$|^ऑर्डर|^(account|my account|profile|you|me)$");
+            if (hit != null) { navSteps++; hit.performAction(AccessibilityNodeInfo.ACTION_CLICK); captureUntil = System.currentTimeMillis() + 12_000; h.postDelayed(this, 2500); return; }
+        }
         captureUntil = 0;
         MainActivity m = MainActivity.inst;
         if (m != null) m.js("window.saazCaptured && window.saazCaptured(" + org.json.JSONObject.quote(sb.length() > 6000 ? sb.substring(0, 6000) : sb.toString()) + ")");

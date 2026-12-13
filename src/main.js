@@ -300,10 +300,12 @@ const INDIC_DESC = {
 const indicUrl = () => (($('#set-indic-url')?.value.trim() || settings.indicUrl || '').replace(/\/+$/, ''));
 const indicDesc = () => settings.indicPreset === 'custom' ? (settings.indicDesc || INDIC_DESC.divya) : INDIC_DESC[settings.indicPreset || 'divya'];
 let indicOffUntil = 0;
+const linkedVoice = () => ['tara', 'veer'].includes(settings.indicPreset) ? settings.indicPreset : '';
 async function indicAudio(text, ms) {
   const ac = new AbortController(), to = setTimeout(() => ac.abort(), ms);
   try {
-    const r = await fetch(indicUrl() + '/tts', { method: 'POST', signal: ac.signal, headers: { 'Content-Type': 'application/json', ...(settings.indicKey ? { 'x-saaz-key': settings.indicKey } : {}) }, body: JSON.stringify({ text, description: indicDesc() }) });
+    const lv = linkedVoice(); // Tara / Veer: Saaz Linked voices (Kokoro + Saaz pitch & loudness shaping)
+    const r = await fetch(indicUrl() + (lv ? '/linked' : '/tts'), { method: 'POST', signal: ac.signal, headers: { 'Content-Type': 'application/json', ...(settings.indicKey ? { 'x-saaz-key': settings.indicKey } : {}) }, body: JSON.stringify(lv ? { text, voice: lv } : { text, description: indicDesc() }) });
     if (!r.ok) { let m = ''; try { m = (await r.json()).error || ''; } catch {} throw new Error(r.status + (m ? ': ' + m : '')); }
     return { url: URL.createObjectURL(await r.blob()), secs: r.headers.get('x-gen-seconds') };
   } finally { clearTimeout(to); }
@@ -314,9 +316,9 @@ function speakBackup(text, onDone) { // the voice to use when the Indic server i
 }
 async function speakIndic(text, onDone) {
   const token = ++speakToken;
-  if (text.length > 220 || Date.now() < indicOffUntil) return speakBackup(text, onDone);
+  if (text.length > (linkedVoice() ? 1200 : 220) || Date.now() < indicOffUntil) return speakBackup(text, onDone);
   try {
-    const a = await indicAudio(text, 45000);
+    const a = await indicAudio(text, linkedVoice() ? 20000 : 45000);
     if (token !== speakToken) return;
     await new Promise(res => { const el = curAudio = new Audio(a.url); el.onended = el.onerror = () => { URL.revokeObjectURL(a.url); res(); }; el.play().catch(res); });
     if (token !== speakToken) return;
@@ -885,8 +887,9 @@ async function trackOrder({ app = '', open = false }) {
   if (page && !open && N.openAndRead && (!updates.length || Date.now() - updates[0].time > 2 * 864e5)) {
     const url = page.startsWith('app:') ? 'app:' + encodeURIComponent(page.slice(4)) : page;
     const st = N.openAndRead(url, pkg);
+    if (st === 'noaccess') { askPerm('autosend'); return { updates: updates.slice(0, 3), needs: 'accessibility', note: 'To read the orders page inside the app, Saaz needs Accessibility turned on (Settings > Accessibility > Saaz). I opened that screen: he should turn Saaz on once, then ask again. Tell him this in one short line.' }; }
     if (st === 'reading') {
-      const screen = await new Promise(res => { captureWait = res; setTimeout(() => { if (captureWait === res) { captureWait = null; res(''); } }, 20000); });
+      const screen = await new Promise(res => { captureWait = res; setTimeout(() => { if (captureWait === res) { captureWait = null; res(''); } }, 30000); });
       $('#tab-voice').click();
       if (screen) return { app, screen_text: screen.slice(0, 4000), updates: updates.slice(0, 3).map(u => ({ app: u.app, title: u.title, text: (u.text || '').slice(0, 200), when: new Date(u.time).toLocaleString() })),
         how_to_answer: 'This is the text Saaz read from the app screen (ignore menus/buttons). Say the status of the latest 1-2 orders (item + status like delivered / arriving on <day> / out for delivery). If the screen is not an orders list (e.g. login or home page), say Saaz could not see the orders and that he may need to log in once.' };
