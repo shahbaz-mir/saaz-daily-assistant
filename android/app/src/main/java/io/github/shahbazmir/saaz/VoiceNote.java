@@ -68,9 +68,11 @@ final class VoiceNote {
         int dataOff = 12; int dataLen = 0;
         while (dataOff + 8 <= all.length) { // find the "data" chunk
             String id = new String(all, dataOff, 4, "US-ASCII"); int len = h.getInt(dataOff + 4);
-            if (id.equals("data")) { dataLen = Math.min(len, all.length - dataOff - 8); dataOff += 8; break; }
-            dataOff += 8 + len;
+            if (id.equals("data")) { int rest = all.length - dataOff - 8; dataLen = (len <= 0 || len > rest) ? rest : len; dataOff += 8; break; } // streaming WAVs leave the length unset
+            if (len < 0 || len > all.length) break;
+            dataOff += 8 + len + (len & 1);
         }
+        if (dataLen < 2000) throw new Exception("the voice came out empty (check the phone's text-to-speech voice)");
         File out = new File(c.getCacheDir(), "saaz-note.m4a");
         MediaFormat f = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, rate, channels);
         f.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC);
@@ -126,5 +128,6 @@ final class VoiceNote {
                 return;
             } catch (Exception ignored) {}
         }
+        throw new RuntimeException("WhatsApp is not installed");
     }
 }

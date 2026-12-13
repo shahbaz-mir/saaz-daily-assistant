@@ -69,7 +69,18 @@ public class SaazAccess extends AccessibilityService {
         String pkg = String.valueOf(root.getPackageName());
         if (!pkg.startsWith("com.whatsapp")) return;
         AccessibilityNodeInfo send = first(root.findAccessibilityNodeInfosByViewId(pkg + ":id/send"));
-        if (send == null) send = first(root.findAccessibilityNodeInfosByText("Send"));
+        // Sharing an audio file shows a "Send to X?" dialog: its button is android:id/button1 (text SEND/भेजें).
+        if (send == null && mediaSend) send = first(root.findAccessibilityNodeInfosByViewId("android:id/button1"));
+        if (send == null) { // only a button whose whole label is Send, never the dialog title "Send to X?"
+            List<AccessibilityNodeInfo> l = root.findAccessibilityNodeInfosByText("Send");
+            List<AccessibilityNodeInfo> l2 = root.findAccessibilityNodeInfosByText("भेजें");
+            if (l2 != null) { if (l == null) l = l2; else l.addAll(l2); }
+            if (l != null) for (AccessibilityNodeInfo n : l) {
+                CharSequence t = n.getText(), d = n.getContentDescription();
+                String s = (t != null ? t : d != null ? d : "").toString().trim();
+                if (s.equalsIgnoreCase("send") || s.equals("भेजें")) { send = n; break; }
+            }
+        }
         AccessibilityNodeInfo entry = first(root.findAccessibilityNodeInfosByViewId(pkg + ":id/entry"));
         if (send == null) return;
         if (!mediaSend && (entry == null || entry.getText() == null || entry.getText().length() == 0)) return;

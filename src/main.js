@@ -657,16 +657,17 @@ async function openCam() {
 // Scene change: a tiny 16x12 grey picture; when it changes a lot and then holds still, Saaz takes a look.
 function sceneSig(v) { const c = document.createElement('canvas'); c.width = 16; c.height = 12; const x = c.getContext('2d'); x.drawImage(v, 0, 0, 16, 12); const d = x.getImageData(0, 0, 16, 12).data, o = []; for (let i = 0; i < d.length; i += 4) o.push((d[i] + d[i + 1] + d[i + 2]) / 3); return o; }
 const sigDiff = (a, b) => { if (!a || !b) return 255; let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; };
-let seenSig = null, prevSig = null, lastComment = 0, lastSeenText = '';
+let seenSig = null, prevSig = null, lastComment = 0, lastSeenText = '', noKeyTold = false;
 async function noticeScene() {
-  if (!settings.geminiKey || settings.camTalk === false || Date.now() - lastComment < 20000) return;
+  if (settings.camTalk === false || Date.now() - lastComment < 6000) return;
+  if (!settings.geminiKey) { if (!noKeyTold) { noKeyTold = true; lastComment = Date.now(); camSay('Boss, cheezein pehchan ke batane ke liye Settings me free Gemini key daal do.'); } return; }
   const v = $('#cam-video'), sig = sceneSig(v), still = sigDiff(sig, prevSig) < 6; prevSig = sig;
-  if (!still || sigDiff(sig, seenSig) < 22) return; // only a new view that is held steady
+  if (!still || sigDiff(sig, seenSig) < 14) return; // only a new view that is held steady
   seenSig = sig; lastComment = Date.now();
   const b64 = camFrame(v).toDataURL('image/jpeg', 0.7).split(',')[1];
-  const j = await gGenerate({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64 } }, { text: `You are the eyes of a voice assistant. In at most 8 Hinglish words, name the main new thing in view, like "Ye laptop hai" or "Ek kitaab dikh rahi hai, boss". If it is mostly the same as before ("${lastSeenText}") or nothing interesting (blur, wall, ceiling, dark), reply exactly SKIP. Never name or guess who a person is.` }] }] });
+  const j = await gGenerate({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64 } }, { text: `You are the eyes of a voice assistant. Something new just came in front of the camera. In ONE short spoken Hinglish sentence (max 16 words) say what the main object is and describe it: colour, type/brand if readable, and one useful detail, like "Ye ek kaala Dell laptop hai, screen on hai, boss" or "Laal rang ki Coca-Cola ki bottle hai, aadhi bhari hui". If it is mostly the same as before ("${lastSeenText}") or nothing interesting (blur, wall, ceiling, dark), reply exactly SKIP. Never name or guess who a person is.` }] }] });
   const t = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim().replace(/^"|"$/g, '');
-  if (!t || /^skip/i.test(t) || t.length > 80 || !camStream || mode === 'speaking' || mode === 'thinking') return;
+  if (!t || /^skip/i.test(t) || t.length > 160 || !camStream || mode === 'speaking' || mode === 'thinking') return;
   lastSeenText = t; camSay(t);
 }
 function camSay(line) {
@@ -1888,11 +1889,15 @@ function stopRec() { if (rec) { rec.onend = null; rec.onresult = null; try { rec
 
 // Listen for one command, then answer it.
 window.saazNativePartial = t => ($('#v-heard').textContent = '“' + t + '”');
-window.saazNativeResult = t => { clearTimeout(listenWatch); followTries = 0; if (mode === 'listening') { beep(587); voiceAsk(t); } }; // soft lower tone: "got it"
+window.saazNativeResult = t => { clearTimeout(listenWatch); followTries = 0; busyRetries = 0; if (mode === 'listening') { beep(587); voiceAsk(t); } }; // soft lower tone: "got it"
 let followTries = 0, appFollow = false;
-window.saazNativeEnd = () => {
+let busyRetries = 0;
+window.saazNativeEnd = (why) => {
   clearTimeout(listenWatch);
   if (mode !== 'listening') return;
+  // Recognizer busy / client error (mic not free yet): retry shortly without using up a follow-up try.
+  if ((why === 'error-8' || why === 'error-5' || why === 'start') && busyRetries < 4) { busyRetries++; logStop('mic busy (' + why + '), retrying'); setTimeout(() => { if (mode === 'listening') listenCommand(inConversation); }, 700); return; }
+  busyRetries = 0;
   if (inConversation && followTries < ((camStream || camFrozen) ? 20 : 6)) { followTries++; setMode('listening', 'Anything else?'); setTimeout(() => { if (inConversation && mode === 'listening') listenCommand(true); }, 250); return; } // stay in the conversation a bit longer (until silence)
   logStop('follow-up ended after silence');
   inConversation = false; backToIdle();
@@ -2237,7 +2242,7 @@ window.saazResume = checkWebUpdate;
 $('#contact-test').onclick = () => { const q = $('#contact-q').value.trim(); if (!q) return; try { searchContacts(q); } catch (e) { $('#contact-diag').textContent = e.message; } };
 renderContactDiag();
 
-window.saazVoiceNote = st => { if (st === 'ok') toast('🎙️ Voice note sent'); else { toast('⚠️ ' + st); logStop('voice note: ' + st); } };
+window.saazVoiceNote = st => { if (st === 'ok') toast('🎙️ Voice note WhatsApp me bhej raha hoon'); else { toast('⚠️ ' + st); logStop('voice note: ' + st); } };
 window.saazWakeLog = w => logStop('wake word ' + w);
 window.saazCallEnded = () => { logStop('call ended, listening for "Saaz" again'); if (mode !== 'idle' && mode !== 'wake') { stopSpeaking(); inConversation = false; } busy = false; backToIdle(); };
 // One-time: the old "Normal" (0.9) missed many first "Saaz" calls; Normal is now 0.8.
