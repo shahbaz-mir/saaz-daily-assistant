@@ -31,6 +31,21 @@ import java.util.Locale;
 
 /** Shows the Saaz web app and gives it native voice: speech recognition, text to speech and the wake-word service. */
 public class MainActivity extends Activity {
+    private android.webkit.ValueCallback<Uri[]> fileCb = null;
+    private static final int FILE_REQ = 4711;
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        if (req == FILE_REQ) {
+            Uri[] out = null;
+            if (res == RESULT_OK && data != null) {
+                if (data.getClipData() != null) { int n = data.getClipData().getItemCount(); out = new Uri[n]; for (int k = 0; k < n; k++) out[k] = data.getClipData().getItemAt(k).getUri(); }
+                else if (data.getData() != null) out = new Uri[]{ data.getData() };
+            }
+            if (fileCb != null) fileCb.onReceiveValue(out);
+            fileCb = null; return;
+        }
+        super.onActivityResult(req, res, data);
+    }
     static final String APP_URL = "https://shahbaz-mir.github.io/saaz-daily-assistant/?app=android";
     static final String APP_HOST = "shahbaz-mir.github.io";
 
@@ -94,6 +109,16 @@ public class MainActivity extends Activity {
                     if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) req.grant(new String[]{android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE});
                     else { req.deny(); requestPermissions(new String[]{Manifest.permission.CAMERA}, 9); }
                 });
+            }
+            /** <input type=file>: open the phone's photo picker (several photos at once) for the face database. */
+            @Override
+            public boolean onShowFileChooser(WebView view, android.webkit.ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (fileCb != null) fileCb.onReceiveValue(null);
+                fileCb = cb;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
+                if (params != null && params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                try { startActivityForResult(Intent.createChooser(i, "Photos chuno"), FILE_REQ); return true; }
+                catch (Exception e) { fileCb = null; return false; }
             }
         });
         web.setWebViewClient(new WebViewClient() {
