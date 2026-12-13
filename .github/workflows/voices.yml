@@ -1,0 +1,48 @@
+name: Build offline voice packs
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/voices.yml', 'tools/piper_pack.py']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  voices:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get espeak-ng data (pronunciation rules, shared by all voices)
+        run: |
+          curl -fsSL -o es.tar.bz2 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-lessac-medium.tar.bz2
+          tar xjf es.tar.bz2
+          ls vits-piper-en_US-lessac-medium
+      - name: Build packs
+        run: |
+          pip install -q onnx
+          mkdir -p packs
+          echo '[' > packs/voices.json; first=1
+          while IFS='|' read -r id label lang gender; do
+            if python3 tools/piper_pack.py "$id" vits-piper-en_US-lessac-medium/espeak-ng-data "packs/$id.zip"; then
+              size=$(stat -c %s "packs/$id.zip")
+              [ $first = 1 ] || echo ',' >> packs/voices.json; first=0
+              echo "{\"id\":\"$id\",\"name\":\"$label\",\"lang\":\"$lang\",\"gender\":\"$gender\",\"size\":$size}" >> packs/voices.json
+            fi
+          done <<'LIST'
+          hi_IN-priyamvada-medium|Priyamvada|hi|f
+          hi_IN-pratham-medium|Pratham|hi|m
+          hi_IN-rohan-medium|Rohan|hi|m
+          en_US-amy-medium|Amy (English)|en|f
+          en_GB-cori-medium|Cori (English)|en|f
+          LIST
+          echo ']' >> packs/voices.json
+          cat packs/voices.json; ls -la packs
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: voices
+          name: Saaz offline voices
+          body: Free offline voice packs for Saaz (Piper voices, used through sherpa-onnx). Saaz downloads the one you pick.
+          files: packs/*
+          make_latest: false
