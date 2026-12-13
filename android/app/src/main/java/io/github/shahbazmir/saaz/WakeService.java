@@ -43,6 +43,7 @@ public class WakeService extends Service implements RecognitionListener {
     static final Pattern WAKE = Pattern.compile("\\b(saas|sauce|sass|sars|saz|sas|sauz|saj|saaj)\\b");
 
     private static boolean running = false;
+    static WakeService instance;
     private Model model;
     private org.vosk.SpeakerModel spkModel;
     // Voice match: learn the owner's voice from a few "Saaz" samples, then wake only for that voice.
@@ -73,6 +74,7 @@ public class WakeService extends Service implements RecognitionListener {
     public void onCreate() {
         super.onCreate();
         running = true;
+        instance = this;
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CH_LISTEN, "Listening for Saaz", NotificationManager.IMPORTANCE_LOW));
         NotificationChannel wake = new NotificationChannel(CH_WAKE, "Saaz wake up", NotificationManager.IMPORTANCE_HIGH);
@@ -180,6 +182,7 @@ public class WakeService extends Service implements RecognitionListener {
                 }
             }
             if (!"text".equals(key) || !WAKE.matcher(text).find()) return;
+            if (enrollLeft > 0) { enroll(json); return; } // learning the owner's voice: any clear "Saaz" counts
             double best = 0;
             org.json.JSONArray words = new JSONObject(json).optJSONArray("result");
             if (words != null) for (int k = 0; k < words.length(); k++) {
@@ -188,7 +191,6 @@ public class WakeService extends Service implements RecognitionListener {
             }
             if (best < Prefs.wakeConf(this)) { Log.i(TAG, "weak wake ignored: " + text + " " + best); return; }
             if (MainActivity.visible && MainActivity.speakingNow()) return; // Saaz's own voice, not the user
-            if (enrollLeft > 0) { enroll(json); return; }
             if (!voiceOk(json)) return;
             long now = System.currentTimeMillis();
             if (now - lastWake < 3000) return;
@@ -214,6 +216,14 @@ public class WakeService extends Service implements RecognitionListener {
         return na == 0 || nb == 0 ? 0 : d / Math.sqrt(na * nb);
     }
 
+    /** Called from the app: start learning the owner's voice from the next 4 "Saaz". */
+    static void startEnroll(Context c) {
+        enrollLeft = 4;
+        if (!running) { start(c); }
+        WakeService w = instance;
+        if (w != null) { w.enrollSum = null; w.enrollN = 0; if (w.paused) w.doResume(); w.report(w.spkModel == null ? "enroll:loading" : "enroll:4"); }
+    }
+
     private void report(String what) {
         MainActivity m = MainActivity.inst;
         if (m != null) m.js("window.saazVoiceMatch && window.saazVoiceMatch(" + JSONObject.quote(what) + ")");
@@ -221,7 +231,7 @@ public class WakeService extends Service implements RecognitionListener {
 
     private void enroll(String json) {
         double[] v = vec(json);
-        if (v == null) { report("enroll:nomodel"); enrollLeft = 0; return; }
+        if (v == null) { report(spkModel == null ? "enroll:loading" : "enroll:nospk"); return; }
         if (enrollSum == null) enrollSum = new double[v.length];
         double n = 0; for (double x : v) n += x * x; n = Math.sqrt(n);
         for (int i = 0; i < v.length; i++) enrollSum[i] += v[i] / n;
@@ -286,6 +296,7 @@ public class WakeService extends Service implements RecognitionListener {
     @Override
     public void onDestroy() {
         running = false;
+        instance = null;
         handler.removeCallbacksAndMessages(null);
         if (speech != null) { speech.stop(); speech.shutdown(); speech = null; }
         if (model != null) model.close();

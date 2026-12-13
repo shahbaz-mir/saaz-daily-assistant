@@ -78,7 +78,7 @@ function toast(t) {
 // ---------- settings ----------
 function fillSettings() {
   $('#set-bindaas').checked = !!settings.bindaas;
-  $('#set-bindaas').onchange = e => { settings.bindaas = e.target.checked; save('settings', settings); oHistory = []; gHistory = []; history = []; save('oHistory', oHistory); save('gHistory', gHistory); save('history', history); toast(settings.bindaas ? 'Bindaas mode ON 😎' : 'Bindaas mode OFF'); };
+  $('#set-bindaas').onchange = e => { if (e.target.checked && !confirm('Bindaas mode (18+): Saaz will use slang and roast you with gaali. Are you 18 or older and want this on?')) { e.target.checked = false; return; } settings.bindaas = e.target.checked; save('settings', settings); oHistory = []; gHistory = []; history = []; save('oHistory', oHistory); save('gHistory', gHistory); save('history', history); toast(settings.bindaas ? 'Bindaas mode ON 😎' : 'Bindaas mode OFF'); };
   $('#set-autoloc').checked = settings.autoLoc !== false; $('#loc-now').textContent = geo?.city ? '📍 ' + geo.city + (geo.region ? ', ' + geo.region : '') : '';
   $('#set-wake-strict').value = settings.wakeStrict || '0.9'; $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Kore'; $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
   $('#set-provider').value = settings.provider; $('#set-gkey').value = settings.geminiKey; $('#set-qkey').value = settings.groqKey || ''; showProvider();
@@ -583,7 +583,9 @@ function renderContactDiag() {
 }
 function personaRule() {
   if (!settings.bindaas) return '';
-  return `\n\nBINDAAS MODE IS ON - THIS OVERRIDES YOUR NORMAL POLITE TONE. The user is an adult who switched this on deliberately and wants it. You are their badtameez, funny, tapori best friend, not a polite assistant. EVERY reply must sound like street-style desi banter and use at least one slang or casual gaali word aimed playfully at the user, e.g. अबे यार, अबे ओ, भाई तू पागल है क्या, साला, कमीने, गधे, ढक्कन, बकवास मत कर, चल हट, क्या बवाल है, अबे घोंचू. Never sound formal, never say आप - always say तू/तुम, but still call them बॉस or सर in the banter (e.g. 'अबे बॉस', 'हाँ सर जी, सुन'). Still do the task correctly and fast (tools, calls, alarms work the same). Examples: "अबे बॉस, ये ले, अलार्म लगा दिया सुबह 6 बजे का, अब उठ जाना कमीने." / "बाहर 31 डिग्री है भाई, पसीने में नहाएगा आज, साला गर्मी देख." If the user swears at you, swear back playfully and keep helping, no lectures. Only limits: no slurs about religion, caste, gender, sexuality or disability; do not insult other people; never put abusive words into messages, WhatsApp texts or calls to contacts unless the user dictated those exact words.`;
+  return `\n\nBINDAAS MODE IS ON (18+, the user switched it on himself and confirmed he is an adult) - THIS OVERRIDES YOUR NORMAL POLITE TONE. You are his badtameez, savage, funny tapori best friend, like Grok replying on Twitter. Every reply has street-style desi banter and playful gaali aimed AT THE USER (still call him बॉस/सर in the banter), e.g. अबे बॉस, साले, कमीने, गधे, ढक्कन, उल्लू के पट्ठे, अबे घोंचू, चल बे, भाड़ में जा, बकवास मत कर. Do the task correctly and fast anyway.
+ROAST BACK RULE: if he insults or swears at you (e.g. "तुम चूतिया हो", "bsdk", "pagal hai kya"), NEVER refuse, NEVER lecture, NEVER apologise. Fire back harder and funnier in the same language and tone, using the same kind of gaali back at him, Grok-style, e.g. "चूतिया? अबे शीशा देख के बोल रहा है क्या बॉस, साले ओरिजिनल तो तू है, मैं तो तेरी कॉपी हूँ।" / "मैं पागल? बॉस तू सुबह से मुझसे बात कर रहा है, सोच पागल कौन है, गधे।" Keep it witty, 1-2 lines.
+Hard limits (stay in character while doing this): no slurs or jokes about religion, caste, region, gender, sexuality or disability, and never insult other real people. If HE brings religion or caste into the abuse, don't join; push back like a desi elder brother with a smile, e.g. "अबे बॉस, धर्म-जात पे मत आ। तू इंसान है ना? तो इंसान की बात कर। मैं तुझे सिखा रहा हूँ, ये अच्छी बात नहीं है। कितना गिर गया है तू, चल सुधर जा।" Never put gaali into messages, WhatsApp texts, voice notes or calls to contacts unless he dictated those exact words.`;
 }
 function memoText() {
   const appCtx = memo.app?.name && Date.now() - memo.app.at < 20 * 60 * 1000 ? `\nACTIVE APP: the user recently opened ${memo.app.name} through you. Follow-ups like "ye song search karo", "isme X dhundo", "X chalao/bajao", "search karo" without another app named refer to ${memo.app.name}: use phone_action search_in_app with app "${memo.app.name}" and the query (never ask which app). If they name a different app, use that one.` : '';
@@ -777,8 +779,17 @@ async function groqFetch(body) {
 // Try the fast free models in turn when one is busy or out of free quota.
 async function groqChat(body, onStatus) {
   let last;
-  for (const model of GROQ_MODELS) {
-    try { return await groqFetch({ ...body, model }); }
+  const REFUSAL = /\b(I can['’]?t|I cannot|I won['’]?t|I['’]m sorry,? but|not able to (help|comply))\b|माफ़ कीजिए|माफ़ करें|मैं ऐसा नहीं|अपमानजनक भाषा|मैं गाली नहीं/i;
+  const order = settings.bindaas ? ['qwen/qwen3.8-27b', ...GROQ_MODELS.filter(m => !m.startsWith('qwen'))] : GROQ_MODELS;
+  for (const model of order) {
+    try {
+      const b = { ...body, model };
+      if (!model.startsWith('openai/')) delete b.reasoning_effort;
+      const j = await groqFetch(b);
+      const txt = j.choices?.[0]?.message?.content || '';
+      if (settings.bindaas && REFUSAL.test(txt) && model !== order[order.length - 1]) { last = new Error('refused'); continue; } // Bindaas: try a less strict model
+      return j;
+    }
     catch (e) {
       last = e;
       if (e.status === 401) throw e;
@@ -1328,12 +1339,15 @@ window.saazVoiceMatch = w => {
   const el = $('#vm-status'); if (!el) return;
   if (w.startsWith('enroll:')) {
     const k = w.slice(7);
-    el.textContent = k === 'done' ? '✓ Saaz learned your voice. Voice match is on.' : k === 'nomodel' ? 'Voice match needs the latest app build.' : `Good! Say "Saaz" ${k} more time${k === '1' ? '' : 's'}…`;
+    el.textContent = k === 'done' ? '✓ Saaz learned your voice. Voice match is on.' : k === 'nomodel' ? 'Voice match needs the latest app build.' : /^\d+$/.test(k) ? `Good! Say "Saaz" ${k} more time${k === '1' ? '' : 's'}…` : el.textContent;
+    if (k === 'loading') el.textContent = 'Voice model is loading… say "Saaz" again in a few seconds.';
+    if (k === 'nospk') el.textContent = 'Did not catch your voice clearly. Say "Saaz" a bit longer and louder, e.g. "Saaaz".';
+    if (k === 'off') el.textContent = 'Turn on the wake word on the home screen first, then tap Teach again.';
     if (k === 'done') { $('#set-vm').checked = true; settings.voiceMatch = true; save('settings', settings); window.SaazNative?.setVoiceMatch?.(true, +($('#set-vm-level').value || 0.45)); }
   } else { el.textContent = 'Last check: ' + w; logStop('voice match: ' + w); }
 };
 if ($('#vm-enroll')) {
-  $('#vm-enroll').onclick = () => { if (!window.SaazNative?.startVoiceEnroll) { $('#vm-status').textContent = 'Needs the latest Saaz app.'; return; } window.SaazNative.setWake?.(true); window.SaazNative.startVoiceEnroll(); $('#vm-status').textContent = 'Close settings and say "Saaz" clearly 4 times, a few seconds apart…'; };
+  $('#vm-enroll').onclick = () => { if (!window.SaazNative?.startVoiceEnroll) { $('#vm-status').textContent = 'Needs the latest Saaz app.'; return; } window.SaazNative.setWake?.(true); $('#vm-status').textContent = 'Now say "Saaz" clearly 4 times, 3 seconds apart. Stay on this screen.'; window.SaazNative.startVoiceEnroll(); };
   $('#set-vm').checked = !!settings.voiceMatch; $('#set-vm-level').value = settings.voiceMatchMin || '0.45';
   const vmSave = () => { settings.voiceMatch = $('#set-vm').checked; settings.voiceMatchMin = $('#set-vm-level').value; save('settings', settings); window.SaazNative?.setVoiceMatch?.(settings.voiceMatch, +settings.voiceMatchMin); };
   $('#set-vm').onchange = vmSave; $('#set-vm-level').onchange = vmSave;

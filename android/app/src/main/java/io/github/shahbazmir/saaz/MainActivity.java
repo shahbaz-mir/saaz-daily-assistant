@@ -416,7 +416,7 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void stopSpeaking() { runOnUiThread(() -> { if (tts != null) tts.stop(); }); }
         @JavascriptInterface public void openUrl(String url) { openExternal(url); }
-        @JavascriptInterface public void startVoiceEnroll() { WakeService.enrollLeft = 4; }
+        @JavascriptInterface public void startVoiceEnroll() { Prefs.setWakeOn(MainActivity.this, true); WakeService.startEnroll(MainActivity.this); }
         @JavascriptInterface public void setVoiceMatch(boolean on, double min) { Prefs.setVoiceMatch(MainActivity.this, on); Prefs.setVoiceMatchMin(MainActivity.this, min); }
         @JavascriptInterface public boolean voiceEnrolled() { return Prefs.voiceprint(MainActivity.this) != null; }
         @JavascriptInterface public void setWakeStrict(double conf) { Prefs.setWakeConf(MainActivity.this, conf); }
