@@ -758,13 +758,17 @@ async function visionFast(parts, maxTokens = 120) {
 const jpg = (c, q = 0.6) => ({ inline_data: { mime_type: 'image/jpeg', data: c.toDataURL('image/jpeg', q).split(',')[1] } });
 const gText = j => (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim().replace(/^"|"$/g, '');
 // ---- Layer 1, perception: on-device object detector (MediaPipe EfficientDet-Lite0, runs on the phone, no internet) ----
-let objDet = null, objDetLoading = null, objLabels = [], objAt = 0, objMain = '', camTalking = false;
+let objDet = null, objDetLoading = null, objLabels = [], objAt = 0, objMain = '', camTalking = false, objBoxes = [];
+let handDet = null, handAt = 0, hands = { n: 0, move: 0, holding: '', prev: null };
 function loadObjDet() {
   objDetLoading ||= (async () => {
     const u = './vendor/mediapipe/vision_bundle.mjs'; const mp = await import(u); // loaded at runtime, not bundled
     const files = await mp.FilesetResolver.forVisionTasks('./vendor/mediapipe');
     const opts = d => ({ baseOptions: { modelAssetPath: './vendor/mediapipe/efficientdet_lite0.tflite', delegate: d }, runningMode: 'VIDEO', scoreThreshold: 0.45, maxResults: 6 });
     try { objDet = await mp.ObjectDetector.createFromOptions(files, opts('GPU')); } catch { objDet = await mp.ObjectDetector.createFromOptions(files, opts('CPU')); }
+    // Hands: what the hands are doing tells the activity (cooking, typing, writing...) even when no full person is in view.
+    const hopts = d => ({ baseOptions: { modelAssetPath: './vendor/mediapipe/hand_landmarker.task', delegate: d }, runningMode: 'VIDEO', numHands: 2 });
+    mp.HandLandmarker.createFromOptions(files, hopts('GPU')).catch(() => mp.HandLandmarker.createFromOptions(files, hopts('CPU'))).then(h => { handDet = h; }).catch(e => logStop('hand tracker not available: ' + e.message));
     return objDet;
   })().catch(e => { logStop('object detector not available: ' + e.message); objDetLoading = null; return null; });
   return objDetLoading;
@@ -777,8 +781,22 @@ function detectObjects(v) {
     // the focus: biggest box, nearer the middle wins a tie (people only if nothing else is big)
     const vw = v.videoWidth || 1, vh = v.videoHeight || 1, score = d => { const b = d.boundingBox, cx = (b.originX + b.width / 2) / vw - 0.5, cy = (b.originY + b.height / 2) / vh - 0.5; return (b.width * b.height) / (vw * vh) * (1.2 - Math.hypot(cx, cy)) * (d.categories?.[0]?.categoryName === 'person' ? 0.6 : 1); };
     const best = ds.slice().sort((a, b) => score(b) - score(a))[0]; objMain = best ? best.categories?.[0]?.categoryName || '' : '';
+    objBoxes = ds.map(d => ({ l: d.categories?.[0]?.categoryName || '', b: d.boundingBox })).filter(x => x.l && x.l !== 'person');
   } catch {}
+  detectHands(v);
   return objLabels;
+}
+// Hand tracking: how many hands, how much they move, and which object they are on ("holding a cup").
+function detectHands(v) {
+  if (!handDet || Date.now() - handAt < 400) return;
+  try {
+    handAt = Date.now(); const r = handDet.detectForVideo(v, performance.now() + 0.5), lm = r.landmarks || [];
+    const vw = v.videoWidth || 1, vh = v.videoHeight || 1, pts = lm.map(h => h[9] || h[0]); // middle of the palm
+    let move = 0; if (hands.prev && pts.length) move = Math.max(...pts.map(p => Math.min(...hands.prev.map(q => Math.hypot(p.x - q.x, p.y - q.y)))));
+    let holding = '';
+    for (const p of pts) { const x = p.x * vw, y = p.y * vh; const o = objBoxes.find(o => x > o.b.originX - 20 && x < o.b.originX + o.b.width + 20 && y > o.b.originY - 20 && y < o.b.originY + o.b.height + 20); if (o) { holding = o.l; break; } }
+    hands = { n: pts.length, move: pts.length ? move : 0, holding, prev: pts.length ? pts : null };
+  } catch {}
 }
 // ---- Layer 2, events: lib/eye.js decides when something worth saying happened ----
 let eyeState = newEyeState();
@@ -789,7 +807,7 @@ async function noticeScene(known = [], strangers = 0) {
   const labels = detectObjects(v), now = Date.now();
   // Only wait while he is actually talking (clear speech in the last ~1.2s), not because the mic hears a fan or the TV.
   const busy = mode === 'speaking' || mode === 'thinking' || (mode === 'listening' && now - voiceAt < 1200);
-  const ev = eyeDecide(eyeState, { now, move, changed, labels, main: objMain, busy, camTalking: camTalking && mode === 'speaking' });
+  const ev = eyeDecide(eyeState, { now, move, changed, labels, main: hands.holding || objMain, hands: hands.n, handMove: hands.move, busy, camTalking: camTalking && mode === 'speaking' });
   if (ev.interrupt) { stopSpeaking(); camTalking = false; setMode('idle'); } // he moved the camera on: drop the old line, talk about the new thing
   if (!ev.look) return;
   const seenHi = labels.filter(l => l !== 'person').map(hiName);
@@ -802,7 +820,7 @@ async function noticeScene(known = [], strangers = 0) {
   try {
     const f1 = camFrame(v, 448); await new Promise(r => setTimeout(r, 350)); const f2 = camStream ? camFrame(v, 448) : f1; // two frames: Saaz sees the movement
     const who = known.length ? `People recognised on the phone: ${known.join(', ')} (you may call them by name). ` : '';
-    const what = labels.length ? `The on-device detector sees: ${labels.join(', ')}. ` : '';
+    const what = (labels.length ? `The on-device detector sees: ${labels.join(', ')}. ` : '') + (hands.n ? `Hand tracker: ${hands.n} hand(s) in view${hands.move > 0.03 ? ', moving (busy doing something)' : ''}${hands.holding ? ', on/holding the ' + hands.holding : ''}. ` : '');
     const why = { 'new-focus': `The camera just moved its focus to a ${objMain}. Talk ONLY about this new thing in focus (the main object in the middle), not about what was there before.`, 'new-object': `Something new just came in view (${ev.fresh.join(', ')}).`, 'new-view': 'The camera just turned to a new view.', activity: 'Someone is moving / doing something.' }[ev.reason] || '';
     const prompt = `You are the eyes of Saaz, a friendly humanoid robot assistant, looking through a phone camera at your owner's surroundings. These are two frames about 0.35 s apart, so you can see movement. ${why} ${what}${who}${strangers ? 'There are also people you do not know: never guess who they are. ' : ''}
 Talk like a calm, warm person standing nearby, in natural spoken Hinglish (Roman script), ${ev.reason === 'activity' ? '1-2 short sentences, max 22 words' : 'ONE short sentence, max 14 words'}, no lists, no emojis.

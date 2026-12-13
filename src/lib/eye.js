@@ -8,7 +8,7 @@ export const hiName = l => OBJ_HI[l] || l;
 export function newEyeState() { return { seen: new Map(), moveSince: 0, lastLook: -1e12, lastActivity: 0, main: '', mainSince: 0, talkedMain: '' }; }
 /**
  * obs: { now, move (0-255 mean change since last tick), changed (change vs the last view described), labels: [..], main (biggest object in view),
- *        busy (Saaz is thinking or he is speaking), camTalking (Saaz is only chatting about the view: a new focus may cut in) }
+ *        hands (count), handMove (palm movement, 0-1 of the frame), busy (Saaz is thinking or he is speaking), camTalking (Saaz is only chatting about the view: a new focus may cut in) }
  * returns { look, reason: 'new-focus' | 'new-object' | 'new-view' | 'activity' | '', fresh: [labels that just appeared], interrupt }
  */
 export function eyeDecide(st, o) {
@@ -26,6 +26,7 @@ export function eyeDecide(st, o) {
   if (newFocus && since > 1500) reason = 'new-focus';                                 // focus moved to another object: talk about that one now
   else if (fresh.some(l => l !== 'person') && since > 2000) reason = 'new-object';    // a new thing came in view: look at once
   else if (o.changed > 10 && since > 2500) reason = 'new-view';                       // the camera turned to something else
+  else if ((o.handMove || 0) > 0.03 && since > 8000) reason = 'activity';              // hands busy (cooking, typing, writing...) even with no full person in view
   else if (moving && (o.labels || []).includes('person') && since > 8000) reason = 'activity'; // someone is busy doing something
   else if (moving && since > 12000) reason = 'activity';
   if (reason) { st.lastLook = now; if (main) st.talkedMain = main; if (reason === 'activity') st.lastActivity = now; }
