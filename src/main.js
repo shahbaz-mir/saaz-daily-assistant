@@ -564,8 +564,8 @@ const tools = [
     input_schema: { type: 'object', properties: { app: { type: 'string' } }, required: [], additionalProperties: false } },
   { name: 'memory', description: "Saaz's long-term memory on the phone. action save: remember a fact the user tells you (where he kept something, a number, a password hint he chooses to share, a birthday...). kind 'birthday' with date MM-DD and name sets a yearly birthday reminder. action find: get everything remembered (then answer from it). action delete: forget an item by id.", strict: true,
     input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['save', 'find', 'delete'] }, text: { type: 'string' }, kind: { type: 'string', enum: ['note', 'birthday'] }, name: { type: 'string' }, date: { type: 'string' }, id: { type: 'string' } }, required: ['action', 'text', 'kind', 'name', 'date', 'id'], additionalProperties: false } },
-  { name: 'camera', description: "Saaz's eyes (phone camera). action look: open the camera (if not open) and describe what is in front of it or answer question about it (also says the names of people he taught Saaz). action remember_face: save the face now in front of the camera under name (only when the user says who it is, e.g. 'ye mera dost Javed hai'). action close: close the camera. action quiet: stop Saaz's own comments about what it sees; action talk: turn them back on. Faces are stored only on the phone.", strict: true,
-    input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['look', 'remember_face', 'close', 'quiet', 'talk'] }, question: { type: 'string' }, name: { type: 'string' } }, required: ['action', 'question', 'name'], additionalProperties: false } },
+  { name: 'camera', description: "Saaz's eyes (phone camera). action look: open the camera (if not open) and describe what is in front of it or answer question about it (also says the names of people he taught Saaz). action remember_face: save the face now in front of the camera (or the new face Saaz just asked about) under name (only when the user says who it is, e.g. 'ye mera dost Javed hai', or just 'Arman' after Saaz asked the name); about = how this person is related to the owner, written in third person about the owner as 'malik' (e.g. 'malik ke dost hain', 'malik ke saath rehte hain'), or '' if he did not say. action close: close the camera. action quiet: stop Saaz's own comments about what it sees; action talk: turn them back on. Faces are stored only on the phone.", strict: true,
+    input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['look', 'remember_face', 'close', 'quiet', 'talk'] }, question: { type: 'string' }, name: { type: 'string' }, about: { type: 'string' } }, required: ['action', 'question', 'name', 'about'], additionalProperties: false } },
   { name: 'driving_mode', description: 'Turn driving mode on or off. When on, Saaz reads new WhatsApp/SMS messages and incoming callers aloud, even in the background, so the user can reply or answer by voice.', strict: true,
     input_schema: { type: 'object', properties: { on: { type: 'boolean' } }, required: ['on'], additionalProperties: false } },
   { name: 'expenses', description: "How much the user spent, from bank / UPI debit SMS on the phone (stays on the phone). period: 'today', 'week', 'month' (this calendar month) or 'last_month'.", strict: true,
@@ -619,7 +619,7 @@ let captureWait = null;
 window.saazCaptured = t => { const f = captureWait; captureWait = null; f?.(t); };
 // ---------- camera: "Saaz, dekho" and known faces (on the phone only) ----------
 let faces = load('faces', []); // {id, name, desc: number[128][], at}
-let faceApi = null, camStream = null, camWanted = false;
+let faceApi = null, camStream = null, camWanted = false, pendingFace = null; // pendingFace: the new face Saaz just asked about
 async function loadFaceApi() {
   if (faceApi) return faceApi;
   const u = './vendor/face-api.esm.js';
@@ -648,7 +648,8 @@ async function openCam() {
   v.srcObject = camStream; await v.play().catch(() => {});
   await new Promise(res => { if (v.readyState >= 2) res(); else v.onloadeddata = res; setTimeout(res, 2500); });
   await new Promise(res => setTimeout(res, 600)); // let exposure settle
-  loadFaceApi().then(startFaceLoop).catch(() => {}); // face models load, then known people are greeted automatically
+  if (!faceApi) toast('Chehra pehchanne ka model load ho raha hai…');
+  loadFaceApi().then(async fa => { try { const c = document.createElement('canvas'); c.width = c.height = 64; await fa.detectAllFaces(c, new fa.TinyFaceDetectorOptions({ inputSize: 160 })).withFaceLandmarks(true).withFaceDescriptors(); } catch {} startFaceLoop(); }).catch(() => {}); // warm up once so the first face is instant; face models load, then known people are greeted automatically
   return v;
 }
 // Scene change: a tiny 16x12 grey picture; when it changes a lot and then holds still, Saaz takes a look.
@@ -682,23 +683,24 @@ function startFaceLoop() {
     if (mode === 'speaking' || mode === 'thinking') return;
     busyF = true;
     try {
-      const found = await facesIn(camFrame($('#cam-video')));
+      const found = await facesIn(camFrame($('#cam-video'), 416), 320);
       const names = [...new Set(found.map(d => whoIs(d.descriptor)?.name).filter(Boolean))];
       const fresh = names.filter(n => Date.now() - (greeted[n] || 0) > 10 * 60 * 1000);
       $('#cam-status').textContent = names.length ? '🙂 ' + names.join(', ') : found.length ? 'Naya chehra' : '';
       if (fresh.length) {
         fresh.forEach(n => greeted[n] = Date.now());
-        const line = fresh.length === 1 ? `Arre ${fresh[0]}! Kaise ho? Bade acche lag rahe ho aaj.` : `Arre ${fresh.join(' aur ')}! Kaise ho aap log?`;
+        const ab = n => faces.find(x => x.name === n)?.about;
+        const line = fresh.length === 1 ? (ab(fresh[0]) ? `Arre, ye to ${fresh[0]} hain, jo ${ab(fresh[0])}! Kaise ho ${fresh[0]}?` : `Arre ${fresh[0]}! Kaise ho? Bade acche lag rahe ho aaj.`) : `Arre ${fresh.join(' aur ')}! Kaise ho aap log?`;
         camSay(line); lastComment = Date.now();
       } else if (found.length && !names.length) {
         unknownSince ||= Date.now();
-        if (!newFaceAsked && Date.now() - unknownSince > 3000 && mode !== 'listening') {
-          newFaceAsked = true; lastComment = Date.now(); camSay('Koi naya chehra hai, boss. Naam batao to yaad rakh lunga.');
+        if (!newFaceAsked && Date.now() - unknownSince > 700) {
+          newFaceAsked = true; lastComment = Date.now(); const big = found.slice().sort((a, b) => b.detection.box.area - a.detection.box.area)[0]; pendingFace = { desc: Array.from(big.descriptor), at: Date.now() }; camSay('Boss, ye kaun hai? Iska naam kya hai? Bata do, yaad rakh lunga.');
         }
-      } else { unknownSince = 0; if (!found.length) noticeScene().catch(() => {}); }
+      } else { if (!found.length && unknownSince && Date.now() - unknownSince > 5000) newFaceAsked = false; /* the next new person gets asked too */ if (!found.length) unknownSince = 0; if (!found.length) noticeScene().catch(() => {}); }
     } catch {}
     busyF = false;
-  }, 600);
+  }, 250);
 }
 function closeCam() { clearInterval(faceLoop); camStream?.getTracks().forEach(t => t.stop()); camStream = null; camFrozen = false; const fz = $('#cam-freeze'); if (fz) fz.hidden = true; $('#cam')?.classList.remove('show'); window.SaazNative?.setCamOpen?.(false); }
 // While Saaz thinks and talks, the camera freezes on the picture he pointed at and the live camera stops.
@@ -718,14 +720,14 @@ function camUnfreeze() {
 }
 // While the camera is open, just talk: no wake word needed.
 function camListen() { if ((!camStream && !camFrozen) || mode === 'speaking' || mode === 'thinking' || mode === 'listening') return; inConversation = true; followTries = 0; listenCommand(true); }
-function camFrame(v) {
-  const c = document.createElement('canvas'), k = Math.min(1, (netSlow() ? 480 : 768) / (v.videoWidth || 768));
+function camFrame(v, w) {
+  const c = document.createElement('canvas'), k = Math.min(1, (w || (netSlow() ? 480 : 768)) / (v.videoWidth || 768));
   c.width = Math.round((v.videoWidth || 640) * k); c.height = Math.round((v.videoHeight || 480) * k);
   c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); return c;
 }
-async function facesIn(canvas) {
+async function facesIn(canvas, size = 416) {
   const fa = await loadFaceApi();
-  return fa.detectAllFaces(canvas, new fa.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.5 })).withFaceLandmarks(true).withFaceDescriptors();
+  return fa.detectAllFaces(canvas, new fa.TinyFaceDetectorOptions({ inputSize: size, scoreThreshold: 0.45 })).withFaceLandmarks(true).withFaceDescriptors();
 }
 const fdist = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) { const d = a[i] - b[i]; s += d * d; } return Math.sqrt(s); };
 function whoIs(desc) {
@@ -745,7 +747,7 @@ function renderFaces() {
     row.append(b); box.append(row);
   }
 }
-async function cameraTool({ action, question = '', name = '' }) {
+async function cameraTool({ action, question = '', name = '', about = '' }) {
   if (action === 'close') { closeCam(); return { ok: true }; }
   if (action === 'quiet' || action === 'talk') { settings.camTalk = action === 'talk'; save('settings', settings); return { ok: true, comments: settings.camTalk ? 'on' : 'off' }; }
   const v = camFrozen ? null : await openCam(); $('#cam').classList.add('show'); $('#cam-status').textContent = action === 'remember_face' ? 'Chehra yaad kar raha hoon…' : 'Dekh raha hoon…';
@@ -754,13 +756,15 @@ async function cameraTool({ action, question = '', name = '' }) {
   try { found = await facesIn(frame); } catch (e) { if (action === 'remember_face') throw new Error('Face models could not load (' + e.message + '). Check internet once.'); }
   if (action === 'remember_face') {
     name = name.trim(); if (!name) throw new Error('Ask the user what this person is called.');
+    const pend = pendingFace && Date.now() - pendingFace.at < 180000 ? pendingFace : null; pendingFace = null;
+    if (!found.length && pend) found = [{ descriptor: Float32Array.from(pend.desc), detection: { box: { area: 1 } } }];
     if (!found.length) { $('#cam-status').textContent = 'Koi chehra nahi dikha'; return { saved: false, note: 'No face in view. Ask him to point the camera at the face, close and well lit.' }; }
     const big = found.sort((a, b) => b.detection.box.area - a.detection.box.area)[0];
-    const descs = [Array.from(big.descriptor)];
+    const descs = [Array.from(big.descriptor)]; if (pend && fdist(pend.desc, big.descriptor) > 0.01 && fdist(pend.desc, big.descriptor) < 0.6) descs.push(pend.desc);
     for (let i = 0; i < 2; i++) { await new Promise(r => setTimeout(r, 350)); if (!v) break; try { const more = await facesIn(camFrame(v)); const m = more.sort((a, b) => b.detection.box.area - a.detection.box.area)[0]; if (m && fdist(m.descriptor, big.descriptor) < 0.6) descs.push(Array.from(m.descriptor)); } catch {} }
     let f = faces.find(x => x.name.toLowerCase() === name.toLowerCase());
     if (!f) { f = { id: uid(), name, desc: [], at: Date.now() }; faces.push(f); }
-    f.desc = [...f.desc, ...descs].slice(-12); f.at = Date.now(); save('faces', faces); renderFaces();
+    f.desc = [...f.desc, ...descs].slice(-12); f.at = Date.now(); if (about.trim()) f.about = about.trim(); greeted[name] = Date.now(); save('faces', faces); renderFaces();
     $('#cam-status').textContent = '✓ ' + name + ' yaad ho gaya';
     return { saved: true, name, note: `Saved ${name}'s face on the phone only. Greet ${name} warmly by name in one friendly line (e.g. 'Hi ${name}, kaise ho? Bade acche lag rahe ho!'). Next time Saaz will recognise ${name}.` };
   }
@@ -1270,7 +1274,7 @@ FRIEND ROAST RULE: if he asks you to abuse, roast or give gaali to a friend or s
 ROAST SOMEONE NEXT TO HIM (make it a mini stand-up for the people around, funny and kas ke but never hurtful): if he says "isse/usse kuch bolo", "isko suna do", "ise kuch bol", "isko bata", meaning a person sitting with him, reply "ठीक है बॉस, इसका नाम क्या है?" (this counts as his confirmation). When he (or the person) says the name, roast that person out loud, by name, kas ke: 2-4 savage, funny Bhojpuri-style lines (बकलोल, ढक्कन, घोंचू, नमूना, उल्लू के पट्ठे; stronger gaali only if he used it himself), about looks-free silly stuff like being lazy, broke, late, single, a bad dancer, phone addict. Same hard limits: no religion, caste, region, gender, sexuality, disability, body shaming, maa-behen or sexual gaali, no threats.`;
 }
 function memoText() {
-  const camCtx = (camStream || camFrozen) ? '\nCAMERA IS OPEN: the user is showing you things through the camera. Follow-ups like "aur kya dikh raha hai", "ye kaun hai", "iska colour kya hai", "ye kaisa hai" are about what is in front of the camera: call camera look again with his question (the view may have changed). "ye mera dost X hai" = camera remember_face. Keep the conversation going; after answering, wait for his next question.' : '';
+  const camCtx = (camStream || camFrozen) ? '\nCAMERA IS OPEN: the user is showing you things through the camera. Follow-ups like "aur kya dikh raha hai", "ye kaun hai", "iska colour kya hai", "ye kaisa hai" are about what is in front of the camera: call camera look again with his question (the view may have changed). "ye mera dost X hai" = camera remember_face.' + (pendingFace && Date.now() - pendingFace.at < 180000 ? ' Saaz JUST ASKED the owner the name of a new face: his answer (even just a name like "Arman", or "ye Arman hai, mere saath rehta hai") = camera remember_face with name and about (relation, said about the owner as "malik", e.g. "malik ke saath rehte hain").' : '') + ' Keep the conversation going; after answering, wait for his next question.' : '';
   return camCtx + memoText0();
 }
 function memoText0() {
