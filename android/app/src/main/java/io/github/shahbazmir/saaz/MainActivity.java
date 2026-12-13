@@ -163,6 +163,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         visible = true;
+        showPill(false);
         if (pageReady) js("window.saazPermsChanged && window.saazPermsChanged(); window.saazResume && window.saazResume()");
         if (Prefs.wakeOn(this) && hasMic()) WakeService.start(this);
     }
@@ -180,6 +181,32 @@ public class MainActivity extends Activity {
         if (recognizer != null) recognizer.destroy();
         if (tts != null) tts.shutdown();
         super.onDestroy();
+    }
+
+    // Small "Saaz is listening" pill shown over other apps during follow-up listening.
+    android.widget.TextView pill;
+    void showPill(boolean on) {
+        runOnUiThread(() -> {
+            try {
+                android.view.WindowManager wm = getSystemService(android.view.WindowManager.class);
+                if (!on) { if (pill != null) { wm.removeView(pill); pill = null; } return; }
+                if (pill != null || visible || !Settings.canDrawOverlays(this)) return;
+                pill = new android.widget.TextView(this);
+                pill.setText("🎙  Saaz sun raha hai…  (tap = stop)");
+                pill.setTextColor(0xFFFFFFFF); pill.setTextSize(15);
+                pill.setPadding(40, 22, 40, 22);
+                android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xEE38BDF8, 0xEEA78BFA});
+                bg.setCornerRadius(80); pill.setBackground(bg);
+                pill.setOnClickListener(v -> { js("window.saazStop && window.saazStop('final')"); showPill(false); });
+                android.view.WindowManager.LayoutParams lp = new android.view.WindowManager.LayoutParams(
+                        android.view.WindowManager.LayoutParams.WRAP_CONTENT, android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+                        android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                        android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, android.graphics.PixelFormat.TRANSLUCENT);
+                lp.gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL; lp.y = 120;
+                wm.addView(pill, lp);
+            } catch (Exception ignored) { pill = null; }
+        });
     }
 
     void js(String code) { runOnUiThread(() -> web.evaluateJavascript(code, null)); }
@@ -267,6 +294,7 @@ public class MainActivity extends Activity {
             if (recognizer != null) { try { recognizer.cancel(); recognizer.destroy(); } catch (Exception ignored) {} recognizer = null; }
             if (!SpeechRecognizer.isRecognitionAvailable(this)) { toast("Speech recognition is not available. Install/enable the Google app."); js("window.saazNativeEnd && window.saazNativeEnd('unavailable')"); return; }
             recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            showPill(true);
             recognizer.setRecognitionListener(new RecognitionListener() {
                 boolean done = false;
                 @Override public void onReadyForSpeech(Bundle b) {}
@@ -281,7 +309,7 @@ public class MainActivity extends Activity {
                 @Override public void onEndOfSpeech() {}
                 @Override public void onEvent(int t, Bundle b) {}
                 @Override public void onError(int error) {
-                    if (done) return; done = true;
+                    if (done) return; done = true; showPill(false);
                     js("window.saazNativeEnd && window.saazNativeEnd(" + q("error-" + error) + ")");
                 }
                 @Override public void onPartialResults(Bundle b) {
@@ -289,7 +317,7 @@ public class MainActivity extends Activity {
                     if (r != null && !r.isEmpty()) js("window.saazNativePartial && window.saazNativePartial(" + q(r.get(0)) + ")");
                 }
                 @Override public void onResults(Bundle b) {
-                    if (done) return; done = true;
+                    if (done) return; done = true; showPill(false);
                     ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     String text = (r != null && !r.isEmpty()) ? r.get(0) : "";
                     if (text.isEmpty()) js("window.saazNativeEnd && window.saazNativeEnd('empty')");
@@ -338,7 +366,7 @@ public class MainActivity extends Activity {
     class Bridge {
         @JavascriptInterface public boolean isApp() { return true; }
         @JavascriptInterface public void listen(String lang) { startListening(lang); }
-        @JavascriptInterface public void stopListening() { runOnUiThread(() -> { if (recognizer != null) recognizer.cancel(); }); }
+        @JavascriptInterface public void stopListening() { showPill(false); runOnUiThread(() -> { if (recognizer != null) recognizer.cancel(); }); }
         @JavascriptInterface public void speak(String text, String lang) {
             runOnUiThread(() -> {
                 if (!ttsReady) { js("window.saazNativeSpoken && window.saazNativeSpoken()"); return; }

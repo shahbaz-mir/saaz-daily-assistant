@@ -287,7 +287,9 @@ function appSearchUrl(app, q) {
   if (/wiki/.test(n)) return 'https://en.wikipedia.org/w/index.php?search=' + e;
   return 'https://www.google.com/search?q=' + e + (/chrome|google|browser|गूगल|क्रोम/.test(n) ? '' : '+' + encodeURIComponent(app));
 }
+let followAfter = false;
 function phoneAction(a) {
+  followAfter = ['open_app', 'search_in_app', 'whatsapp', 'navigate', 'search_google', 'open_url', 'show_alarms'].includes(a.action);
   const enc = encodeURIComponent;
   let url, label;
   switch (a.action) {
@@ -953,11 +955,12 @@ function stopRec() { if (rec) { rec.onend = null; rec.onresult = null; try { rec
 // Listen for one command, then answer it.
 window.saazNativePartial = t => ($('#v-heard').textContent = '“' + t + '”');
 window.saazNativeResult = t => { clearTimeout(listenWatch); followTries = 0; if (mode === 'listening') voiceAsk(t); };
-let followTries = 0;
+let followTries = 0, appFollow = false;
 window.saazNativeEnd = () => {
   clearTimeout(listenWatch);
   if (mode !== 'listening') return;
-  if (inConversation && followTries < 1) { followTries++; listenCommand(true); return; } // stay in the conversation a bit longer
+  if (inConversation && followTries < (appFollow ? 2 : 1)) { followTries++; listenCommand(true); return; } // stay in the conversation a bit longer (until silence)
+  logStop('follow-up ended after silence');
   inConversation = false; backToIdle();
 };
 window.saazNativeToast = t => ($('#v-status').textContent = t);
@@ -1032,7 +1035,10 @@ async function voiceAsk(text) {
   NATIVE?.idle(); // listen for "stop" or "Saaz" while talking
   speak(reply, () => {
     if (mode !== 'speaking') return;
-    if (opened) { inConversation = false; backToIdle(); } else { inConversation = true; followTries = 0; listenCommand(true); } // follow-up, like Alexa
+    if (opened && !followAfter) { inConversation = false; backToIdle(); return; } // music/calls: stop listening so the mic doesn't hear them
+    // Keep the conversation going without the wake word (also while the opened app is on screen) until "stop" or silence.
+    inConversation = true; followTries = 0; appFollow = !!opened;
+    opened ? setTimeout(() => { if (inConversation && mode !== 'listening' && mode !== 'thinking') listenCommand(true); }, 1500) : listenCommand(true);
   });
 }
 
