@@ -323,7 +323,9 @@ public class MainActivity extends Activity {
     void toast(String t) { js("window.saazNativeToast && window.saazNativeToast(" + q(t) + ")"); }
 
     /** Open WhatsApp directly (chat with a number and/or a ready message), not via the browser. */
-    void openWhatsApp(Uri u) {
+    void openWhatsApp(Uri u) { openWhatsApp(u, false, null); }
+
+    void openWhatsApp(Uri u, boolean verified, String contactName) {
         String phone = "wa.me".equals(u.getHost()) ? u.getPath().replace("/", "") : u.getQueryParameter("phone");
         String text = u.getQueryParameter("text");
         for (String pkg : new String[]{"com.whatsapp", "com.whatsapp.w4b"}) {
@@ -340,9 +342,11 @@ public class MainActivity extends Activity {
                 }
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(i);
+                if (verified) SaazAccess.armSend(pkg, phone, contactName, text);
                 return;
             } catch (Exception ignored) {}
         }
+        if (verified) SaazAccess.report(false, "could not open WhatsApp");
         toast("WhatsApp is not installed.");
     }
 
@@ -632,7 +636,7 @@ public class MainActivity extends Activity {
         /** Android lets no app cancel a Clock timer that is still counting: a ringing one can be dismissed, otherwise open the Clock's timers. */
         @JavascriptInterface public String stopClockTimer(boolean ringing) {
             if (ringing && Build.VERSION.SDK_INT >= 28) {
-                try { startActivity(new Intent(android.provider.AlarmClock.ACTION_DISMISS_TIMER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return "dismissed"; } catch (Exception ignored) {}
+                try { startActivity(new Intent(android.provider.AlarmClock.ACTION_DISMISS_TIMER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return "requested"; } catch (Exception ignored) {}
             }
             try { startActivity(new Intent(android.provider.AlarmClock.ACTION_SHOW_TIMERS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return "opened"; } catch (Exception e) { return "none"; }
         }
@@ -716,17 +720,23 @@ public class MainActivity extends Activity {
             });
         }
         // ---- contacts & calls ----
-        /** Open the WhatsApp chat with the text typed in, and let the accessibility helper press Send. */
-        @JavascriptInterface public boolean whatsappSend(String phone, String text) {
-            if (!SaazAccess.enabled(MainActivity.this)) return false;
-            SaazAccess.armSend(false, text);
-            openExternal("https://wa.me/" + phone.replaceAll("[^0-9]", "") + "?text=" + Uri.encode(text));
+        /** Only arm a text send on builds that can verify both the chat and the approved draft. */
+        @JavascriptInterface public boolean whatsappSendVerified(String phone, String text) {
+            if (!SaazAccess.enabled(MainActivity.this) || phone == null || !phone.matches("[0-9]{7,15}")
+                    || text == null || text.trim().isEmpty()) return false;
+            String name = Contacts.uniqueName(MainActivity.this, phone);
+            Uri uri = Uri.parse("https://wa.me/" + phone + "?text=" + Uri.encode(text));
+            runOnUiThread(() -> openWhatsApp(uri, true, name));
             return true;
         }
+        @JavascriptInterface public void cancelSend() { runOnUiThread(SaazAccess::cancelSend); }
         @JavascriptInterface public String answerCall() { return Calls.answer(MainActivity.this); }
         @JavascriptInterface public String declineCall() { return Calls.decline(MainActivity.this); }
-        @JavascriptInterface public boolean callRinging() { return Calls.phoneRinging(MainActivity.this); }
-        /** Make a voice note in Saaz's voice and share it to the WhatsApp chat (auto-send if the helper is on). */
+        @JavascriptInterface public boolean callRinging() { return Calls.anyRinging(MainActivity.this); }
+        /** Audio previews need a final tap because the share dialog does not identify the file reliably. */
+        @JavascriptInterface public void shareVoiceNote(String phone, String text, String lang, String voice) {
+            voiceNote(phone, text, lang, voice);
+        }
         @JavascriptInterface public void voiceNote(String phone, String text, String lang, String voice) {
             VoiceNote.send(MainActivity.this, phone, text, lang, voice, st -> js("window.saazVoiceNote && window.saazVoiceNote(" + JSONObject.quote(st) + ")"));
         }

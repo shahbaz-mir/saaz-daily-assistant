@@ -228,30 +228,38 @@ public class NotifService extends NotificationListenerService {
     }
 
     /** A call notification (WhatsApp, phone…) with an Answer button is showing: something is ringing. */
-    static boolean callRinging() {
-        NotifService me = instance; if (me == null) return false;
-        try { for (StatusBarNotification s : me.getActiveNotifications()) {
-            Notification n = s.getNotification();
-            if (!Notification.CATEGORY_CALL.equals(n.category) || n.actions == null) continue;
-            for (Notification.Action a : n.actions) if (a.title != null && a.title.toString().matches("(?i).*(answer|accept|pick up|उठा|जवाब|स्वीकार).*")) return true;
-        } } catch (Exception ignored) {}
-        return false;
+    private static final String ANSWER = "(?iu)^(answer|accept|pick up|उठा|जवाब|स्वीकार|ریسیو).*";
+    private static final String DECLINE = "(?iu)^(decline|reject|मना|अस्वीकार|काटें).*";
+
+    private static Notification.Action callButton(Notification n, String regex) {
+        if (!Notification.CATEGORY_CALL.equals(n.category) || n.actions == null) return null;
+        for (Notification.Action a : n.actions) {
+            if (a.title != null && a.actionIntent != null && a.title.toString().trim().matches(regex)) return a;
+        }
+        return null;
     }
 
-    /** Press a button (like "Answer") on the newest notification that has one whose title matches. */
-    static String pressAction(Context c, String regex) {
-        ArrayList<StatusBarNotification> items;
-        synchronized (recent) { items = new ArrayList<>(recent.values()); }
+    // A cached notification may be stale or belong to a completely unrelated app.
+    private static Notification ringingCall() {
         NotifService me = instance;
-        try { if (me != null) for (StatusBarNotification s : me.getActiveNotifications()) { if (!items.contains(s)) items.add(s); } } catch (Exception ignored) {}
-        for (int i = items.size() - 1; i >= 0; i--) {
-            Notification n = items.get(i).getNotification();
-            if (n.actions == null) continue;
-            for (Notification.Action a : n.actions) {
-                if (a.title != null && a.title.toString().matches(regex) && a.actionIntent != null) {
-                    try { a.actionIntent.send(); return "ok"; } catch (Exception ignored) {}
-                }
+        if (me == null) return null;
+        try {
+            for (StatusBarNotification s : me.getActiveNotifications()) {
+                Notification n = s.getNotification();
+                if (callButton(n, ANSWER) != null) return n;
             }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    static boolean callRinging() { return ringingCall() != null; }
+
+    static String pressCallAction(boolean answer) {
+        Notification n = ringingCall();
+        if (n == null) return "none";
+        Notification.Action action = callButton(n, answer ? ANSWER : DECLINE);
+        if (action != null) {
+            try { action.actionIntent.send(); return "ok"; } catch (Exception ignored) {}
         }
         return "none";
     }

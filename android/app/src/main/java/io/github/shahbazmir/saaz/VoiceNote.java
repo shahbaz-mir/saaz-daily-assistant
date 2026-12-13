@@ -123,7 +123,7 @@ final class VoiceNote {
                 Intent i = new Intent(Intent.ACTION_SEND).setType("audio/mp4").putExtra(Intent.EXTRA_STREAM, uri)
                         .putExtra("jid", digits + "@s.whatsapp.net").setPackage(pkg)
                         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                SaazAccess.armSend(true);
+                // A generic share-dialog button cannot verify the recipient or audio. Leave Send to the user.
                 c.startActivity(i);
                 return;
             } catch (Exception ignored) {}

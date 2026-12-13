@@ -53,13 +53,18 @@ Install the app to your home screen (Chrome ⋮ → *Install app*), then say "He
 
 Note: web apps can't listen when the phone is locked or the app is closed. The wake word works while Saaz is open on screen.
 
+## Message approval on Android
+
+Saaz previews one recipient, channel and message at a time. A clear yes on the next turn approves that draft once. Stop, another request or three minutes without approval clears it. WhatsApp text auto-send requires the updated Android app and a matching chat and draft. Check WhatsApp before retrying an unconfirmed send. For voice notes, check the chat and tap Send in WhatsApp.
+
 ## Code structure (for developers)
 | Path | What it does |
 |---|---|
 | `src/main.js` | App wiring: UI, voice loop (wake → listen → think → speak → follow-up), AI tool calls |
 | `src/lib/intents.js` | Fast on-phone intents with no AI call: timers/alarms, "X kholo", "call uthao", yes/no/stop |
 | `src/lib/expenses.js` | Bank/UPI SMS → spend entry parser |
-| `test/*.test.mjs` | Unit tests for `src/lib` (`npm test`) |
+| `src/lib/drafts.js` | Creates the single-use message preview for local approval |
+| `test/*.test.mjs` | Parser and app tests with simulated phone and AI responses (`npm test`) |
 | `android/` | Native app: `WakeService` (offline wake word, barge-in, call-ringing listener), `MainActivity` (WebView bridge `window.SaazNative`), `NotifService`, `SaazAccess`, `SaazTile` |
 | `sw.js` | Offline cache; bump `CACHE` on every release |
 

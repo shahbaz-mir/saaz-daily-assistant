@@ -44,7 +44,7 @@ public class WakeService extends Service implements RecognitionListener {
     // Words the small Indian-English model knows that "Saaz" is usually heard as.
     static final String GRAMMAR = "[\"saas\", \"sauce\", \"sass\", \"sars\", \"saz\", \"sas\", \"sauz\", \"saj\", \"saaj\", \"hey\", \"stop\", \"cancel\", \"enough\", \"quiet\", \"answer\", \"pick\", \"up\", \"receive\", \"call\", \"[unk]\"]";
     static final Pattern STOP = Pattern.compile("\\b(stop|cancel|enough|quiet)\\b");
-    static final Pattern ANSWER = Pattern.compile("\\b(answer|pick up|receive)\\b");
+
     static final Pattern WAKE = Pattern.compile("\\b(saas|sauce|sass|sars|saz|sas|sauz|saj|saaj)\\b");
 
     private static boolean running = false;
@@ -153,19 +153,27 @@ public class WakeService extends Service implements RecognitionListener {
     // Same rules as src/lib/intents.js quickCall (unit-tested there): any negation does nothing, and a bare verb
     // only counts when it is the whole command, so "call mat uthana" or "pick up the groceries" never touch the call.
     static final String CALLW = "(?:call|कॉल|phone|फ़ोन|फोन)";
-    static final String ANS = "(?:utha(?:o|a|\\s*lo|\\s*do)?|उठा(?:ओ|\\s*लो|\\s*दो)?|receive|recieve|रिसीव|answer|आंसर|pick(?:\\s*up)?|accept)";
+    static final String ANS = "(?:utha(?:o|a|\\s*lo|\\s*do)?|उठा(?:ओ|\\s*लो|\\s*दो)?|receive|recieve|रिसीव|answer|आंसर|pick\\s*up|accept)";
     static final String DEC = "(?:kaat(?:o|\\s*do)?|kato|काट(?:ो|\\s*दो)?|cut|कट|reject|रिजेक्ट|decline)";
-    static final String TAIL = "(?:\\s*(?:karo|kar\\s*do|kar\\s*lo|lo|do|please|it|करो|कर\\s*दो|लो|दो))?[\\s.!।]*$";
-    static final Pattern RING_YES = Pattern.compile("(?iu)" + CALLW + "\\s*(?:ko\\s*|को\\s*)?" + ANS + "|" + ANS + "\\s*(?:kar(?:o|\\s*do)?\\s*)?(?:the\\s*|this\\s*)?" + CALLW + "|^(?:saaz[\\s,]*)?(?:haan?\\s*|हाँ\\s*)?" + ANS + TAIL);
-    static final Pattern RING_NO = Pattern.compile("(?iu)" + CALLW + "\\s*(?:ko\\s*|को\\s*)?" + DEC + "|" + DEC + "\\s*(?:kar(?:o|\\s*do)?\\s*)?(?:the\\s*|this\\s*)?" + CALLW + "|^(?:saaz[\\s,]*)?" + DEC + TAIL);
+    static Pattern ringPhrase(String verb) {
+        return Pattern.compile("(?iu)^(?:(?:hey )?(?:saaz|साज़|साज) )?(?:please |haan |हाँ )?"
+                + "(?:" + CALLW + " (?:(?:ko|को) )?" + verb + "|" + verb + "(?: (?:the |this )?" + CALLW + ")?)"
+                + "(?: (?:karo|kar do|kar lo|lo|do|it|करो|कर दो|लो|दो))?(?: please)?$");
+    }
+    static final Pattern RING_YES = ringPhrase(ANS);
+    static final Pattern RING_NO = ringPhrase(DEC);
     static final Pattern RING_NEG = Pattern.compile("(?iu)(?<![a-z])(mat|matt|na|nahi|nahin|nhi|nai|don'?t|dont|do\\s+not|not|never|no)(?![a-z])|मत|नहीं|नही|(?:^|\\s)ना(?=\\s|$|[.!।])");
-    static String softNa(String t) { return t.trim().replaceAll("(?iu)[\\s,]+(?:na|naa|ना)[\\s.!।]*$", ""); }
+    static String softNa(String raw) {
+        return java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFC)
+                .replace('’', '\'').replace('‘', '\'').trim().replaceAll("[.!।]+$", "")
+                .replaceAll("[,\\s]+", " ").trim().replaceAll("(?iu) (?:na|naa|ना)$", "");
+    }
     /** "answer", "decline" or "" for one final transcript heard while a call rings. */
     static String ringCommand(String raw) {
         String t = softNa(raw == null ? "" : raw);
-        if (t.isEmpty() || t.length() >= 40 || RING_NEG.matcher(t).find()) return "";
-        if (RING_NO.matcher(t).find()) return "decline";
-        if (RING_YES.matcher(t).find()) return "answer";
+        if (t.isEmpty() || RING_NEG.matcher(t).find()) return "";
+        if (RING_NO.matcher(t).matches()) return "decline";
+        if (RING_YES.matcher(t).matches()) return "answer";
         return "";
     }
     private SpeechRecognizer ringSr = null; private boolean ringing = false;
@@ -181,7 +189,7 @@ public class WakeService extends Service implements RecognitionListener {
                 public void onError(int e) { handler.postDelayed(WakeService.this::ringListen, 400); }
                 private boolean done = false;
                 private boolean handle(android.os.Bundle b) {
-                    if (done) return true;
+                    if (done || !ringing || !Calls.anyRinging(WakeService.this)) return true;
                     ArrayList<String> r = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     if (r == null || r.isEmpty()) return false;
                     // If any guess carries a "mat / nahi / don't", do nothing at all.
@@ -283,13 +291,7 @@ public class WakeService extends Service implements RecognitionListener {
             }
             if (STOP.matcher(text).find() && MainActivity.visible) return;
             // Wake only on a finished phrase where "Saaz" was heard with high confidence (stops random activations).
-            // "Saaz, answer" / "pick up" while a call is ringing answers it.
-            if ("text".equals(key) && ANSWER.matcher(text).find() && voiceOk(json)) {
-                if (Calls.phoneRinging(this) || NotifService.instance != null) {
-                    String r = Calls.answer(this);
-                    if ("ok".equals(r)) { Log.i(TAG, "answered call by voice"); return; }
-                }
-            }
+            // Only the full-language ring listener may answer. The wake grammar drops unknown words.
             if (!WAKE.matcher(text).find()) return;
             boolean fin = "text".equals(key);
             if (!fin && enrollLeft > 0) return;

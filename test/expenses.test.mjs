@@ -37,3 +37,37 @@ test('the AI only gets totals: no payee, reference or SMS text', () => {
   assert.ok(!/secretshop|987654321012|okaxis/i.test(out), out);
   assert.equal(s.total_spent_rupees, 999);
 });
+
+test('UPI payment is a label, and separate purchases stay separate', () => {
+  const first = 'Rs.450 debited to Swiggy UPI payment Ref 111111111111';
+  const second = 'Rs.450 debited to Uber UPI payment Ref 222222222222';
+  assert.equal(parseDebit(first).ref, '111111111111');
+  assert.equal(parseDebit('Paid Rs 450 UPI payment').ref, '');
+  const s = summarize([{ time: 0, text: first }, { time: 30000, text: second },
+    { time: 31000, text: 'Paid Rs 450 UTR 222222222222' }]);
+  assert.equal(s.payments, 2);
+  assert.equal(s.total_spent_rupees, 900);
+  assert.deepEqual(s.by_category, { Food: 450, Travel: 450 });
+  assert.ok(!('biggest' in s));
+});
+
+test('expense migration redacts old tool results and spoken summaries in all three formats', async () => {
+  const { scrubExpenses } = await import('../src/lib/expenses.js');
+  const old = 'TestCafe ref 12345678';
+  const examples = [
+    [{ role: 'assistant', tool_calls: [{ id: 'i', function: { name: 'expenses' } }] },
+      { role: 'tool', tool_call_id: 'i', content: old }, { role: 'assistant', content: old }],
+    [{ role: 'assistant', content: [{ type: 'tool_use', name: 'expenses', id: 'i' }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'i', content: old }] },
+      { role: 'assistant', content: [{ type: 'text', text: old }] }],
+    [{ role: 'user', parts: [{ functionResponse: { name: 'expenses', response: { old } } }] },
+      { role: 'model', parts: [{ text: old }] }],
+  ];
+  for (const history of examples) {
+    history.push({ role: 'user', content: 'hello' }, { role: 'assistant', content: 'unrelated' });
+    const after = JSON.stringify(scrubExpenses(history));
+    assert.doesNotMatch(after, /TestCafe|12345678/);
+    assert.match(after, /unrelated/);
+    assert.equal(JSON.stringify(scrubExpenses(history)), after);
+  }
+});

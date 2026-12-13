@@ -72,6 +72,24 @@ test('a yes only approves the draft Saaz just read out', async () => {
   assert.ok(!draftMatches('Main nahi aa paunga', 'Arman ko ye bhejun: "Kal 5 baje milte hain." भेज दूँ?'));
   assert.ok(!draftMatches('Kal 5 baje milte hain', ''));
 });
+
+test('questions and negated commands never answer or decline a call', () => {
+  for (const t of ['Did you answer the phone?', 'Why was the call cut?', 'How do I answer the call?',
+    'don’t pick up the call', 'answer?', 'call uthao ya nahi', 'answer the call later']) {
+    assert.equal(quickCall(t), '', t);
+  }
+  assert.equal(quickCall('Saaz, please pick up the phone.'), 'answer_call');
+  assert.equal(quickCall('कॉल काट दो'), 'decline_call');
+});
+
+test('approval requires a complete affirmative phrase', async () => {
+  const { isYes, draftMatches } = await import('../src/lib/intents.js');
+  for (const t of ['What will you send?', 'don’t send it', 'yes?', 'yes but wait', 'do not send',
+    'yes send it tomorrow', 'send it to Sam instead', 'not now', 'मत भेजना']) {
+    assert.equal(isYes(t), false, t);
+  }
+  assert.equal(draftMatches('Kal 9 baje milte hain', '“Kal 5 baje milte hain”'), false);
+});
 test('teaching a face by voice (camera open)', async () => {
   const { faceTeach } = await import('../src/lib/intents.js');
   assert.equal(faceTeach('ye Arman hai').name, 'Arman');

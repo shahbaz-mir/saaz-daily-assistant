@@ -17,15 +17,16 @@ jobs:
           SAAZ_KEY: ${{ secrets.SAAZ_KEY }}
         run: |
           set -o pipefail
-          if [ -z "$MODAL_TOKEN_ID" ]; then echo "::error::Not deployed: MODAL_TOKEN_ID / MODAL_TOKEN_SECRET secrets are missing (Modal also needs a payment method)."; echo "### Not deployed: Modal secrets missing" >> "$GITHUB_STEP_SUMMARY"; exit 1; fi
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then echo "::error::Not deployed: MODAL_TOKEN_ID / MODAL_TOKEN_SECRET secrets are missing (Modal also needs a payment method)."; echo "### Not deployed: Modal secrets missing" >> "$GITHUB_STEP_SUMMARY"; exit 1; fi
           pip install -q modal
           modal deploy modal/saaz_voice.py 2>&1 | tee deploy.log
-          url=$(grep -oE 'https://[a-z0-9-]+--saaz-voice-voice-web\.modal\.run' deploy.log | head -1)
+          url=$(grep -oE 'https://[a-z0-9-]+--saaz-voice-voice-web\.modal\.run' deploy.log | head -1 || true)
           echo "Server: $url"
-          printf '### Saaz fast voice server deployed\n\nPaste this in Saaz (Voices > Hindi server voices > Fast server): **%s**\n\nTest: %s/warm\n' "$url" "$url" >> "$GITHUB_STEP_SUMMARY"
           if [ -z "$url" ]; then echo "::error::Deploy finished but no server address was found in the log."; exit 1; fi
           t0=$(date +%s); curl -s -m 180 "$url/warm"; echo; echo "woke in $(( $(date +%s) - t0 ))s"
           # Green only if the server really returns audio.
           curl -sf -m 120 -o s.wav -X POST "$url/linked" -H 'Content-Type: application/json' ${SAAZ_KEY:+-H "x-saaz-key: $SAAZ_KEY"} -d '{"text":"जी बॉस, आज मौसम बहुत अच्छा है।","voice":"tara"}' || { echo "::error::The server did not answer /linked."; exit 1; }
-          size=$(stat -c %s s.wav); head -c 4 s.wav | grep -q RIFF && [ "$size" -gt 8000 ] || { echo "::error::/linked did not return a WAV file ($size bytes)."; exit 1; }
+          python tools/voice_check.py s.wav
+          size=$(stat -c %s s.wav)
+          printf '### Saaz fast voice server deployed\n\nPaste this in Saaz (Voices > Hindi server voices > Fast server): **%s**\n\nTest: %s/warm\n' "$url" "$url" >> "$GITHUB_STEP_SUMMARY"
           echo "Audio OK: $size bytes" | tee -a "$GITHUB_STEP_SUMMARY"
