@@ -36,6 +36,10 @@ test('focus moves to another object: talk about it, even cutting a chatty line s
 });
 test('busy hands count as an activity even with no person in view', () => {
   const st = newEyeState();
-  assert.equal(eyeDecide(st, { now: 20000, move: 1, changed: 0, labels: [], hands: 2, handMove: 0.08 }).reason, 'activity');
-  assert.equal(eyeDecide(st, { now: 23000, move: 1, changed: 0, labels: [], hands: 2, handMove: 0.08 }).look, false);
+  assert.equal(eyeDecide(st, { now: 20000, move: 1, changed: 0, labels: [], hands: 2, handMove: 0.3 }).reason, 'activity');
+  assert.equal(eyeDecide(st, { now: 23000, move: 1, changed: 0, labels: [], hands: 2, handMove: 0.3 }).look, false);
+});
+test('slow / still hands are not an activity', () => {
+  const st = newEyeState(); st.lastLook = 1;
+  assert.equal(eyeDecide(st, { now: 60000, move: 0.5, changed: 0, labels: [], hands: 1, handMove: 0.03 }).look, false);
 });

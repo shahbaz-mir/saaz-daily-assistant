@@ -759,7 +759,7 @@ const jpg = (c, q = 0.6) => ({ inline_data: { mime_type: 'image/jpeg', data: c.t
 const gText = j => (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim().replace(/^"|"$/g, '');
 // ---- Layer 1, perception: on-device object detector (MediaPipe EfficientDet-Lite0, runs on the phone, no internet) ----
 let objDet = null, objDetLoading = null, objLabels = [], objAt = 0, objMain = '', camTalking = false, objBoxes = [];
-let handDet = null, handAt = 0, hands = { n: 0, move: 0, holding: '', prev: null };
+let handDet = null, handAt = 0, handVT = -1, hands = { n: 0, move: 0, holding: '', prev: null, at: 0 };
 function loadObjDet() {
   objDetLoading ||= (async () => {
     const u = './vendor/mediapipe/vision_bundle.mjs'; const mp = await import(u); // loaded at runtime, not bundled
@@ -767,7 +767,11 @@ function loadObjDet() {
     const opts = d => ({ baseOptions: { modelAssetPath: './vendor/mediapipe/efficientdet_lite0.tflite', delegate: d }, runningMode: 'VIDEO', scoreThreshold: 0.45, maxResults: 6 });
     try { objDet = await mp.ObjectDetector.createFromOptions(files, opts('GPU')); } catch { objDet = await mp.ObjectDetector.createFromOptions(files, opts('CPU')); }
     // Hands: what the hands are doing tells the activity (cooking, typing, writing...) even when no full person is in view.
-    const hopts = d => ({ baseOptions: { modelAssetPath: './vendor/mediapipe/hand_landmarker.task', delegate: d }, runningMode: 'VIDEO', numHands: 2 });
+    // MediaPipe Hands (Zhang et al. 2020): a palm detector finds the hand once, then the landmark model follows it frame to frame
+    // from the previous frame's landmarks; the detector only re-runs when presence/tracking confidence drops. Thresholds: Google's
+    // defaults (0.5), with palm detection a bit stricter (0.6) so a random shape is not taken for a hand.
+    const hopts = d => ({ baseOptions: { modelAssetPath: './vendor/mediapipe/hand_landmarker.task', delegate: d }, runningMode: 'VIDEO', numHands: 2,
+      minHandDetectionConfidence: 0.6, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
     mp.HandLandmarker.createFromOptions(files, hopts('GPU')).catch(() => mp.HandLandmarker.createFromOptions(files, hopts('CPU'))).then(h => { handDet = h; }).catch(e => logStop('hand tracker not available: ' + e.message));
     return objDet;
   })().catch(e => { logStop('object detector not available: ' + e.message); objDetLoading = null; return null; });
@@ -787,15 +791,21 @@ function detectObjects(v) {
   return objLabels;
 }
 // Hand tracking: how many hands, how much they move, and which object they are on ("holding a cup").
+// Tracking needs frames close together (the landmark model follows the hand from the last frame): while hands are in view
+// look every ~120 ms (a few ms each on a phone GPU), otherwise every 400 ms just to notice a hand coming in. Never the same frame twice.
 function detectHands(v) {
-  if (!handDet || Date.now() - handAt < 400) return;
+  const now = Date.now();
+  if (!handDet || now - handAt < (hands.n ? 120 : 400) || v.currentTime === handVT) return;
   try {
-    handAt = Date.now(); const r = handDet.detectForVideo(v, performance.now() + 0.5), lm = r.landmarks || [];
+    handAt = now; handVT = v.currentTime; const r = handDet.detectForVideo(v, performance.now()), lm = r.landmarks || [];
     const vw = v.videoWidth || 1, vh = v.videoHeight || 1, pts = lm.map(h => h[9] || h[0]); // middle of the palm
-    let move = 0; if (hands.prev && pts.length) move = Math.max(...pts.map(p => Math.min(...hands.prev.map(q => Math.hypot(p.x - q.x, p.y - q.y)))));
+    // palm speed in frame-widths per second (so it doesn't depend on how often we look)
+    let move = 0; const dt = Math.max(0.05, (now - hands.at) / 1000);
+    if (hands.prev && pts.length) move = Math.max(...pts.map(p => Math.min(...hands.prev.map(q => Math.hypot(p.x - q.x, p.y - q.y))))) / dt;
     let holding = '';
     for (const p of pts) { const x = p.x * vw, y = p.y * vh; const o = objBoxes.find(o => x > o.b.originX - 20 && x < o.b.originX + o.b.width + 20 && y > o.b.originY - 20 && y < o.b.originY + o.b.height + 20); if (o) { holding = o.l; break; } }
-    hands = { n: pts.length, move: pts.length ? move : 0, holding, prev: pts.length ? pts : null };
+    // smooth the speed a little so one jumpy frame doesn't count as "busy"
+    hands = { n: pts.length, move: pts.length ? 0.6 * move + 0.4 * (hands.move || 0) : 0, holding, prev: pts.length ? pts : null, at: now };
   } catch {}
 }
 // ---- Layer 2, events: lib/eye.js decides when something worth saying happened ----
@@ -820,7 +830,7 @@ async function noticeScene(known = [], strangers = 0) {
   try {
     const f1 = camFrame(v, 448); await new Promise(r => setTimeout(r, 350)); const f2 = camStream ? camFrame(v, 448) : f1; // two frames: Saaz sees the movement
     const who = known.length ? `People recognised on the phone: ${known.join(', ')} (you may call them by name). ` : '';
-    const what = (labels.length ? `The on-device detector sees: ${labels.join(', ')}. ` : '') + (hands.n ? `Hand tracker: ${hands.n} hand(s) in view${hands.move > 0.03 ? ', moving (busy doing something)' : ''}${hands.holding ? ', on/holding the ' + hands.holding : ''}. ` : '');
+    const what = (labels.length ? `The on-device detector sees: ${labels.join(', ')}. ` : '') + (hands.n ? `Hand tracker: ${hands.n} hand(s) in view${hands.move > 0.08 ? ', moving (busy doing something)' : ''}${hands.holding ? ', on/holding the ' + hands.holding : ''}. ` : '');
     const why = { 'new-focus': `The camera just moved its focus to a ${objMain}. Talk ONLY about this new thing in focus (the main object in the middle), not about what was there before.`, 'new-object': `Something new just came in view (${ev.fresh.join(', ')}).`, 'new-view': 'The camera just turned to a new view.', activity: 'Someone is moving / doing something.' }[ev.reason] || '';
     const prompt = `You are the eyes of Saaz, a friendly humanoid robot assistant, looking through a phone camera at your owner's surroundings. These are two frames about 0.35 s apart, so you can see movement. ${why} ${what}${who}${strangers ? 'There are also people you do not know: never guess who they are. ' : ''}
 Talk like a calm, warm person standing nearby, in natural spoken Hinglish (Roman script), ${ev.reason === 'activity' ? '1-2 short sentences, max 22 words' : 'ONE short sentence, max 14 words'}, no lists, no emojis.
