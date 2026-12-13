@@ -50,11 +50,44 @@ function goPage(name) {
   if (name === 'v-gemini') renderVoicePicker();
   if (name.startsWith('v') && name !== 'voice') showVoiceMode();
   $('.dbody').scrollTop = 0;
+  requestAnimationFrame(() => dotReveal(document.querySelector('.dpage.active')));
 }
 function openSettings(page = 'home') {
   if (!document.body.classList.contains('drawer-open')) { document.body.classList.add('drawer-open'); window.history.pushState({ drawer: 1 }, ''); }
   $('#d-name').textContent = settings.name ? settings.name + ' ka Saaz' : 'Your Saaz';
   goPage(page); drawerFx();
+}
+// Page reveal: dots scatter in, join up into the outline of each row, then the content appears.
+let revealRun = 0;
+function dotReveal(page) {
+  const cv = $('#dreveal'), drawer = $('#view-settings'); if (!cv || !page || !document.body.classList.contains('drawer-open')) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const dr = drawer.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1), W = dr.width, H = dr.height;
+  cv.width = W * dpr; cv.height = H * dpr; const x = cv.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const items = [...page.querySelectorAll('.drow, .dprofile, .vnow, .vcard, select, input:not([type=checkbox]), textarea, .use-voice, button.secondary, label.row')]
+    .map(e => e.getBoundingClientRect()).filter(r => r.width > 20 && r.height > 10 && r.top < dr.bottom && r.bottom > dr.top).slice(0, 14);
+  if (!items.length) return;
+  const run = ++revealRun, pts = [], per = Math.max(10, Math.floor(260 / items.length));
+  items.forEach((r, k) => { const L = r.left - dr.left, T = r.top - dr.top, w = r.width, h = r.height, peri = 2 * (w + h);
+    for (let i = 0; i < per; i++) { let d = (i / per) * peri, px, py; if (d < w) { px = L + d; py = T; } else if ((d -= w) < h) { px = L + w; py = T + d; } else if ((d -= h) < w) { px = L + w - d; py = T + h; } else { d -= w; px = L; py = T + h - d; }
+      const a = Math.random() * 6.283, rr = 60 + Math.random() * 160;
+      pts.push({ sx: px + Math.cos(a) * rr, sy: py + Math.sin(a) * rr, tx: px, ty: py, delay: k * 0.035 + Math.random() * 0.12, c: ['#f97316', '#e11d48', '#fb923c', '#fbbf24', '#1c1917'][i % 5] }); } });
+  page.classList.add('revealing'); const t0 = performance.now();
+  setTimeout(() => page.classList.remove('revealing'), 520); // content fades in as the dots arrive
+  const step = now => {
+    if (run !== revealRun) return;
+    const t = (now - t0) / 1000; x.clearRect(0, 0, W, H);
+    const fade = t > 0.75 ? Math.max(0, 1 - (t - 0.75) / 0.35) : 1;
+    for (const p of pts) {
+      const k = Math.min(1, Math.max(0, (t - p.delay) / 0.55)), e = 1 - Math.pow(1 - k, 3);
+      if (k <= 0) continue;
+      x.globalAlpha = fade * (0.35 + 0.65 * e); x.fillStyle = p.c;
+      x.beginPath(); x.arc(p.sx + (p.tx - p.sx) * e, p.sy + (p.ty - p.sy) * e, 1.6 - e * 0.4, 0, 6.283); x.fill();
+    }
+    x.globalAlpha = 1;
+    if (t < 1.15) requestAnimationFrame(step); else x.clearRect(0, 0, W, H);
+  };
+  requestAnimationFrame(step);
 }
 // Settings drawer: a stream of dots sweeps in, then settles into a slowly turning dotted ring in the corner.
 let dfxRun = 0;
