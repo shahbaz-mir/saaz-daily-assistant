@@ -466,6 +466,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void piperCatalog() { Piper.catalog(MainActivity.this); }
         @JavascriptInterface public String piperDownload(String id) { return Piper.download(MainActivity.this, id); }
         @JavascriptInterface public boolean piperInstalled(String id) { return Piper.installed(MainActivity.this, id); }
+        @JavascriptInterface public void piperWarm(String id) { Piper.warm(MainActivity.this, id); }
         @JavascriptInterface public void piperRemove(String id) { Piper.remove(MainActivity.this, id); }
         @JavascriptInterface public String piperSpeak(String id, String text, float speed) { if (tts != null) runOnUiThread(() -> tts.stop()); return Piper.speak(MainActivity.this, id, text, speed); }
         @JavascriptInterface public void openUrl(String url) { openExternal(url); }

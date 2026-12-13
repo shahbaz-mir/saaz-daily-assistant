@@ -149,27 +149,32 @@ function offRender() {
 window.saazPiper = (ev, a, b) => {
   if (ev === 'catalog') { try { const j = JSON.parse(a); if (j.error) throw new Error(j.error); offVoices = j; } catch (e) { offVoices = []; $('#off-status').textContent = 'Could not load voices: ' + e.message; } offRender(); return; }
   if (ev === 'progress') { const el = $('#offpct'); if (el) el.textContent = (b >= 0 ? b : '…') + '%'; return; }
-  if (ev === 'installed') { offBusy = ''; const v = offVoices.find(x => x.id === a); if (v) v.installed = true; settings.offVoice = a; settings.voiceMode = 'offline'; $('#set-voice-mode').value = 'offline'; save('settings', settings); offRender(); $('#off-status').textContent = '✅ Voice ready. Saaz now speaks with it.'; speak(offLine()); return; }
-  if (ev === 'done') { const f = offDone; offDone = null; f?.(); return; }
+  if (ev === 'installed') { window.SaazNative?.piperWarm?.(a); offBusy = ''; const v = offVoices.find(x => x.id === a); if (v) v.installed = true; settings.offVoice = a; settings.voiceMode = 'offline'; $('#set-voice-mode').value = 'offline'; save('settings', settings); offRender(); $('#off-status').textContent = '✅ Voice ready. Saaz now speaks with it.'; speak(offLine()); return; }
+  if (ev === 'done') { clearTimeout(offTimer); if (a) logStop('offline voice ok: ' + a); const f = offDone; offDone = null; f?.(); return; }
+  if (ev === 'warnload') { logStop('offline voice could not load: ' + a); return; }
   if (ev === 'error') {
     if (/^download/.test(a)) { offBusy = ''; offRender(); $('#off-status').textContent = '❌ ' + a; return; }
-    logStop('offline voice failed (' + a + '), used phone voice'); const f = offDone; offDone = null; if (f) speakPhone(offText, f);
+    clearTimeout(offTimer); logStop('offline voice failed (' + a + '), used phone voice'); const f = offDone; offDone = null; if (f) speakPhone(offText, f);
   }
 };
 $('#off-list').addEventListener('click', e => {
   const N = window.SaazNative, dl = e.target.closest('[data-offdl]'), pl = e.target.closest('[data-offplay]'), card = e.target.closest('[data-off]');
   if (dl) { if (offBusy) return; const r = N.piperDownload(dl.dataset.offdl); if (r === 'started') { offBusy = dl.dataset.offdl; offRender(); $('#off-status').textContent = 'Downloading… keep Saaz open.'; } return; }
-  if (pl) { settings.offVoice = pl.dataset.offplay; save('settings', settings); offRender(); stopSpeaking(); speakOffline(offLine(), null, true); return; }
+  if (pl) { window.SaazNative?.piperWarm?.(pl.dataset.offplay); settings.offVoice = pl.dataset.offplay; save('settings', settings); offRender(); stopSpeaking(); speakOffline(offLine(), null, true); return; }
   if (card) { const v = offVoices.find(x => x.id === card.dataset.off); if (v?.installed) { settings.offVoice = v.id; settings.voiceMode = 'offline'; save('settings', settings); offRender(); stopSpeaking(); speakOffline(offLine(), null, true); } }
 });
 $('#set-off-speed').onchange = () => { settings.offSpeed = $('#set-off-speed').value; save('settings', settings); };
-let offDone = null, offText = '';
+let offDone = null, offText = '', offTimer = 0;
 function speakOffline(text, onDone, force) {
   const N = window.SaazNative;
-  offText = text; offDone = onDone || (() => {});
+  offText = text; const done = offDone = onDone || (() => {});
+  clearTimeout(offTimer);
+  // safety net: if the offline voice never finishes, say it with the phone voice instead of staying silent
+  offTimer = setTimeout(() => { if (offDone !== done) return; offDone = null; logStop('offline voice took too long, used phone voice'); N?.stopSpeaking?.(); speakPhone(text, done); }, 20000 + text.length * 120);
   const r = N?.piperSpeak ? N.piperSpeak(settings.offVoice, text, parseFloat(settings.offSpeed || '1')) : 'noengine';
   if (r !== 'ok') { offDone = null; if (force) toast(r === 'missing' ? 'Download the voice first' : 'Offline voice not available in this app build'); speakPhone(text, onDone); }
 }
+if (settings.voiceMode === 'offline' && settings.offVoice) setTimeout(() => window.SaazNative?.piperWarm?.(settings.offVoice), 1500);
 // ---------- ElevenLabs signature voice ----------
 const EL_DESC = 'A young Indian woman in her mid-20s with a clean, sweet and warm voice. Speaks natural Hinglish, Hindi mixed with English, with a soft North Indian accent. Friendly, smiling and caring, like a close friend helping you. Clear studio-quality recording, relaxed conversational pace, gentle and expressive, never robotic.';
 const EL_SAMPLE = 'हाय बॉस! मैं साज़ हूँ, आपकी अपनी assistant. बताइए, आज क्या करना है? Alarm लगाना हो, किसी को call करना हो, या बस थोड़ी सी बातें करनी हों, मैं हमेशा आपके साथ हूँ। चलिए, आज का दिन शानदार बनाते हैं!';

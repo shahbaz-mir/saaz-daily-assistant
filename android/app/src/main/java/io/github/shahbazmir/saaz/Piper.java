@@ -100,36 +100,40 @@ public class Piper {
         speakExec.submit(() -> {
             AudioTrack t = null;
             try {
-                if (!loaded.equals(id) || tts == null) {
-                    if (tts != null) try { tts.release(); } catch (Throwable ignored) {}
-                    File d = dir(c, id);
-                    tts = PiperKt.create(new File(d, "model.onnx").getAbsolutePath(), new File(d, "tokens.txt").getAbsolutePath(), new File(d, "espeak-ng-data").getAbsolutePath());
-                    loaded = id;
-                }
+                long t0 = System.currentTimeMillis();
+                ensure(c, id);
+                long loadMs = System.currentTimeMillis() - t0;
                 int rate = tts.sampleRate();
                 int min = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT);
                 t = new AudioTrack.Builder()
-                        .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                        .setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                         .setAudioFormat(new AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_FLOAT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
                         .setBufferSizeInBytes(Math.max(min, rate * 4)).setTransferMode(AudioTrack.MODE_STREAM).build();
                 synchronized (Piper.class) { if (my != gen) { t.release(); return; } track = t; }
                 t.play();
-                long frames = 0;
+                long frames = 0, voiced = 0; float peak = 0;
                 for (String part : text.split("(?<=[.!?।|\\n])\\s+")) {
                     if (my != gen) break;
                     String s = part.trim(); if (s.isEmpty()) continue;
                     GeneratedAudio a = PiperKt.generate(tts, s, speed);
                     if (my != gen) break;
-                    float[] smp = a.getSamples(); frames += smp.length;
+                    float[] smp = a.getSamples();
+                    if (smp == null || smp.length == 0) continue;
+                    frames += smp.length; voiced += smp.length;
+                    for (float f : smp) { float v = Math.abs(f); if (v > peak) peak = v; }
                     t.write(smp, 0, smp.length, AudioTrack.WRITE_BLOCKING);
                     float[] gap = new float[rate / 6]; t.write(gap, 0, gap.length, AudioTrack.WRITE_BLOCKING); frames += gap.length; // short pause between sentences
                 }
                 // wait until the last sound has actually played
                 long until = System.currentTimeMillis() + 15000;
                 while (my == gen && t.getPlaybackHeadPosition() < frames - rate / 20 && System.currentTimeMillis() < until) Thread.sleep(40);
-                if (my == gen) { playing = false; js("window.saazPiper && window.saazPiper('done')"); }
+                if (my != gen) return;
+                playing = false;
+                String info = "load " + loadMs + "ms, " + (voiced * 1000L / Math.max(1, rate)) + "ms audio, peak " + Math.round(peak * 100) + "%";
+                if (voiced == 0 || peak < 0.01f) js("window.saazPiper && window.saazPiper('error'," + q("no sound produced (" + info + ")") + ")");
+                else js("window.saazPiper && window.saazPiper('done'," + q(info) + ")");
             } catch (Throwable ex) {
-                if (my == gen) { playing = false; js("window.saazPiper && window.saazPiper('error'," + q(String.valueOf(ex.getMessage())) + ")"); }
+                if (my == gen) { playing = false; js("window.saazPiper && window.saazPiper('error'," + q(String.valueOf(ex)) + ")"); }
             } finally {
                 synchronized (Piper.class) { if (track == t) track = null; }
                 if (t != null) try { t.stop(); t.release(); } catch (Throwable ignored) {}
@@ -138,6 +142,19 @@ public class Piper {
         return "ok";
     }
 
+    private static synchronized void ensure(Context c, String id) {
+        if (loaded.equals(id) && tts != null) return;
+        if (tts != null) try { tts.release(); } catch (Throwable ignored) {}
+        tts = null; loaded = "";
+        File d = dir(c, id);
+        tts = PiperKt.create(new File(d, "model.onnx").getAbsolutePath(), new File(d, "tokens.txt").getAbsolutePath(), new File(d, "espeak-ng-data").getAbsolutePath());
+        loaded = id;
+    }
+    /** Loads the voice in the background so the first reply starts quickly. */
+    static void warm(Context c, String id) {
+        if (!engineOk() || !installed(c, id)) return;
+        speakExec.submit(() -> { try { ensure(c, id); } catch (Throwable t) { js("window.saazPiper && window.saazPiper('warnload'," + q(String.valueOf(t)) + ")"); } });
+    }
     static void stop() {
         gen++; playing = false;
         synchronized (Piper.class) { if (track != null) try { track.pause(); track.flush(); } catch (Throwable ignored) {} }
