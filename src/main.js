@@ -758,7 +758,7 @@ async function visionFast(parts, maxTokens = 120) {
 const jpg = (c, q = 0.6) => ({ inline_data: { mime_type: 'image/jpeg', data: c.toDataURL('image/jpeg', q).split(',')[1] } });
 const gText = j => (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim().replace(/^"|"$/g, '');
 // ---- Layer 1, perception: on-device object detector (MediaPipe EfficientDet-Lite0, runs on the phone, no internet) ----
-let objDet = null, objDetLoading = null, objLabels = [], objAt = 0;
+let objDet = null, objDetLoading = null, objLabels = [], objAt = 0, objMain = '', camTalking = false;
 function loadObjDet() {
   objDetLoading ||= (async () => {
     const u = './vendor/mediapipe/vision_bundle.mjs'; const mp = await import(u); // loaded at runtime, not bundled
@@ -771,7 +771,13 @@ function loadObjDet() {
 }
 function detectObjects(v) {
   if (!objDet || v.readyState < 2 || Date.now() - objAt < 400) return objLabels;
-  try { objAt = Date.now(); objLabels = [...new Set(objDet.detectForVideo(v, performance.now()).detections.map(d => d.categories?.[0]?.categoryName).filter(Boolean))]; } catch {}
+  try {
+    objAt = Date.now(); const ds = objDet.detectForVideo(v, performance.now()).detections;
+    objLabels = [...new Set(ds.map(d => d.categories?.[0]?.categoryName).filter(Boolean))];
+    // the focus: biggest box, nearer the middle wins a tie (people only if nothing else is big)
+    const vw = v.videoWidth || 1, vh = v.videoHeight || 1, score = d => { const b = d.boundingBox, cx = (b.originX + b.width / 2) / vw - 0.5, cy = (b.originY + b.height / 2) / vh - 0.5; return (b.width * b.height) / (vw * vh) * (1.2 - Math.hypot(cx, cy)) * (d.categories?.[0]?.categoryName === 'person' ? 0.6 : 1); };
+    const best = ds.slice().sort((a, b) => score(b) - score(a))[0]; objMain = best ? best.categories?.[0]?.categoryName || '' : '';
+  } catch {}
   return objLabels;
 }
 // ---- Layer 2, events: lib/eye.js decides when something worth saying happened ----
@@ -782,7 +788,8 @@ async function noticeScene(known = [], strangers = 0) {
   const v = $('#cam-video'), sig = sceneSig(v), move = sigDiff(sig, prevSig), changed = sigDiff(sig, seenSig); prevSig = sig;
   const labels = detectObjects(v), now = Date.now();
   const busy = mode === 'speaking' || mode === 'thinking' || (mode === 'listening' && (levelTarget > 0.35 || level > 0.35));
-  const ev = eyeDecide(eyeState, { now, move, changed, labels, busy });
+  const ev = eyeDecide(eyeState, { now, move, changed, labels, main: objMain, busy, camTalking: camTalking && mode === 'speaking' });
+  if (ev.interrupt) { stopSpeaking(); camTalking = false; setMode('idle'); } // he moved the camera on: drop the old line, talk about the new thing
   $('#cam-objs') && ($('#cam-objs').textContent = labels.map(hiName).join(' · '));
   if (!ev.look) return;
   const seenHi = labels.filter(l => l !== 'person').map(hiName);
@@ -796,22 +803,22 @@ async function noticeScene(known = [], strangers = 0) {
     const f1 = camFrame(v, 448); await new Promise(r => setTimeout(r, 350)); const f2 = camStream ? camFrame(v, 448) : f1; // two frames: Saaz sees the movement
     const who = known.length ? `People recognised on the phone: ${known.join(', ')} (you may call them by name). ` : '';
     const what = labels.length ? `The on-device detector sees: ${labels.join(', ')}. ` : '';
-    const why = { 'new-object': `Something new just came in view (${ev.fresh.join(', ')}).`, 'new-view': 'The camera just turned to a new view.', activity: 'Someone is moving / doing something.' }[ev.reason] || '';
+    const why = { 'new-focus': `The camera just moved its focus to a ${objMain}. Talk ONLY about this new thing in focus (the main object in the middle), not about what was there before.`, 'new-object': `Something new just came in view (${ev.fresh.join(', ')}).`, 'new-view': 'The camera just turned to a new view.', activity: 'Someone is moving / doing something.' }[ev.reason] || '';
     const prompt = `You are the eyes of Saaz, a friendly humanoid robot assistant, looking through a phone camera at your owner's surroundings. These are two frames about 0.35 s apart, so you can see movement. ${why} ${what}${who}${strangers ? 'There are also people you do not know: never guess who they are. ' : ''}
-Talk like a calm, warm person standing nearby, in natural spoken Hinglish (Roman script), 1-2 short sentences, max 25 words, no lists, no emojis.
+Talk like a calm, warm person standing nearby, in natural spoken Hinglish (Roman script), ${ev.reason === 'activity' ? '1-2 short sentences, max 22 words' : 'ONE short sentence, max 14 words'}, no lists, no emojis.
 - If someone is doing something (cooking, making chai, working on a laptop, exercising, writing, cleaning, eating, on the phone...), say what they are doing in a natural way ("Arre, chai bana rahe ho? Adrak daal dena, mast banegi.") and add ONE short useful tip or friendly comment for that activity (safety, posture, a better way, a health tip).
 - If a new object came in view, say what it is with one detail (colour, brand if readable, state).
 - Do not repeat what you already said: ${JSON.stringify(eyeRecent.slice(-3))}.
 - If nothing new or interesting (blur, wall, ceiling, dark, same scene, same activity with nothing new to add), reply exactly: SKIP`;
     const t = gText(await visionFast([jpg(f1), jpg(f2), { text: prompt }]));
     if (!t || /^skip/i.test(t) || t.length > 220 || !camStream || mode === 'speaking' || mode === 'thinking') return;
-    lastSeenText = t; eyeRecent = [...eyeRecent, t].slice(-5); lastComment = Date.now(); camSay(t);
+    lastSeenText = t; eyeRecent = [...eyeRecent, t].slice(-5); lastComment = Date.now(); camSay(t, true);
   } catch (e) { logStop('camera look failed: ' + e.message); }
   finally { eyeBusy = false; if ($('#cam-status').textContent === '👁 Dekh raha hoon…') $('#cam-status').textContent = ''; }
 }
-function camSay(line) {
-  addMsg('bot', line); typeReply(line); window.SaazNative?.stopListening?.(); setMode('speaking');
-  speak(line, () => { if (mode === 'speaking') { inConversation = true; followTries = 0; listenCommand(true); } });
+function camSay(line, chat = false) {
+  addMsg('bot', line); typeReply(line); window.SaazNative?.stopListening?.(); setMode('speaking'); camTalking = chat; // chat lines may be cut short when the focus moves
+  speak(line, () => { camTalking = false; if (mode === 'speaking') { inConversation = true; followTries = 0; listenCommand(true); } });
 }
 // While the camera is live, look for faces about twice a second and greet people he taught Saaz.
 let faceLoop = 0, greeted = {}, newFaceAsked = false, unknownSince = 0;
@@ -822,7 +829,8 @@ function startFaceLoop() {
   let busyF = false;
   faceLoop = setInterval(async () => {
     if (!camStream || document.hidden) return;
-    if (busyF) { if (mode !== 'speaking' && mode !== 'thinking') noticeScene(lastNames).catch(() => {}); return; } // face model still busy: the eye keeps watching
+    if (busyF) { if ((mode !== 'speaking' || camTalking) && mode !== 'thinking') noticeScene(lastNames).catch(() => {}); return; } // face model still busy: the eye keeps watching
+    if (mode === 'speaking' && camTalking) { noticeScene(lastNames).catch(() => {}); return; } // keep watching while chatting about the view
     if (mode === 'speaking' || mode === 'thinking') return;
     if (!faceApi) { noticeScene([], 0).catch(() => {}); return; } // face model still loading: the eye already works
     busyF = true;
