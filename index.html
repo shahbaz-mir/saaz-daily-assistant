@@ -34,24 +34,6 @@
         <div id="v-card"><p id="v-reply"></p><div id="v-actions"></div></div>
         <div id="v-timers"></div>
       </div>
-      <div class="hcard" id="h-sched">
-        <div class="hhead"><b>Today&#8217;s schedule</b><button type="button" id="h-sched-go" aria-label="Open tasks">↗</button></div>
-        <div id="h-sched-list"></div>
-      </div>
-      <div class="hcard" id="h-tasks">
-        <div class="hhead"><b>Priority tasks</b><button type="button" id="h-task-add" aria-label="Add task">+</button></div>
-        <div id="h-task-list"></div>
-      </div>
-      <div class="suggest">
-        <button data-q="Give me my morning brief"><i>☀️</i>Morning brief</button>
-        <button data-q="What's the weather today?"><i>🌤️</i>Weather</button>
-        <button data-q="Play some Bollywood music"><i>🎵</i>Music</button>
-        <button data-q="Set an alarm for 6 AM tomorrow"><i>⏰</i>Alarm</button>
-        <button data-q="Call Ammi"><i>📞</i>Call</button>
-        <button data-q="Read my new messages"><i>📨</i>Messages</button>
-        <button data-q="Any new email?"><i>📧</i>Email</button>
-      </div>
-      <label class="wake"><input id="wake" type="checkbox"><span class="sw"></span><span id="wake-label">Hey <b>"Saaz"</b> se jagao</span></label>
     </div>
     <form id="ask-bar" autocomplete="off">
       <button type="button" id="ask-plus" aria-label="More">+</button>
@@ -64,7 +46,28 @@
   <!-- CHAT -->
   <section id="view-chat" class="view">
     <div class="topbar"><button class="iconbtn menu-btn" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h11M4 17h16"/></svg></button><span class="brand">Chat</span><span></span></div>
-    <div id="messages"></div>
+    <div id="messages">
+    <div id="chat-today">
+      <div class="suggest">
+        <button data-q="Give me my morning brief"><i>☀️</i>Morning brief</button>
+        <button data-q="What's the weather today?"><i>🌤️</i>Weather</button>
+        <button data-q="Play some Bollywood music"><i>🎵</i>Music</button>
+        <button data-q="Set an alarm for 6 AM tomorrow"><i>⏰</i>Alarm</button>
+        <button data-q="Call Ammi"><i>📞</i>Call</button>
+        <button data-q="Read my new messages"><i>📨</i>Messages</button>
+        <button data-q="Any new email?"><i>📧</i>Email</button>
+      </div>
+      <div class="hcard" id="h-sched">
+        <div class="hhead"><b>Today&#8217;s schedule</b><button type="button" id="h-sched-go" aria-label="Open tasks">↗</button></div>
+        <div id="h-sched-list"></div>
+      </div>
+      <div class="hcard" id="h-tasks">
+        <div class="hhead"><b>Priority tasks</b><button type="button" id="h-task-add" aria-label="Add task">+</button></div>
+        <div id="h-task-list"></div>
+      </div>
+      <label class="wake"><input id="wake" type="checkbox"><span class="sw"></span><span id="wake-label">Hey <b>"Saaz"</b> se jagao</span></label>
+    </div>
+    </div>
     <div id="quick">
       <button data-q="Give me my morning brief">Morning brief</button>
       <button data-q="What's on my to-do list?">My tasks</button>

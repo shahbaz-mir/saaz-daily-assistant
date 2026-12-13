@@ -20,6 +20,7 @@ const uid = () => Math.random().toString(36).slice(2, 9);
 // ---------- tabs ----------
 $('#tab-alarm').onclick = () => { if (window.SaazNative?.showAlarms) window.SaazNative.showAlarms(); else $('#tab-tasks').click(); };
 let curTab = 'voice';
+function syncBars() { const dark = curTab === 'voice' && !document.body.classList.contains('drawer-open'); try { window.SaazNative?.setBars?.(dark ? '#08080C' : '#FBF6F1', !dark); } catch {} }
 function showTab(name) {
   curTab = name;
   document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
@@ -28,6 +29,8 @@ function showTab(name) {
   $('#view-' + name).classList.add('active');
   if (name === 'tasks') renderLists();
   movePill();
+  document.body.classList.toggle('home-dark', name === 'voice');
+  syncBars();
 }
 function movePill() {
   const t = document.querySelector('.tab.active'), p = document.querySelector('.tab-pill'); if (!t || !p) return;
@@ -55,7 +58,7 @@ function goPage(name) {
 function openSettings(page = 'home') {
   if (!document.body.classList.contains('drawer-open')) { document.body.classList.add('drawer-open'); window.history.pushState({ drawer: 1 }, ''); }
   $('#d-name').textContent = settings.name ? settings.name + ' ka Saaz' : 'Your Saaz';
-  goPage(page); drawerFx();
+  goPage(page); drawerFx(); syncBars();
 }
 // Page reveal: dots scatter in, join up into the outline of each row, then the content appears.
 let revealRun = 0;
@@ -67,25 +70,27 @@ function dotReveal(page) {
   const items = [...page.querySelectorAll('.drow, .dprofile, .vnow, .vcard, select, input:not([type=checkbox]), textarea, .use-voice, button.secondary, label.row')]
     .map(e => e.getBoundingClientRect()).filter(r => r.width > 20 && r.height > 10 && r.top < dr.bottom && r.bottom > dr.top).slice(0, 14);
   if (!items.length) return;
-  const run = ++revealRun, pts = [], per = Math.max(10, Math.floor(260 / items.length));
+  const run = ++revealRun, pts = [], per = Math.max(24, Math.floor(620 / items.length));
   items.forEach((r, k) => { const L = r.left - dr.left, T = r.top - dr.top, w = r.width, h = r.height, peri = 2 * (w + h);
     for (let i = 0; i < per; i++) { let d = (i / per) * peri, px, py; if (d < w) { px = L + d; py = T; } else if ((d -= w) < h) { px = L + w; py = T + d; } else if ((d -= h) < w) { px = L + w - d; py = T + h; } else { d -= w; px = L; py = T + h - d; }
       const a = Math.random() * 6.283, rr = 60 + Math.random() * 160;
-      pts.push({ sx: px + Math.cos(a) * rr, sy: py + Math.sin(a) * rr, tx: px, ty: py, delay: k * 0.035 + Math.random() * 0.12, c: ['#f97316', '#e11d48', '#fb923c', '#fbbf24', '#1c1917'][i % 5] }); } });
+      pts.push({ sx: px + Math.cos(a) * rr * 1.4, sy: py + Math.sin(a) * rr * 1.4, tx: px, ty: py, delay: k * 0.07 + Math.random() * 0.35, sw: (Math.random() - .5) * 2.2, h: 3 + Math.floor(Math.random() * 10), big: Math.random() < .08 }); } });
   page.classList.add('revealing'); const t0 = performance.now();
-  setTimeout(() => page.classList.remove('revealing'), 520); // content fades in as the dots arrive
+  setTimeout(() => page.classList.remove('revealing'), 1150); // content fades in as the dots arrive
   const step = now => {
     if (run !== revealRun) return;
     const t = (now - t0) / 1000; x.clearRect(0, 0, W, H);
-    const fade = t > 0.75 ? Math.max(0, 1 - (t - 0.75) / 0.35) : 1;
+    const fade = t > 1.55 ? Math.max(0, 1 - (t - 1.55) / 0.6) : 1;
     for (const p of pts) {
-      const k = Math.min(1, Math.max(0, (t - p.delay) / 0.55)), e = 1 - Math.pow(1 - k, 3);
+      const k = Math.min(1, Math.max(0, (t - p.delay) / 1.1)), e = 1 - Math.pow(1 - k, 3);
       if (k <= 0) continue;
-      x.globalAlpha = fade * (0.35 + 0.65 * e); x.fillStyle = p.c;
-      x.beginPath(); x.arc(p.sx + (p.tx - p.sx) * e, p.sy + (p.ty - p.sy) * e, 1.6 - e * 0.4, 0, 6.283); x.fill();
+      const sw = p.sw * (1 - e) * 40, ang = Math.atan2(p.ty - p.sy, p.tx - p.sx) + Math.PI / 2; // dots swirl in on a curve
+      const px = p.sx + (p.tx - p.sx) * e + Math.cos(ang) * sw, py = p.sy + (p.ty - p.sy) * e + Math.sin(ang) * sw;
+      const d = (p.big ? 13 : 8) * (1.25 - e * 0.45) * (0.85 + 0.15 * Math.sin(t * 9 + p.h));
+      x.globalAlpha = fade * (0.3 + 0.7 * e); x.drawImage(GSPR[p.h], px - d / 2, py - d / 2, d, d);
     }
     x.globalAlpha = 1;
-    if (t < 1.15) requestAnimationFrame(step); else x.clearRect(0, 0, W, H);
+    if (t < 2.2) requestAnimationFrame(step); else x.clearRect(0, 0, W, H);
   };
   requestAnimationFrame(step);
 }
@@ -117,7 +122,7 @@ function drawerFx() {
 }
 function closeSettings(fromPop) {
   if (!document.body.classList.contains('drawer-open')) return;
-  document.body.classList.remove('drawer-open');
+  document.body.classList.remove('drawer-open'); syncBars();
   if (!fromPop && window.history.state?.drawer) window.history.back();
 }
 document.querySelectorAll('.drow').forEach(b => b.onclick = () => goPage(b.dataset.go));
@@ -464,7 +469,7 @@ $('#notif-btn').onclick = async () => {
   const p = await Notification.requestPermission();
   $('#settings-msg').textContent = p === 'granted' ? 'Notifications allowed.' : 'Notifications not allowed.';
 };
-$('#clear-chat').onclick = () => { memo = {}; save('memo', memo); history = []; gHistory = []; oHistory = []; save('oHistory', oHistory); save('history', history); save('gHistory', gHistory); $('#messages').innerHTML = ''; $('#settings-msg').textContent = 'Chat cleared.'; };
+$('#clear-chat').onclick = () => { memo = {}; save('memo', memo); history = []; gHistory = []; oHistory = []; save('oHistory', oHistory); save('history', history); save('gHistory', gHistory); $('#messages').querySelectorAll('.msg').forEach(m => m.remove()); $('#settings-msg').textContent = 'Chat cleared.'; };
 
 // ---------- tasks & reminders UI ----------
 function renderLists() {
@@ -1562,100 +1567,86 @@ orb.prepend(orbCanvas);
 const octx = orbCanvas.getContext('2d');
 let level = 0, levelTarget = 0, analyser = null, anaData = null;
 window.saazNativeRms = v => { levelTarget = Math.max(0, Math.min(1, (v + 2) / 10)); };
-// Particle orb: a few hundred dots that flow between shapes for each state.
-const DOT_COLS = ['#f97316', '#e11d48', '#9f1239', '#fb923c', '#f43f5e', '#fbbf24'];
-// Pre-rendered glowing dot: bright core with a soft coloured halo.
-const SPRITES = DOT_COLS.map(col => { const c = document.createElement('canvas'); c.width = c.height = 48; const x = c.getContext('2d');
-  const g = x.createRadialGradient(24, 24, 0, 24, 24, 24); g.addColorStop(0, '#fff3e6'); g.addColorStop(0.16, col); g.addColorStop(0.3, col); g.addColorStop(0.36, col + '55'); g.addColorStop(0.6, col + '18'); g.addColorStop(1, col + '00');
-  x.fillStyle = g; x.fillRect(0, 0, 48, 48); return c; });
-let NW = 300; // dots that make the word (one per grid point); the rest orbit around it
-const NP = 560, parts = [];
-for (let i = 0; i < NP; i++) parts.push({ x: 0, y: 0, vx: 0, vy: 0, u: i / NP, j: Math.random(), k: Math.random(), c: i % 7 < 2 ? 0 : i % 7 < 4 ? 1 : i % 7 === 4 ? 2 : i % 7 === 5 ? 3 : (i % 14 === 6 ? 5 : 4), s: 0.7 + Math.random() * 0.6 });
-let wordPts = null, formUntil = 0, dotsReady = false;
+// Saaz Galaxy (designed by Shahbaz): two glowing arms of an unfinished "S", an outer dot ring,
+// constellation lines between bright stars and a voice-reactive waveform.
+const GW = 960, GH = 768, TAU = Math.PI * 2;
+const GSPR = Array.from({ length: 16 }, (_, i) => { const s = document.createElement('canvas'); s.width = s.height = 40; const g = s.getContext('2d'), r = g.createRadialGradient(20, 20, 0, 20, 20, 20), h = 5 + i * 2.1;
+  for (const [d, l, a] of [[0, 90, 1], [.16, 70, 1], [.23, 57, .95], [.29, 50, .28], [.55, 50, .075], [1, 50, 0]]) r.addColorStop(d, 'hsla(' + h + ',100%,' + (l + i * .6) + '%,' + a + ')');
+  g.fillStyle = r; g.fillRect(0, 0, 40, 40); return s; });
+const GGLOW = (() => { const c = document.createElement('canvas'); c.width = c.height = 100; const g = c.getContext('2d'), r = g.createRadialGradient(50, 50, 0, 50, 50, 50);
+  for (const [s, a] of [[0, .92], [.14, .51], [.4, .18], [1, 0]]) r.addColorStop(s, 'rgba(255,79,6,' + a + ')'); g.fillStyle = r; g.fillRect(0, 0, 100, 100); return c; })();
+const LITE = (navigator.hardwareConcurrency || 4) < 8; // fewer dots on slower phones
+const NDUST = LITE ? 2400 : 3400, NRING = Math.round(NDUST * 0.15), NFIELD0 = Math.round(NDUST * 0.76);
+let gseed = 435; const grand = () => (gseed = Math.imul(1664525, gseed) + 1013904223 >>> 0) / 4294967296;
+const DUST = Array.from({ length: NDUST }, () => Array.from({ length: 8 }, grand));
+let gphase = 0, glast = 0;
 function sizeOrb() {
-  const w = orb.offsetWidth, dpr = Math.min(2, devicePixelRatio || 1);
-  if (!w) return;
-  const css = w * 1.5;
-  Object.assign(orbCanvas.style, { width: css + 'px', height: css + 'px', left: (w - css) / 2 + 'px', top: (w - css) / 2 + 'px' });
-  orbCanvas.width = orbCanvas.height = Math.round(css * dpr);
-  wordPts = textPoints('Saaz', orbCanvas.width); NW = Math.min(wordPts.length, NP - 140);
-  if (!dotsReady) { dotsReady = true; const W = orbCanvas.width; for (const p of parts) { const a = Math.random() * 6.283, r = W * (0.6 + Math.random() * 0.4); p.x = W / 2 + Math.cos(a) * r; p.y = W / 2 + Math.sin(a) * r; } }
+  const w = orb.offsetWidth; if (!w) return;
+  orbCanvas.width = GW; orbCanvas.height = GH;
+  Object.assign(orbCanvas.style, { width: '100%', height: '100%', left: '0', top: '0' });
 }
 addEventListener('resize', sizeOrb);
-function textPoints(word, W) {
-  const c = document.createElement('canvas'); c.width = W; c.height = W; const x = c.getContext('2d');
-  x.fillStyle = '#000'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.font = `900 ${Math.round(W * 0.28)}px Inter, system-ui, sans-serif`; try { x.letterSpacing = Math.round(W * 0.03) + 'px'; } catch {}
-  x.fillText(word, W / 2, W / 2);
-  const d = x.getImageData(0, 0, W, W).data, pts = [], step = Math.max(4, Math.round(W / 50)); // airy grid: every dot stands apart
-  const on = (xx, yy) => xx >= 0 && yy >= 0 && xx < W && yy < W && d[(yy * W + xx) * 4 + 3] > 128;
-  for (let yy = 0; yy < W; yy += step) for (let xx = 0; xx < W; xx += step) if (on(xx, yy)) pts.push([xx, yy, !(on(xx - step, yy) && on(xx + step, yy) && on(xx, yy - step) && on(xx, yy + step))]);
-  return pts;
+function formWord() {} // kept for older calls
+function drawGalaxy(t, voice) {
+  const ctx = octx, smooth = q => { q = Math.max(0, Math.min(1, q)); return q * q * (3 - 2 * q); };
+  ctx.clearRect(0, 0, GW, GH); ctx.globalCompositeOperation = 'lighter';
+  const lift = 11 * Math.sin(2 * t), stars = [], cy = 365 + lift;
+  const dot = (x, y, d, h, a, b) => { ctx.globalAlpha = Math.min(1, a); ctx.drawImage(GSPR[h], x - d / 2, y - d / 2, d, d); if (b) { ctx.globalAlpha = b; ctx.drawImage(GGLOW, x - d * 2, y - d * 2, d * 4, d * 4); } };
+  const phase = t * 2 + .12 * Math.sin(4 * t), tilt = .9 + .06 * Math.sin(t);
+  for (let i = 0; i < NDUST; i++) {
+    const [a, b, c, d, e, f, g, h] = DUST[i], side = i % 2, ring = i < NRING, field = i >= NFIELD0, bright = i % 17 === 0;
+    let u = (a + t / TAU + .024 * Math.sin(3 * t + TAU * b)) % 1; if (u < 0) u++;
+    const wave = .5 + .5 * Math.sin(4 * t + TAU * e + u * 9), pulse = (.5 + .5 * Math.sin(5 * t + TAU * g)) ** 5, spread = .64 + .52 * wave + .45 * f;
+    let x, y, fade = 1;
+    if (ring || field) {
+      const angle = TAU * b + t * (field ? 1 : 2) + .12 * Math.sin(TAU * a + 4 * t), r = field ? Math.sqrt(a) * 332 : 273 + (c + d - 1) * 59 + 10 * Math.sin(5 * angle - 3 * t);
+      x = r * Math.cos(angle); y = r * Math.sin(angle);
+      fade = field ? .33 : (.33 + .56 * (.5 + .5 * Math.sin(3 * angle - t))) * (.88 + .12 * Math.sin(4 * t + TAU * e));
+    } else {
+      const arm = phase + side * Math.PI + Math.PI + 2.58 * u ** 1.33 + .1 * Math.sin(u * 9 - 3 * t) + .08 * Math.sin(TAU * e + 3 * t);
+      const r = 11 + 246 * u + (d - .5) * 37 + 10 * Math.sin(8 * u - 3 * t);
+      const cross = (b + c + e - 1.5) * (48 + 66 * u) * spread + 14 * Math.sin(6 * t + TAU * h + u * 7);
+      x = r * Math.cos(arm) - cross * Math.sin(arm); y = (r * Math.sin(arm) + cross * Math.cos(arm)) * tilt + 10 * Math.sin(TAU * g + 3 * t);
+      fade = smooth(u / .13) * smooth((1 - u) / .33) * (.57 + .43 * wave);
+    }
+    x += 480; y += cy;
+    const size = (bright ? 10 + 7 * pulse : 4.2 + 5.8 * h ** 3 + 1.7 * pulse) * (field ? .8 : 1), alpha = fade * (bright ? .95 : .49 + .49 * f);
+    if (!ring && !field && i % 9 === 0) { ctx.globalAlpha = .031 * fade; ctx.drawImage(GGLOW, x - 56, y - 56, 112, 112); }
+    dot(x, y, size, Math.floor(4 + 11 * d), alpha, bright ? .39 * alpha : 0);
+    if (bright && alpha > .06) {
+      for (const [X, Y, A] of stars) { const dist = (X - x) ** 2 + (Y - y) ** 2;
+        if (dist < 1250 && dist > 16) { ctx.globalAlpha = .42 * Math.min(alpha, A) * smooth((1250 - dist) / 800) * smooth((dist - 16) / 100); ctx.strokeStyle = '#ffb677'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(X, Y); ctx.stroke(); } }
+      stars.push([x, y, alpha]);
+    }
+  }
+  for (let i = 0; i < (LITE ? 260 : 370); i++) {
+    const h = i * 2.4, v = h + t * (i % 2 ? 1 : -1), x = 480 + (330 + 130 * Math.sin(i * 73)) * Math.cos(v), y = 380 + (225 + 120 * Math.sin(i * 83)) * Math.sin(v) + 20 * Math.cos(h + 4 * t);
+    dot(x, y, 3 + 4 * (.5 + .5 * Math.sin(i + 3 * t)), 10, .26 + .2 * Math.sin(5 * t + 2 * i));
+  }
+  for (let i = -17; i <= 17; i++) {
+    const amp = Math.exp(-i * i / 107), H = 3 + amp * (9 + voice * 58) * (.6 + .4 * Math.sin(21 * t - i * .93 + 2 * Math.sin(i * 5)));
+    ctx.globalAlpha = .35 + amp * .62; ctx.fillStyle = '#ff9746'; ctx.beginPath(); ctx.roundRect ? ctx.roundRect(478 + i * 9, 724 - H / 2, 4, H, 2) : ctx.rect(478 + i * 9, 724 - H / 2, 4, H); ctx.fill();
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
 }
-function formWord(ms = 1800) { formUntil = performance.now() + ms; }
 let lastFrame = 0;
 function drawOrb(ts) {
   requestAnimationFrame(drawOrb);
-  if (document.hidden || !$('#view-voice').classList.contains('active')) return; // save battery
-  if (ts - lastFrame < 16) return; lastFrame = ts;
-  if (!orbCanvas.style.width) sizeOrb();
+  if (document.hidden || !$('#view-voice').classList.contains('active') || document.body.classList.contains('drawer-open')) { glast = ts; return; } // save battery
+  if (ts - lastFrame < (LITE ? 32 : 22)) return; // ~30-45 fps is plenty and keeps the phone cool
+  lastFrame = ts;
+  if (!orbCanvas.width || orbCanvas.width !== GW) sizeOrb();
   if (analyser) { analyser.getByteFrequencyData(anaData); let sum = 0; for (const v of anaData) sum += v; levelTarget = Math.min(1, sum / anaData.length / 90); }
   else if (mode === 'speaking') levelTarget = 0.35 + 0.45 * Math.abs(Math.sin(ts / 170)) * Math.abs(Math.sin(ts / 290));
   else if (mode !== 'listening') levelTarget = 0;
-  level += (levelTarget - level) * 0.2;
-  const t = ts / 1000, W = orbCanvas.width, c = W / 2, R = W / 3.3, dpr = W / parseFloat(orbCanvas.style.width || W);
-  const forming = ts < formUntil && wordPts?.length;
-  octx.clearRect(0, 0, W, W);
-  const glow = octx.createRadialGradient(c, c, R * 0.2, c, c, R * 1.6);
-  glow.addColorStop(0, '#fb923c40'); glow.addColorStop(1, '#fb923c00');
-  octx.fillStyle = glow; octx.fillRect(0, 0, W, W);
-  for (let i = 0; i < NP; i++) {
-    const p = parts[i]; let tx, ty;
-    if (forming && i < NW) { const q = wordPts[i]; tx = q[0]; ty = q[1]; }
-    else if (mode === 'speaking') { // dotted sound wave
-      const cols = 70, col = i % cols, row = Math.floor(i / cols), rows = Math.ceil(NP / cols), xn = col / (cols - 1);
-      const env = Math.sin(xn * Math.PI) ** 0.8, wav = 0.35 + 0.65 * Math.abs(Math.sin(xn * 9 + t * 7) * Math.sin(xn * 4.3 - t * 4.1));
-      const h = R * (0.12 + level * 1.1 * env * wav);
-      tx = c + (xn - 0.5) * W * 0.86 + (p.j - 0.5) * W * 0.012; ty = c + ((row + 0.5) / rows - 0.5) * 2 * h;
-    } else if (mode === 'thinking') { // three swirling orbits
-      const ring = i % 3, a = p.u * 6.283 * 3 + t * (2.2 + ring * 0.5), tilt = ring * 2.094 + t * 0.3;
-      const ex = Math.cos(a) * R, ey = Math.sin(a) * R * 0.38;
-      tx = c + ex * Math.cos(tilt) - ey * Math.sin(tilt); ty = c + ex * Math.sin(tilt) + ey * Math.cos(tilt);
-    } else if (mode === 'listening') { // full ring that ripples with your voice
-      const a = p.u * 6.283 + t * 0.6, rr = R * (0.92 + level * 0.3 * Math.sin(a * 6 + t * 5) + (p.j - 0.5) * (0.1 + level * 0.25));
-      tx = c + Math.cos(a) * rr; ty = c + Math.sin(a) * rr;
-    } else { // idle / wake: "Saaz" in glowing dots, turning in 3D, with a ring of dots orbiting it
-      const F = W * 1.6; let X, Y, Z;
-      if (i < NW && wordPts?.length) {
-        const q = wordPts[i];
-        X = q[0] - c; Y = q[1] - c; Z = 0;
-        // gentle sway, plus a full spin every 9 seconds; a quick vortex swirl in between
-        const cyc = t % 9, spin = cyc < 1.8 ? (1 - Math.cos(cyc / 1.8 * Math.PI)) * Math.PI : 0;
-        const th = 0.5 * Math.sin(t * 0.9) * (mode === 'wake' ? 1.3 : 1) + spin;
-        const x2 = X * Math.cos(th) + Z * Math.sin(th); Z = -X * Math.sin(th) + Z * Math.cos(th); X = x2;
-        const sw = cyc > 4.5 && cyc < 6 ? Math.sin((cyc - 4.5) / 1.5 * Math.PI) : 0;
-        if (sw) { const e = sw * sw, da = p.j * 6.283; X += Math.cos(da) * e * W * (0.05 + p.k * 0.12); Y += Math.sin(da) * e * W * (0.05 + p.k * 0.12); } // dots burst apart and come back together
-        Y += Math.sin(t * 2 + q[0] / W * 6) * W * 0.008;
-      } else {
-        const a = p.u * 6.283 * 2 + t * (mode === 'wake' ? 1.6 : 1.0), Rr = W * (0.445 + (p.j - 0.5) * 0.025);
-        X = Math.cos(a) * Rr; Z = Math.sin(a) * Rr; Y = Z * 0.3 + (p.k - 0.5) * W * 0.012;
-      }
-      const f = F / (F + Z); tx = c + X * f; ty = c + Y * f; p.z = Z / (W * 0.45);
-    }
-    const k = forming ? 0.09 : mode === 'speaking' ? 0.22 : mode === 'idle' || mode === 'wake' ? 0.16 : 0.075;
-    p.vx = (p.vx + (tx - p.x) * k) * 0.72; p.vy = (p.vy + (ty - p.y) * k) * 0.72;
-    p.x += p.vx; p.y += p.vy;
-    const idleish = !forming && (mode === 'idle' || mode === 'wake'), depth = idleish ? Math.max(-1, Math.min(1, p.z || 0)) : 0;
-    const tw = 0.75 + 0.25 * Math.sin(t * 3 + p.j * 20); // twinkle
-    const r = (mode === 'speaking' ? 1.25 : idleish && i < NW ? 1.35 : 1.05) * (idleish && i < NW ? 1 : idleish ? p.s * 0.8 : p.s) * dpr * (1 - depth * 0.25);
-    octx.globalAlpha = Math.max(0.25, Math.min(1, (idleish ? 0.95 - depth * 0.45 : 0.95) * tw));
-    const sp = idleish || forming ? (i < NW ? (wordPts[i][2] ? 1 : (i % 3 ? 3 : 5)) : p.c) : p.c; // word: red outline, warm inside
-    octx.drawImage(SPRITES[sp], p.x - r * 3.3, p.y - r * 3.3, r * 6.6, r * 6.6);
-  }
-  octx.globalAlpha = 1;
+  level += (levelTarget - level) * 0.25;
+  const rate = { thinking: 2.4, listening: 1.3, speaking: 1.15, wake: 1 }[mode] || 1;
+  gphase += Math.min(50, ts - glast) * rate * TAU / 16000; glast = ts;
+  const voice = mode === 'listening' || mode === 'speaking' ? 0.08 + level * 0.92 : mode === 'thinking' ? 0.25 + 0.2 * Math.sin(ts / 120) : 0.05;
+  drawGalaxy(gphase, voice);
 }
 requestAnimationFrame(drawOrb);
-setTimeout(() => formWord(2000), 250);
+if ($('#view-voice').classList.contains('active')) { document.body.classList.add('home-dark'); setTimeout(syncBars, 300); }
 window.saazDemo = m => m === 'word' ? formWord() : setMode(m);
 
 orb.onclick = () => {
