@@ -564,8 +564,8 @@ const tools = [
     input_schema: { type: 'object', properties: { app: { type: 'string' } }, required: [], additionalProperties: false } },
   { name: 'memory', description: "Saaz's long-term memory on the phone. action save: remember a fact the user tells you (where he kept something, a number, a password hint he chooses to share, a birthday...). kind 'birthday' with date MM-DD and name sets a yearly birthday reminder. action find: get everything remembered (then answer from it). action delete: forget an item by id.", strict: true,
     input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['save', 'find', 'delete'] }, text: { type: 'string' }, kind: { type: 'string', enum: ['note', 'birthday'] }, name: { type: 'string' }, date: { type: 'string' }, id: { type: 'string' } }, required: ['action', 'text', 'kind', 'name', 'date', 'id'], additionalProperties: false } },
-  { name: 'camera', description: "Saaz's eyes (phone camera). action look: open the camera (if not open) and describe what is in front of it or answer question about it (also says the names of people he taught Saaz). action remember_face: save the face now in front of the camera under name (only when the user says who it is, e.g. 'ye mera dost Javed hai'). action close: close the camera. Faces are stored only on the phone.", strict: true,
-    input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['look', 'remember_face', 'close'] }, question: { type: 'string' }, name: { type: 'string' } }, required: ['action', 'question', 'name'], additionalProperties: false } },
+  { name: 'camera', description: "Saaz's eyes (phone camera). action look: open the camera (if not open) and describe what is in front of it or answer question about it (also says the names of people he taught Saaz). action remember_face: save the face now in front of the camera under name (only when the user says who it is, e.g. 'ye mera dost Javed hai'). action close: close the camera. action quiet: stop Saaz's own comments about what it sees; action talk: turn them back on. Faces are stored only on the phone.", strict: true,
+    input_schema: { type: 'object', properties: { action: { type: 'string', enum: ['look', 'remember_face', 'close', 'quiet', 'talk'] }, question: { type: 'string' }, name: { type: 'string' } }, required: ['action', 'question', 'name'], additionalProperties: false } },
   { name: 'driving_mode', description: 'Turn driving mode on or off. When on, Saaz reads new WhatsApp/SMS messages and incoming callers aloud, even in the background, so the user can reply or answer by voice.', strict: true,
     input_schema: { type: 'object', properties: { on: { type: 'boolean' } }, required: ['on'], additionalProperties: false } },
   { name: 'expenses', description: "How much the user spent, from bank / UPI debit SMS on the phone (stays on the phone). period: 'today', 'week', 'month' (this calendar month) or 'last_month'.", strict: true,
@@ -648,10 +648,59 @@ async function openCam() {
   v.srcObject = camStream; await v.play().catch(() => {});
   await new Promise(res => { if (v.readyState >= 2) res(); else v.onloadeddata = res; setTimeout(res, 2500); });
   await new Promise(res => setTimeout(res, 600)); // let exposure settle
-  loadFaceApi().catch(() => {}); // warm up face models while he points the camera
+  loadFaceApi().then(startFaceLoop).catch(() => {}); // face models load, then known people are greeted automatically
   return v;
 }
-function closeCam() { camStream?.getTracks().forEach(t => t.stop()); camStream = null; camFrozen = false; const fz = $('#cam-freeze'); if (fz) fz.hidden = true; $('#cam')?.classList.remove('show'); window.SaazNative?.setCamOpen?.(false); }
+// Scene change: a tiny 16x12 grey picture; when it changes a lot and then holds still, Saaz takes a look.
+function sceneSig(v) { const c = document.createElement('canvas'); c.width = 16; c.height = 12; const x = c.getContext('2d'); x.drawImage(v, 0, 0, 16, 12); const d = x.getImageData(0, 0, 16, 12).data, o = []; for (let i = 0; i < d.length; i += 4) o.push((d[i] + d[i + 1] + d[i + 2]) / 3); return o; }
+const sigDiff = (a, b) => { if (!a || !b) return 255; let s = 0; for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]); return s / a.length; };
+let seenSig = null, prevSig = null, lastComment = 0, lastSeenText = '';
+async function noticeScene() {
+  if (!settings.geminiKey || settings.camTalk === false || Date.now() - lastComment < 20000) return;
+  const v = $('#cam-video'), sig = sceneSig(v), still = sigDiff(sig, prevSig) < 6; prevSig = sig;
+  if (!still || sigDiff(sig, seenSig) < 22) return; // only a new view that is held steady
+  seenSig = sig; lastComment = Date.now();
+  const b64 = camFrame(v).toDataURL('image/jpeg', 0.7).split(',')[1];
+  const j = await gGenerate({ contents: [{ role: 'user', parts: [{ inline_data: { mime_type: 'image/jpeg', data: b64 } }, { text: `You are the eyes of a voice assistant. In at most 8 Hinglish words, name the main new thing in view, like "Ye laptop hai" or "Ek kitaab dikh rahi hai, boss". If it is mostly the same as before ("${lastSeenText}") or nothing interesting (blur, wall, ceiling, dark), reply exactly SKIP. Never name or guess who a person is.` }] }] });
+  const t = (j.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim().replace(/^"|"$/g, '');
+  if (!t || /^skip/i.test(t) || t.length > 80 || !camStream || mode === 'speaking' || mode === 'thinking') return;
+  lastSeenText = t; camSay(t);
+}
+function camSay(line) {
+  addMsg('bot', line); typeReply(line); window.SaazNative?.stopListening?.(); setMode('speaking');
+  speak(line, () => { if (mode === 'speaking') { inConversation = true; followTries = 0; listenCommand(true); } });
+}
+// While the camera is live, look for faces about twice a second and greet people he taught Saaz.
+let faceLoop = 0, greeted = {}, newFaceAsked = false, unknownSince = 0;
+let faceTick = 0;
+function startFaceLoop() {
+  clearInterval(faceLoop); newFaceAsked = false; unknownSince = 0;
+  if (!faces.length && !settings.askNewFaces) { /* still run: a new face can be asked about */ }
+  let busyF = false;
+  faceLoop = setInterval(async () => {
+    if (!camStream || busyF || document.hidden) return;
+    if (mode === 'speaking' || mode === 'thinking') return;
+    busyF = true;
+    try {
+      const found = await facesIn(camFrame($('#cam-video')));
+      const names = [...new Set(found.map(d => whoIs(d.descriptor)?.name).filter(Boolean))];
+      const fresh = names.filter(n => Date.now() - (greeted[n] || 0) > 10 * 60 * 1000);
+      $('#cam-status').textContent = names.length ? '🙂 ' + names.join(', ') : found.length ? 'Naya chehra' : '';
+      if (fresh.length) {
+        fresh.forEach(n => greeted[n] = Date.now());
+        const line = fresh.length === 1 ? `Arre ${fresh[0]}! Kaise ho? Bade acche lag rahe ho aaj.` : `Arre ${fresh.join(' aur ')}! Kaise ho aap log?`;
+        camSay(line); lastComment = Date.now();
+      } else if (found.length && !names.length) {
+        unknownSince ||= Date.now();
+        if (!newFaceAsked && Date.now() - unknownSince > 3000 && mode !== 'listening') {
+          newFaceAsked = true; lastComment = Date.now(); camSay('Koi naya chehra hai, boss. Naam batao to yaad rakh lunga.');
+        }
+      } else { unknownSince = 0; if (!found.length) noticeScene().catch(() => {}); }
+    } catch {}
+    busyF = false;
+  }, 600);
+}
+function closeCam() { clearInterval(faceLoop); camStream?.getTracks().forEach(t => t.stop()); camStream = null; camFrozen = false; const fz = $('#cam-freeze'); if (fz) fz.hidden = true; $('#cam')?.classList.remove('show'); window.SaazNative?.setCamOpen?.(false); }
 // While Saaz thinks and talks, the camera freezes on the picture he pointed at and the live camera stops.
 // (A live camera puts the phone audio in "call" mode, which made replies silent and could hang them.)
 let camFrozen = false, camShot = null;
@@ -670,7 +719,7 @@ function camUnfreeze() {
 // While the camera is open, just talk: no wake word needed.
 function camListen() { if ((!camStream && !camFrozen) || mode === 'speaking' || mode === 'thinking' || mode === 'listening') return; inConversation = true; followTries = 0; listenCommand(true); }
 function camFrame(v) {
-  const c = document.createElement('canvas'), k = Math.min(1, 768 / (v.videoWidth || 768));
+  const c = document.createElement('canvas'), k = Math.min(1, (netSlow() ? 480 : 768) / (v.videoWidth || 768));
   c.width = Math.round((v.videoWidth || 640) * k); c.height = Math.round((v.videoHeight || 480) * k);
   c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); return c;
 }
@@ -698,8 +747,9 @@ function renderFaces() {
 }
 async function cameraTool({ action, question = '', name = '' }) {
   if (action === 'close') { closeCam(); return { ok: true }; }
+  if (action === 'quiet' || action === 'talk') { settings.camTalk = action === 'talk'; save('settings', settings); return { ok: true, comments: settings.camTalk ? 'on' : 'off' }; }
   const v = camFrozen ? null : await openCam(); $('#cam').classList.add('show'); $('#cam-status').textContent = action === 'remember_face' ? 'Chehra yaad kar raha hoon…' : 'Dekh raha hoon…';
-  const frame = camFrozen && camShot ? camShot : camFrame(v);
+  const frame = camShot && Date.now() - lapT0abs < 60000 ? camShot : camFrame(v); camShot = null;
   let found = [];
   try { found = await facesIn(frame); } catch (e) { if (action === 'remember_face') throw new Error('Face models could not load (' + e.message + '). Check internet once.'); }
   if (action === 'remember_face') {
@@ -1238,7 +1288,7 @@ For 'play X' use phone_action play_music (songs) or play_youtube (videos). For c
 CALLING / MESSAGING PEOPLE BY NAME: if the user message has a '(Contacts lookup ...)' note, use those matches (do not say the contact is missing if it lists matches); otherwise first call find_contact with several spellings (e.g. Ammi|Mummy|Mom|Maa). Contacts are usually saved in English letters, so ALWAYS include the English/Latin spelling of the name, the full name and the first name, e.g. for इमरान अख्तर pass 'Imran Akhtar|Imran|Akhtar|इमरान अख्तर'. Only say a contact is not saved after find_contact returned no matches. If several matches, ask which one (say the names). If the user did NOT say which kind of call (WhatsApp or normal/phone/mobile), ask exactly one short question naming the contact, e.g. 'Ammi ko WhatsApp call karun ya normal call?' - their answer is also the confirmation: 'WhatsApp' -> phone_action whatsapp_call (or whatsapp_video_call if they say video), 'normal/phone/simple/mobile/haan' -> phone_action call. If they already said the kind (e.g. 'Ammi ko WhatsApp call karo' or 'normal call karo'), just confirm once (e.g. 'Ammi ko WhatsApp call karun?') and after a yes place that kind of call. Never ask the call-type question twice. For 'send WhatsApp message to X' / 'X ko WhatsApp pe bolo ...', find the contact, say the exact text and ask 'भेज दूँ?', and after a yes call phone_action whatsapp with phone, text and confirmed true (Saaz opens the chat and sends it), or reply_message if replying to a notification.
 EMAIL: for 'any email from X', 'Imran ka mail padho', 'read my emails' use read_email (from = sender spellings incl. English). To read an email aloud or summarise it call read_email with open true. 'Read it aloud/padh ke sunao' = read the actual email text naturally (skip signatures, links, footers; if very long read the first part and ask to continue). 'Summarise' = 2-3 short spoken sentences with who, what and any action or date. To read messages or notifications use read_notifications and read them naturally (sender, then message; summarize if many). To reply to a message: say the reply you will send and ask 'Shall I send it?'; only after a clear yes call reply_message with confirmed true.
 Use the tools to manage to-dos and reminders (reminders ring as phone notifications even when Saaz is closed); for reminders compute the exact local datetime with the correct offset.
-CAMERA: 'dekho ye kya hai', 'ye kaisa dikh raha hai', 'camera kholo aur batao', 'kaun hai ye' = camera look (question = what he asked). 'ye mera dost Javed hai', 'iska naam Javed hai, yaad rakhna' = camera remember_face (name), then greet that person by name. 'camera band karo' = camera close. Never guess who an unknown person is.
+CAMERA: 'dekho ye kya hai', 'ye kaisa dikh raha hai', 'camera kholo aur batao', 'kaun hai ye' = camera look (question = what he asked). 'ye mera dost Javed hai', 'iska naam Javed hai, yaad rakhna' = camera remember_face (name), then greet that person by name. 'camera band karo' = camera close. 'chup raho / comment mat karo' while the camera is on = camera quiet; 'batate raho' = camera talk. Never guess who an unknown person is.
 MEMORY: 'yaad rakhna ...', 'note kar lo ...', 'X ka birthday 5 March ko hai' = memory save (birthday: kind birthday, name, date MM-DD). 'X kahan rakhi thi?', 'maine kya bola tha ...', 'kiska birthday aane wala hai' = memory find, then answer from it.
 SMART REPLIES: when you read him a new WhatsApp/SMS message, after reading it offer 2-3 very short reply options, numbered, e.g. 'Reply: 1) Haan aa raha hoon 2) Thodi der me call karta hoon 3) Ok'. If he says 'pehla/doosra/teesra wala bhej do' (or 1/2/3), send that option with reply_message (or phone_action whatsapp) and confirmed true; his 'bhej do' is the yes. If he picks without saying send, ask 'भेज दूँ?' once.
 DRIVING: 'driving mode on / gaadi chala raha hoon' = driving_mode on; 'driving mode band' = off. While driving keep every reply to one short sentence.
@@ -1435,7 +1485,7 @@ async function groqChat(body, onStatus) {
       let j;
       try { j = await groqFetch(b); }
       catch (e) { if (e.status !== 400 || !/reasoning/i.test(e.message)) throw e; delete b.reasoning_effort; delete b.reasoning_format; j = await groqFetch(b); }
-      lap('AI ' + model.split('/')[1] + ' ' + Math.round(performance.now() - t0) + 'ms');
+      noteAiTime(performance.now() - t0); lap('AI ' + model.split('/')[1] + ' ' + Math.round(performance.now() - t0) + 'ms');
       const txt = j.choices?.[0]?.message?.content || '';
       if (settings.bindaas && REFUSAL.test(txt) && model !== order[order.length - 1]) { last = new Error('refused'); continue; } // Bindaas: try a less strict model
       return j;
@@ -1482,6 +1532,22 @@ function quickReply(calls, outs) {
   }
   return [...new Set(said)].join(' ');
 }
+// "5 minute ka timer", "subah 6 baje alarm laga do": done on the phone with no AI call (works on a slow net).
+const HI_NUM = { ek: 1, do: 2, teen: 3, char: 4, chaar: 4, paanch: 5, panch: 5, chhe: 6, che: 6, saat: 7, aath: 8, nau: 9, das: 10, gyarah: 11, barah: 12, pandrah: 15, bees: 20, tees: 30, aadha: 0.5 };
+function quickClock(text) {
+  const t = text.toLowerCase().replace(/[.!?।]/g, ' ').trim();
+  const num = w => w == null ? NaN : /^\d+$/.test(w) ? +w : HI_NUM[w] ?? NaN;
+  let m = t.match(/^(?:saaz\s+)?(\d+|[a-z]+)\s*(second|sec|seconds|minute|minutes|min|mins|ghante|ghanta|hour|hours)\s*(?:ka|ki|for)?\s*(?:ek\s+)?timer\s*(?:laga\s*do|lagao|set\s*karo|set\s*kar\s*do|chalu\s*karo|start\s*karo)?$/);
+  if (m) { const n = num(m[1]); if (!(n > 0)) return null; const sec = Math.round(n * (/^s/.test(m[2]) ? 1 : /^m/.test(m[2]) ? 60 : 3600));
+    return { args: { action: 'set_timer', seconds: sec, label: '' }, say: (settings.lang || 'hi').startsWith('hi') ? `ठीक है बॉस, ${m[1]} ${/^s/.test(m[2]) ? 'सेकंड' : /^m/.test(m[2]) ? 'मिनट' : 'घंटे'} का टाइमर लगा दिया।` : 'Timer set, boss.' }; }
+  m = t.match(/^(?:saaz\s+)?(?:(subah|sube|savere|morning|dopahar|dopehar|shaam|sham|evening|raat|night)\s+(?:ke\s+|ko\s+)?)?(\d{1,2}|[a-z]+)(?:[:.](\d{2}))?\s*(?:baje|bje|o'?clock|am|pm|a m|p m)?\s*(?:ka|ki|ke)?\s*alarm\s*(?:laga\s*do|lagao|laga\s*de|set\s*karo|set\s*kar\s*do|set)?$/);
+  if (m) { let h = num(m[2]); const mi = +(m[3] || 0); if (!(h >= 0 && h <= 23) || mi > 59) return null;
+    const part = m[1] || '', pm = /\bpm|p m/.test(t);
+    if ((/dopahar|dopehar/.test(part) && h < 12 && h !== 12 && h <= 5) || (/shaam|sham|evening|raat|night/.test(part) && h < 12 && !(/raat|night/.test(part) && h >= 1 && h <= 4)) || (pm && h < 12)) h += 12;
+    const hh = h % 24; const say = (settings.lang || 'hi').startsWith('hi') ? `ठीक है बॉस, ${String(hh).padStart(2, '0')}:${String(mi).padStart(2, '0')} का अलार्म लगा दिया।` : `Alarm set for ${hh}:${String(mi).padStart(2, '0')}, boss.`;
+    return { args: { action: 'set_alarm', hour: hh, minute: mi, label: '', days: '' }, say }; }
+  return null;
+}
 // "YouTube kholo" / "open Instagram": open straight away, no AI call at all.
 const OPEN_RE = /^(?:(?:hey\s+)?saaz[\s,]+)?(?:open\s+(.+?)|(.+?)\s+(?:kholo|khol\s*do|khol\s*de|kholiye|open\s*kar(?:o|\s*do|\s*de)?|open|चालू\s*करो|खोलो|खोल\s*दो|खोल\s*दे|ओपन\s*करो))(?:\s+(?:please|plz|na|zara|जरा|ना))?[\s.!।]*$/i;
 function quickOpen(text) {
@@ -1495,7 +1561,7 @@ async function askGroq(text, onStatus) {
   oHistory.push({ role: 'user', content: text });
   for (let i = 0; i < 10; i++) {
     const j = await groqChat({
-      messages: [{ role: 'system', content: systemPrompt() + `\nCurrent local time: ${new Date().toString()}` }, ...oHistory],
+      messages: [{ role: 'system', content: systemPrompt() + `\nCurrent local time: ${new Date().toString()}` }, ...(netSlow() ? recentHistory(6) : oHistory)],
       tools: oTools, tool_choice: 'auto', reasoning_effort: 'low', max_completion_tokens: 2000 }, onStatus);
     const m = j.choices?.[0]?.message;
     if (!m) return "Sorry, I couldn't answer that. Try asking another way.";
@@ -1517,6 +1583,10 @@ async function askGroq(text, onStatus) {
     if (quick) { oHistory.push({ role: 'assistant', content: quick }); lap('simple action, skipped 2nd AI call'); return quick; }
   }
   return 'That took too many steps. Please try again.';
+}
+function recentHistory(turns) { // slow net: send only the last few exchanges
+  const users = oHistory.map((m, i) => m.role === 'user' ? i : -1).filter(i => i >= 0);
+  return users.length > turns ? oHistory.slice(users[users.length - turns]) : oHistory;
 }
 function trimOHistory() {
   // Keep the last 16 things the user said (with everything after them); shorten old tool outputs to save tokens.
@@ -1576,6 +1646,8 @@ async function askAny(text, onStatus) {
     try { if (front !== undefined) { settings.camFront = front; save('settings', settings); if (camStream) closeCam(); } await openCam(); $('#cam-status').textContent = 'Bolo "ye kya hai?"'; oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: 'Camera on hai, boss.' }); return 'Camera on hai, boss. Kya dekhun?'; }
     catch (e) { return e.message; }
   }
+  const qt = window.SaazNative && quickClock(text);
+  if (qt) { try { const out = await runTool('phone_action', qt.args); if (!out?.error) { oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: qt.say }); lap('clock with no AI call'); return qt.say; } } catch {} }
   const qApp = window.SaazNative && quickOpen(text);
   if (qApp) {
     try {
@@ -1716,7 +1788,7 @@ function ttsPrompt(text, vibe) {
 }
 const ttsCache = new Map();
 // "Okay boss" and the "ek sec" fillers are made once and kept on the phone (instant, and saves the free Gemini voice limit).
-const KEEP_CLIPS = new Set(['Okay boss', 'Hmm, ek second boss.', 'Ruko boss, dekhta hoon.', 'Haan boss, bas ek second.']);
+const KEEP_CLIPS = new Set(['Net thoda slow hai boss, ek second.', 'Okay boss', 'Hmm, ek second boss.', 'Ruko boss, dekhta hoon.', 'Haan boss, bas ek second.']);
 setTimeout(() => { try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k?.startsWith('clip:')) ttsCache.set(k.slice(5), pcmToWav(localStorage.getItem(k))); } } catch {} }, 0);
 async function geminiAudio(text, voice, key, vibe, signal) {
   const ck = voice + '|' + (vibe || settings.vibe || 'coach') + '|' + text;
@@ -1753,7 +1825,7 @@ const FILLERS = ['Hmm, ek second boss.', 'Ruko boss, dekhta hoon.', 'Haan boss, 
 let fillerN = 0;
 function sayFiller() {
   if (!settings.speak) return;
-  const t = FILLERS[fillerN++ % FILLERS.length];
+  const t = netSlow() ? 'Net thoda slow hai boss, ek second.' : FILLERS[fillerN++ % FILLERS.length];
   const url = [...ttsCache.entries()].find(([k]) => k.endsWith('|' + t) && k.startsWith(settings.geminiVoice || 'Sulafat'))?.[1];
   lap('filler');
   if (url) { const a = curAudio = new Audio(url); a.play().catch(() => {}); return; }
@@ -1812,19 +1884,21 @@ function speak(text, onDone) {
   text = clean(text || '');
   stopSpeaking();
   if (!settings.speak || !text) { onDone?.(); return; }
+  if (camStream) window.SaazNative?.audioNormal?.(); // camera live: make sure the reply comes out of the speaker
   if (onDone) { // watchdog: if a voice engine hangs, finish anyway so Saaz never gets stuck
     const orig = onDone, my = ++speakRun; let fired = false;
     const t = setTimeout(() => { if (fired || my !== speakRun) return; fired = true; logStop('voice hung, moved on'); stopSpeaking(); orig(); }, 25000 + text.length * 180);
     onDone = () => { if (fired) return; fired = true; clearTimeout(t); orig(); };
   }
   const latin = !/[^\u0000-ɏ -⁯₹°]/.test(text);
-  const gem = (settings.voiceMode === 'gemini' || settings.voiceMode === 'eleven') && settings.geminiKey && Date.now() > geminiTtsOffUntil;
+  const cached = [...ttsCache.keys()].some(k => k.endsWith('|' + text));
+  const gem = (settings.voiceMode === 'gemini' || settings.voiceMode === 'eleven') && settings.geminiKey && Date.now() > geminiTtsOffUntil && (cached || !netSlow());
   if (!gem) lapEnd((/gemini|eleven/.test(settings.voiceMode) ? 'backup' : settings.voiceMode) + ' voice starts');
   if (settings.voiceMode === 'cartoon') return speakCartoon(text, onDone);
   if (settings.voiceMode === 'indic' && (settings.indicUrl || '')) return speakIndic(text, onDone);
   if (settings.voiceMode === 'offline' && settings.offVoice && NATIVE?.piperSpeak) return speakOffline(text, onDone);
   if (settings.voiceMode === 'eleven' && settings.elKey && settings.elVoiceId && Date.now() > elOffUntil) return speakEleven(text, onDone);
-  if ((settings.voiceMode === 'gemini' || settings.voiceMode === 'eleven') && settings.geminiKey && Date.now() > geminiTtsOffUntil) return speakGemini(text, onDone);
+  if (gem) return speakGemini(text, onDone); // slow net: the offline / phone voice below starts at once
   if (settings.voiceMode === 'gemini' || settings.voiceMode === 'eleven') return speakBackup(text, onDone);
   if (settings.voiceMode === 'natural' && settings.groqKey && latin && text.length <= 900 && Date.now() > naturalOffUntil) return speakNatural(text, onDone);
   speakPhone(text, onDone);
@@ -1847,9 +1921,17 @@ window.saazNativeEnd = () => {
 window.saazNativeToast = t => ($('#v-status').textContent = t);
 // Why speech last stopped (shown in Settings > Contacts check box area as a debug line).
 let stopLog = [];
+// ---------- slow internet ----------
+let lastAiMs = 0, slowUntil = 0;
+function netSlow() {
+  const c = navigator.connection;
+  if (c && (/^(slow-2g|2g)$/.test(c.effectiveType || '') || (c.downlink && c.downlink < 0.7) || (c.rtt && c.rtt > 900))) return true;
+  return Date.now() < slowUntil; // the last AI answer took long: treat the net as slow for a while
+}
+function noteAiTime(ms) { lastAiMs = ms; if (ms > 6000) slowUntil = Date.now() + 5 * 60 * 1000; else if (ms < 2500) slowUntil = 0; }
 // Timing of one request (heard -> AI -> tools -> first sound), shown in the speech log.
-let lapT0 = 0, laps = [];
-function lapStart() { lapT0 = performance.now(); laps = []; }
+let lapT0 = 0, laps = [], lapT0abs = 0;
+function lapStart() { lapT0 = performance.now(); lapT0abs = Date.now(); laps = []; }
 function lap(what) { if (lapT0) laps.push(what + ' @' + Math.round(performance.now() - lapT0)); }
 function lapEnd(what) { if (!lapT0) return; lap(what); logStop('⏱ ' + laps.join(' → ')); lapT0 = 0; }
 function logStop(why) { stopLog.unshift(new Date().toLocaleTimeString() + ' ' + why); stopLog = stopLog.slice(0, 5); const el = document.getElementById('stop-log'); if (el) el.textContent = 'Speech log: ' + stopLog.join(' | '); }
@@ -1921,7 +2003,7 @@ async function voiceAsk(text) {
   if (w && w.index < 3) { text = text.slice(w.index + w[0].length).replace(/^[\s,.!?]+/, '').trim(); if (!text) { listenCommand(); return; } }
   setMode('thinking'); $('#v-reply').textContent = ''; $('#v-actions').innerHTML = ''; $('#view-voice').classList.remove('has-reply');
   addMsg('user', text); const bubble = addMsg('bot', '…');
-  lapStart(); camFreeze();
+  lapStart(); if (camStream) try { camShot = camFrame($('#cam-video')); } catch {} // the picture he pointed at; the camera stays live
   const filler = setTimeout(() => { if (mode === 'thinking') sayFiller(); }, 1400);
   const reply = await Promise.race([askAny(text, t => setMode('thinking', t)), new Promise(res => setTimeout(() => res('__slow__'), 45000))]).then(r => {
     if (r !== '__slow__') return r; busy = false; logStop('reply took over 45s, gave up'); return 'Sorry boss, jawab aane me bahut der ho gayi. Ek baar phir bolo.'; });
@@ -1931,7 +2013,6 @@ async function voiceAsk(text) {
   setMode('speaking');
   NATIVE?.idle(); // listen for "stop" or "Saaz" while talking
   speak(reply, () => {
-    camUnfreeze();
     if (mode !== 'speaking') return;
     if (opened && !followAfter) { inConversation = false; backToIdle(); return; } // music/calls: stop listening so the mic doesn't hear them
     // Keep the conversation going without the wake word (also while the opened app is on screen) until "stop" or silence.

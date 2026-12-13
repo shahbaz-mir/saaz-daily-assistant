@@ -522,6 +522,11 @@ public class MainActivity extends Activity {
             return "reading";
         }
         @JavascriptInterface public void setCamOpen(boolean on) { WakeService.camOpen = on; }
+        /** The live camera can leave the phone audio in "call" mode (quiet earpiece); put it back to normal before Saaz speaks. */
+        @JavascriptInterface public void audioNormal() {
+            runOnUiThread(() -> { try { android.media.AudioManager am = getSystemService(android.media.AudioManager.class);
+                if (am.getMode() != android.media.AudioManager.MODE_NORMAL && am.getMode() != android.media.AudioManager.MODE_IN_CALL) am.setMode(android.media.AudioManager.MODE_NORMAL); } catch (Exception ignored) {} });
+        }
         @JavascriptInterface public void setDriving(boolean on) { Prefs.setDriving(MainActivity.this, on); }
         @JavascriptInterface public boolean drivingOn() { return Prefs.driving(MainActivity.this); }
         /** Bank / UPI SMS since a time (needs the SMS permission). Kept on the phone; only the matching texts are returned. */
