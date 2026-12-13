@@ -58,7 +58,7 @@ function goPage(name) {
 function openSettings(page = 'home') {
   if (!document.body.classList.contains('drawer-open')) { document.body.classList.add('drawer-open'); window.history.pushState({ drawer: 1 }, ''); }
   $('#d-name').textContent = settings.name ? settings.name + ' ka Saaz' : 'Your Saaz';
-  goPage(page); drawerFx(); syncBars();
+  goPage(page); syncBars();
 }
 // Page reveal: dots scatter in, join up into the outline of each row, then the content appears.
 let revealRun = 0;

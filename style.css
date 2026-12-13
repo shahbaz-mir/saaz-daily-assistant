@@ -536,3 +536,4 @@ body.drawer-open main{filter:none!important}
 main,#bottom-nav,.drawer{will-change:transform}
 @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
 .dlogo{background:url(icon-192.png) center/112% no-repeat,#0b080a!important;color:transparent!important;text-shadow:none!important}
+#dfx{display:none!important}
