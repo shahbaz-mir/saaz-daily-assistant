@@ -2429,24 +2429,31 @@ window.saazUpdateStatus = st => {
     el.append(b);
   }
 };
-$('#check-update').onclick = () => {
-  if (window.SaazNative?.checkUpdate) { $('#update-msg').textContent = 'Checking…'; window.SaazNative.checkUpdate(); }
+$('#check-update').onclick = async () => {
+  if (await checkWebUpdate(true)) return; // newer screens: reloading now
+  if (window.SaazNative?.checkUpdate) { $('#update-msg').textContent = 'Screens are up to date (' + WEB_VERSION + '). Checking the app…'; window.SaazNative.checkUpdate(); }
   else { navigator.serviceWorker?.getRegistration().then(r => r?.update()); location.reload(); }
 };
 
 // Reload when a newer version of the screens is published (the app often stays open in the background).
-async function checkWebUpdate() {
-  if (WEB_VERSION.startsWith('__')) return;
+async function checkWebUpdate(force) {
+  if (WEB_VERSION.startsWith('__')) return false;
   try {
-    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return;
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return false;
     const { v } = await r.json();
-    if (v && v !== WEB_VERSION && !busy && mode !== 'listening' && mode !== 'speaking') {
-      const k = 'reloadFor:' + v; if (Date.now() - (+sessionStorage.getItem(k) || 0) < 3 * 60 * 1000) return; // no reload loops
-      sessionStorage.setItem(k, Date.now()); navigator.serviceWorker?.getRegistration().then(g => g?.update()); location.reload();
+    const quiet = !busy && mode !== 'speaking' && mode !== 'thinking' && (mode !== 'listening' || !inConversation);
+    if (v && v !== WEB_VERSION && (force || quiet)) {
+      const k = 'reloadFor:' + v; if (!force && Date.now() - (+sessionStorage.getItem(k) || 0) < 3 * 60 * 1000) return false; // no reload loops
+      sessionStorage.setItem(k, Date.now());
+      if (force) toast('Naya update mil gaya, load ho raha hai…');
+      try { await (await navigator.serviceWorker?.getRegistration())?.update(); } catch {}
+      location.replace(location.pathname + '?u=' + v.replace(/\D/g, '')); // fresh URL: skips any cached page
+      return true;
     }
   } catch {}
+  return false;
 }
-checkWebUpdate(); setInterval(checkWebUpdate, 10 * 60 * 1000);
+checkWebUpdate(); setInterval(checkWebUpdate, 5 * 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkWebUpdate(); });
 window.addEventListener('focus', checkWebUpdate);
 window.saazResume = checkWebUpdate;
