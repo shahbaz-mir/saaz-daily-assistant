@@ -35,8 +35,9 @@ function movePill() {
 }
 addEventListener('resize', movePill); setTimeout(movePill, 50);
 // ---------- settings side drawer with category pages ----------
-const PAGE_TITLES = { home: 'Settings', you: 'Profile & location', ai: 'AI brain', voice: 'Voice & language', perms: 'Permissions', check: 'Check & fix', about: 'About & updates' };
+const PAGE_TITLES = { home: 'Settings', you: 'Profile & location', ai: 'AI brain', voice: 'Language & wake word', voices: 'Voices', 'v-offline': 'Offline voices', 'v-indic': 'Indic voice', 'v-phone': 'Phone voice', 'v-cartoon': 'Cartoon voice', 'v-gemini': 'Gemini voices', 'v-eleven': 'Signature voice', perms: 'Permissions', check: 'Check & fix', about: 'About & updates' };
 let drawerPage = 'home';
+const PAGE_PARENT = { 'v-offline': 'voices', 'v-indic': 'voices', 'v-phone': 'voices', 'v-cartoon': 'voices', 'v-gemini': 'voices', 'v-eleven': 'voices' };
 function goPage(name) {
   drawerPage = name;
   document.querySelectorAll('.dpage').forEach(p => p.classList.toggle('active', p.dataset.page === name));
@@ -45,6 +46,10 @@ function goPage(name) {
   $('#settings-msg').textContent = '';
   if (name === 'perms') renderPerms?.();
   if (name === 'check') renderContactDiag?.();
+  if (name === 'v-offline' || name === 'v-cartoon') offCatalog();
+  if (name === 'v-gemini') renderVoicePicker();
+  if (name.startsWith('v') && name !== 'voice') showVoiceMode();
+  $('.dbody').scrollTop = 0;
 }
 function openSettings(page = 'home') {
   if (!document.body.classList.contains('drawer-open')) { document.body.classList.add('drawer-open'); window.history.pushState({ drawer: 1 }, ''); }
@@ -84,7 +89,7 @@ function closeSettings(fromPop) {
 }
 document.querySelectorAll('.drow').forEach(b => b.onclick = () => goPage(b.dataset.go));
 document.querySelectorAll('.menu-btn').forEach(b => b.onclick = () => openSettings());
-$('#d-back').onclick = () => goPage('home');
+$('#d-back').onclick = () => goPage(PAGE_PARENT[drawerPage] || 'home');
 $('#d-close').onclick = () => closeSettings();
 $('#scrim').onclick = () => closeSettings();
 // Phone back button: go back to the Voice screen (and close pop-up sheets) instead of leaving the app.
@@ -98,7 +103,7 @@ for (const name of ['voice', 'chat', 'tasks']) {
   };
 }
 addEventListener('popstate', e => {
-  if (document.body.classList.contains('drawer-open')) { if (drawerPage !== 'home') { goPage('home'); window.history.pushState({ drawer: 1 }, ''); } else closeSettings(true); return; }
+  if (document.body.classList.contains('drawer-open')) { if (drawerPage !== 'home') { goPage(PAGE_PARENT[drawerPage] || 'home'); window.history.pushState({ drawer: 1 }, ''); } else closeSettings(true); return; }
   for (const id of ['#guide', '#setup']) { const el = $(id); if (el?.classList.contains('show')) { el.classList.remove('show'); if (e.state?.tab) return; } }
   showTab(e.state?.tab || 'voice');
 });
@@ -112,7 +117,7 @@ function fillSettings() {
   $('#set-bindaas').checked = !!settings.bindaas;
   $('#set-bindaas').onchange = e => { if (e.target.checked && !confirm('Bindaas mode (18+): Saaz will use slang and roast you with gaali. Are you 18 or older and want this on?')) { e.target.checked = false; return; } settings.bindaas = e.target.checked; save('settings', settings); oHistory = []; gHistory = []; history = []; save('oHistory', oHistory); save('gHistory', gHistory); save('history', history); toast(settings.bindaas ? 'Bindaas mode ON 😎' : 'Bindaas mode OFF'); };
   $('#set-autoloc').checked = settings.autoLoc !== false; $('#loc-now').textContent = geo?.city ? '📍 ' + geo.city + (geo.region ? ', ' + geo.region : '') : '';
-  $('#set-wake-strict').value = settings.wakeStrict || '0.9'; $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Sulafat'; $('#set-vibe').value = settings.vibe || 'coach'; renderVoicePicker(); $('#set-elkey').value = settings.elKey || ''; $('#el-desc').value = settings.elDesc || EL_DESC; elStatus(); $('#set-off-speed').value = settings.offSpeed || '1'; $('#set-cartoon-engine').value = settings.cartoonEngine || 'auto'; $('#set-cartoon-kid').value = settings.cartoonKid || 'girl'; $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
+  $('#set-wake-strict').value = settings.wakeStrict || '0.9'; $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Sulafat'; $('#set-vibe').value = settings.vibe || 'coach'; renderVoicePicker(); $('#set-elkey').value = settings.elKey || ''; $('#el-desc').value = settings.elDesc || EL_DESC; elStatus(); $('#set-off-speed').value = settings.offSpeed || '1'; $('#set-cartoon-engine').value = settings.cartoonEngine || 'auto'; $('#set-cartoon-kid').value = settings.cartoonKid || 'girl'; indicFill(); $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
   $('#set-provider').value = settings.provider; $('#set-gkey').value = settings.geminiKey; $('#set-qkey').value = settings.groqKey || ''; showProvider();
   $('#set-key').value = settings.key; $('#set-name').value = settings.name; $('#set-city').value = settings.city;
   $('#set-model').value = settings.model; $('#set-speak').checked = settings.speak; $('#set-lang').value = settings.lang;
@@ -174,6 +179,7 @@ function speakOffline(text, onDone, force) {
   const r = N?.piperSpeak ? N.piperSpeak(settings.offVoice, text, parseFloat(settings.offSpeed || '1')) : 'noengine';
   if (r !== 'ok') { offDone = null; if (force) toast(r === 'missing' ? 'Download the voice first' : 'Offline voice not available in this app build'); speakPhone(text, onDone); }
 }
+if (settings.voiceMode === 'indic') setTimeout(() => window.indicWake?.(), 2000);
 if ((settings.voiceMode === 'offline' || settings.voiceMode === 'cartoon') && settings.offVoice) setTimeout(() => window.SaazNative?.piperWarm?.(settings.offVoice), 1500);
 // ---------- 🧸 cartoon voice: an original cute little-girl voice ----------
 const CARTOON_HI = 'हाय हाय बॉस! मैं हूँ आपकी छोटी सी साज़! बताओ ना, आज हम क्या मज़ेदार काम करें?';
@@ -228,6 +234,65 @@ $('#cartoon-test').onclick = () => {
   $('#cartoon-status').textContent = 'Playing with: ' + ({ gemini: 'Gemini', offline: 'offline voice', phone: 'phone voice' })[e] + (e === 'phone' && !settings.offVoice ? '. Tip: for a nicer free voice, tap 🆓 Offline and download Priyamvada first.' : '');
   const boy = settings.cartoonKid === 'boy';
   speakCartoon(/^hi|^ur/.test(settings.lang) ? (boy ? 'हे हे बॉस! मैं आपका नन्हा साज़ हूँ! चलो ना, आज कुछ शरारत वाला मज़ेदार काम करते हैं!' : CARTOON_HI) : (boy ? "Hehe boss! I'm your little Saaz! Come on, let's do something fun today!" : "Hiii boss! I'm your little Saaz! So, what fun thing shall we do today?"));
+};
+// ---------- 🇮🇳 Indic voice (AI4Bharat Indic Parler-TTS on the user's free Hugging Face server) ----------
+const INDIC_DESC = {
+  divya: 'Divya speaks in a sweet, warm and friendly voice with a slightly high pitch at a moderate pace. Very clear audio, close-sounding recording with no background noise.',
+  rohit: 'Rohit speaks in a calm, friendly and warm voice at a moderate pace. Very clear audio, close-sounding recording with no background noise.',
+  kid: 'A young child speaks in a cheerful, playful and very high-pitched voice, full of joy, at a slightly fast pace with clear Hindi pronunciation. Very clear audio, close-sounding recording with no background noise.' };
+const indicUrl = () => (($('#set-indic-url')?.value.trim() || settings.indicUrl || '').replace(/\/+$/, ''));
+const indicDesc = () => settings.indicPreset === 'custom' ? (settings.indicDesc || INDIC_DESC.divya) : INDIC_DESC[settings.indicPreset || 'divya'];
+let indicOffUntil = 0;
+async function indicAudio(text, ms) {
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), ms);
+  try {
+    const r = await fetch(indicUrl() + '/tts', { method: 'POST', signal: ac.signal, headers: { 'Content-Type': 'application/json', ...(settings.indicKey ? { 'x-saaz-key': settings.indicKey } : {}) }, body: JSON.stringify({ text, description: indicDesc() }) });
+    if (!r.ok) { let m = ''; try { m = (await r.json()).error || ''; } catch {} throw new Error(r.status + (m ? ': ' + m : '')); }
+    return { url: URL.createObjectURL(await r.blob()), secs: r.headers.get('x-gen-seconds') };
+  } finally { clearTimeout(to); }
+}
+function speakBackup(text, onDone) { // the voice to use when the Indic server is slow or asleep
+  if (settings.offVoice && NATIVE?.piperSpeak && NATIVE.piperInstalled?.(settings.offVoice)) return speakOffline(text, onDone);
+  speakPhone(text, onDone);
+}
+async function speakIndic(text, onDone) {
+  const token = ++speakToken;
+  if (text.length > 220 || Date.now() < indicOffUntil) return speakBackup(text, onDone);
+  try {
+    const a = await indicAudio(text, 45000);
+    if (token !== speakToken) return;
+    await new Promise(res => { const el = curAudio = new Audio(a.url); el.onended = el.onerror = () => { URL.revokeObjectURL(a.url); res(); }; el.play().catch(res); });
+    if (token !== speakToken) return;
+    curAudio = null; onDone?.();
+  } catch (e) {
+    if (token !== speakToken) return;
+    if (/^(503|5\d\d)|Failed to fetch|abort/i.test(e.message || e.name)) indicOffUntil = Date.now() + 3 * 60 * 1000;
+    logStop('Indic voice ' + (e.name === 'AbortError' ? 'too slow' : 'failed (' + e.message + ')') + ', used backup voice');
+    speakBackup(text, onDone);
+  }
+}
+window.indicWake = () => { if (indicUrl()) fetch(indicUrl() + '/').catch(() => {}); }; // wakes a sleeping server early
+function indicFill() {
+  $('#set-indic-url').value = settings.indicUrl || ''; $('#set-indic-key').value = settings.indicKey || '';
+  $('#set-indic-preset').value = settings.indicPreset || 'divya'; $('#indic-desc').value = settings.indicDesc || INDIC_DESC.divya;
+  $('#indic-desc-box').style.display = settings.indicPreset === 'custom' ? '' : 'none';
+}
+['#set-indic-url', '#set-indic-key', '#set-indic-preset', '#indic-desc'].forEach(id => $(id).onchange = () => {
+  Object.assign(settings, { indicUrl: $('#set-indic-url').value.trim().replace(/\/+$/, ''), indicKey: $('#set-indic-key').value.trim(), indicPreset: $('#set-indic-preset').value, indicDesc: $('#indic-desc').value.trim() });
+  save('settings', settings); indicFill();
+});
+$('#indic-test').onclick = async () => {
+  if (!indicUrl()) { $('#indic-status').textContent = 'First set up your free server (steps below) and paste its address.'; return; }
+  stopSpeaking(); const st = $('#indic-status'), t0 = Date.now(), btn = $('#indic-test'); btn.disabled = true;
+  const tick = setInterval(() => { st.textContent = '⏳ Making the voice… ' + Math.round((Date.now() - t0) / 1000) + 's (free server is slow; first time after sleep can take 1-2 minutes)'; }, 1000);
+  try {
+    let health = null; try { health = await (await fetch(indicUrl() + '/')).json(); } catch {}
+    if (health && !health.ready) throw new Error(health.error ? 'server error: ' + health.error : 'server is still starting (downloading the model). Try again in a few minutes.');
+    const kid = settings.indicPreset === 'kid', a = await indicAudio(kid ? 'हे हे बॉस! मैं हूँ आपका नन्हा साज़। चलो ना, आज कुछ मज़ेदार करते हैं!' : 'नमस्ते बॉस! मैं साज़ हूँ। बताइए, आज मैं आपकी क्या मदद करूँ?', 180000);
+    clearInterval(tick); st.textContent = '✅ Made in ' + (a.secs || Math.round((Date.now() - t0) / 1000)) + 's.';
+    const el = curAudio = new Audio(a.url); el.play().catch(() => {});
+  } catch (e) { clearInterval(tick); st.textContent = '❌ ' + (e.name === 'AbortError' ? 'Took too long. The server may be waking up: try again in a minute.' : /Failed to fetch/.test(e.message) ? 'Could not reach the server. Check the address.' : e.message); }
+  btn.disabled = false;
 };
 // ---------- ElevenLabs signature voice ----------
 const EL_DESC = 'A young Indian woman in her mid-20s with a clean, sweet and warm voice. Speaks natural Hinglish, Hindi mixed with English, with a soft North Indian accent. Friendly, smiling and caring, like a close friend helping you. Clear studio-quality recording, relaxed conversational pace, gentle and expressive, never robotic.';
@@ -317,20 +382,17 @@ async function previewVoice(v, btn) {
     const a = curAudio = new Audio(url); a.onended = a.onerror = () => btn?.classList.remove('busy'); await a.play();
   } catch (e) { btn?.classList.remove('busy'); delete previewCache[key]; toast(/429/.test(e.message) ? 'Gemini voice daily free limit reached, try tomorrow' : 'Could not play: ' + e.message); }
 }
+const VOICE_NAMES = { offline: '🆓 Offline voice', indic: '🇮🇳 Indic voice', phone: '📱 Phone voice', natural: '📱 Phone voice', cartoon: '🧸 Cartoon voice', gemini: '✨ Gemini voice', eleven: '💎 Signature voice' };
 function showVoiceMode() {
   const m = $('#set-voice-mode').value;
-  document.querySelectorAll('#vm-tiles [data-vm]').forEach(b => b.classList.toggle('on', b.dataset.vm === m));
-  $('#natural-box').style.display = m === 'natural' ? '' : 'none';
-  $('#gemini-voice-box').style.display = m === 'gemini' ? '' : 'none';
-  $('#eleven-box').style.display = m === 'eleven' ? '' : 'none';
-  $('#offline-box').style.display = m === 'offline' ? '' : 'none';
-  $('#cartoon-box').style.display = m === 'cartoon' ? '' : 'none';
-  if (m === 'offline' || m === 'cartoon') offCatalog();
+  document.querySelectorAll('.vrow[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  document.querySelectorAll('.use-voice').forEach(b => { const on = b.dataset.use === m; b.classList.toggle('on', on); b.textContent = on ? '✓ Saaz is using this voice' : 'Use this voice'; });
+  const nm = VOICE_NAMES[m] || m; if ($('#vnow')) $('#vnow').innerHTML = 'Now speaking with: <b>' + nm + '</b>'; if ($('#voice-now-small')) $('#voice-now-small').textContent = 'Now: ' + nm;
   try { $('#tts-engine').textContent = window.SaazNative?.ttsEngine ? 'Phone speech engine: ' + window.SaazNative.ttsEngine() + '. For the best phone voice pick an "(online, most natural)" voice below.' : ''; } catch {}
 }
+document.querySelectorAll('.use-voice').forEach(b => b.onclick = () => { $('#set-voice-mode').value = b.dataset.use; settings.voiceMode = b.dataset.use; save('settings', settings); showVoiceMode(); toast('Voice changed'); if (b.dataset.use === 'indic') window.indicWake?.(); });
 $('#get-voices').onclick = () => window.SaazNative?.installVoices ? window.SaazNative.installVoices() : window.SaazNative?.openUrl?.('market://details?id=com.google.android.tts');
 $('#set-voice-mode').onchange = showVoiceMode;
-$('#vm-tiles').addEventListener('click', e => { const b = e.target.closest('[data-vm]'); if (!b) return; $('#set-voice-mode').value = b.dataset.vm; settings.voiceMode = b.dataset.vm; save('settings', settings); showVoiceMode(); });
 $('#set-lang').onchange = () => { settings.lang = $('#set-lang').value; fillPhoneVoices(); };
 window.speechSynthesis && (speechSynthesis.onvoiceschanged = fillPhoneVoices);
 $('#test-voice').onclick = () => {
@@ -1326,6 +1388,7 @@ function speak(text, onDone) {
   if (!settings.speak || !text) { onDone?.(); return; }
   const latin = !/[^\u0000-ɏ -⁯₹°]/.test(text);
   if (settings.voiceMode === 'cartoon') return speakCartoon(text, onDone);
+  if (settings.voiceMode === 'indic' && (settings.indicUrl || '')) return speakIndic(text, onDone);
   if (settings.voiceMode === 'offline' && settings.offVoice && NATIVE?.piperSpeak) return speakOffline(text, onDone);
   if (settings.voiceMode === 'eleven' && settings.elKey && settings.elVoiceId && Date.now() > elOffUntil) return speakEleven(text, onDone);
   if ((settings.voiceMode === 'gemini' || settings.voiceMode === 'eleven') && settings.geminiKey && Date.now() > geminiTtsOffUntil) return speakGemini(text, onDone);

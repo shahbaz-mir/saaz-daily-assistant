@@ -447,3 +447,17 @@ body:not(.drawer-open) .drow{animation:none}
 .vm-tiles button.on{border-color:#f97316!important;background:linear-gradient(135deg,#fff7ed,#fff)!important;box-shadow:0 6px 18px -8px rgba(249,115,22,.55)!important}
 #view-settings label[hidden]{display:none!important}.vm-sep{border:0;border-top:1px solid #f1e7dd;margin:14px 0}
 #view-settings .dbody{overflow-x:hidden}#view-settings small{overflow-wrap:anywhere}
+/* v3.4 voices folder */
+.vgroup{margin:16px 2px 8px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#a8a29e;font-weight:800}
+.vnow{padding:12px 14px;border-radius:16px;background:linear-gradient(135deg,#fff7ed,#ffe4e6);color:#7c2d12;font-size:14px}
+.drow.vrow i{font-style:normal;font-size:18px;display:grid;place-items:center}
+.drow.vrow.on{border-color:#f97316!important;box-shadow:0 6px 18px -8px rgba(249,115,22,.55)}
+.drow.vrow.on em::before{content:"✓ ";color:#ea580c;font-weight:800}
+.use-voice{width:100%;margin-top:14px!important;padding:14px!important;border-radius:16px!important;border:0!important;background:linear-gradient(135deg,#fb923c,#e11d48)!important;color:#fff!important;font-weight:800;font-size:15px}
+.use-voice.on{background:#ecfdf5!important;color:#047857!important;border:1.5px solid #a7f3d0!important}
+.howto{margin-top:12px;font-size:13px;color:#57534e}.howto summary{font-weight:700;color:#9a3412;cursor:pointer}.howto ol{padding-left:18px;margin:8px 0 0}.howto li{margin:4px 0}
+#natural-box{display:none!important}
+#view-settings .card>button.drow.vrow{display:flex!important;flex-direction:row!important;align-items:center;gap:14px;width:100%;margin:0 0 9px!important;padding:12px 14px!important;border-radius:16px!important;background:#fff!important;border:1.5px solid #f1e7dd!important;color:#1c1917!important;box-shadow:0 3px 12px #7c2d120a!important;text-align:left;font-weight:400;min-height:0!important}
+#view-settings .card>button.drow.vrow.on{border-color:#f97316!important;background:linear-gradient(135deg,#fff7ed,#fff)!important}
+#view-settings .card .drow b{color:#1c1917}#view-settings .card .drow small{color:#8a7d72}
+#view-settings .card .drow em{color:#a8a29e;font-size:22px}
