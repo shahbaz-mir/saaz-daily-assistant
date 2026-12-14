@@ -2,14 +2,19 @@ import { quickClock, quickOpen, quickCall, isYes, faceTeach, STOP_WORDS } from '
 import { makeDraft, sameNotification } from './lib/drafts.js';
 import { parseDebit, summarize, scrubExpenses } from './lib/expenses.js';
 import { newEyeState, eyeDecide, hiName } from './lib/eye.js';
-import Anthropic from '@anthropic-ai/sdk';
+import { providers } from './lib/transport.js';
+import { budgetStatus, localVoice, hasLegacyKeys, forgetLegacyKeys } from './lib/budget.js';
+import { localIntent } from './lib/local.js';
 
 // ---------- storage ----------
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
 
-let settings = { voiceMode: 'gemini', naturalVoice: 'hannah', phoneVoice: '', provider: 'groq', groqKey: '', geminiKey: '', geminiModel: '', key: '', name: '', city: '', model: 'claude-opus-5-5', speak: true, lang: 'hi-IN', ...load('settings', {}) };
-if (!load('settings', null)?.provider) settings.provider = 'groq';
+let settings = { phoneVoice: '', name: '', city: '', speak: true, lang: 'hi-IN', autoLoc: false, ...load('settings', {}) };
+// Keep old keys and chat histories on the device until the owner chooses to remove them.
+// The selected provider is used only to display that provider's old history.
+settings.voiceMode = localVoice(settings.voiceMode, settings.offVoice ? 'offline' : 'phone');
+if (!['auto', 'phone', 'offline'].includes(settings.cartoonEngine)) settings.cartoonEngine = 'auto';
 if (!load('hindiDefault', false)) { settings.lang = 'hi-IN'; save('settings', settings); save('hindiDefault', true); } // speak Hindi by default
 let tasks = load('tasks', []);          // {id, text, done, created}
 let reminders = load('reminders', []);  // {id, text, at (ISO), fired}
@@ -48,9 +53,9 @@ function movePill() {
 }
 addEventListener('resize', movePill); setTimeout(movePill, 50);
 // ---------- settings side drawer with category pages ----------
-const PAGE_TITLES = { home: 'Settings', you: 'Profile & location', ai: 'AI brain', voice: 'Language & wake word', voices: 'Voices', 'v-offline': 'Offline voices', 'v-indic': 'Indic voice', 'v-phone': 'Phone voice', 'v-cartoon': 'Cartoon voice', 'v-gemini': 'Gemini voices', 'v-eleven': 'Signature voice', perms: 'Permissions', check: 'Check & fix', about: 'About & updates' };
+const PAGE_TITLES = { home: 'Settings', you: 'Profile & location', ai: '₹0 mode', voice: 'Language & wake word', voices: 'Voices', 'v-offline': 'Offline voices', 'v-phone': 'Phone voice', 'v-cartoon': 'Cartoon voice', perms: 'Permissions', check: 'Check & fix', about: 'About & updates' };
 let drawerPage = 'home';
-const PAGE_PARENT = { 'v-offline': 'voices', 'v-indic': 'voices', 'v-phone': 'voices', 'v-cartoon': 'voices', 'v-gemini': 'voices', 'v-eleven': 'voices' };
+const PAGE_PARENT = { 'v-offline': 'voices', 'v-phone': 'voices', 'v-cartoon': 'voices' };
 function goPage(name) {
   drawerPage = name;
   document.querySelectorAll('.dpage').forEach(p => p.classList.toggle('active', p.dataset.page === name));
@@ -60,7 +65,6 @@ function goPage(name) {
   if (name === 'perms') renderPerms?.();
   if (name === 'check') renderContactDiag?.();
   if (name === 'v-offline' || name === 'v-cartoon') offCatalog();
-  if (name === 'v-gemini') renderVoicePicker();
   if (name.startsWith('v') && name !== 'voice') showVoiceMode();
   $('.dbody').scrollTop = 0;
   requestAnimationFrame(() => dotReveal(document.querySelector('.dpage.active')));
@@ -182,12 +186,28 @@ function fillSettings() {
   $('#set-gaali').checked = settings.gaali !== false; // on by default with Bindaas (he asked for it); he can switch it off $('#gaali-row').style.display = settings.bindaas ? '' : 'none';
   $('#set-gaali').onchange = e => { if (e.target.checked && !confirm('Gaali full on (18+): in Bindaas mode Saaz will swear freely in jokes and roasts, even when you did not swear first. Turn it on?')) { e.target.checked = false; return; } settings.gaali = e.target.checked; save('settings', settings); toast(settings.gaali ? 'Gaali full on 🤬' : 'Gaali off'); history = []; oHistory = []; gHistory = []; save('history', history); save('oHistory', oHistory); save('gHistory', gHistory); };
   $('#set-bindaas').onchange = e => { if (e.target.checked && !confirm('Bindaas mode (18+): Saaz will use slang and roast you with gaali. Are you 18 or older and want this on?')) { e.target.checked = false; return; } settings.bindaas = e.target.checked; save('settings', settings); oHistory = []; gHistory = []; history = []; save('oHistory', oHistory); save('gHistory', gHistory); save('history', history); toast(settings.bindaas ? 'Bindaas mode ON 😎' : 'Bindaas mode OFF'); $('#gaali-row').style.display = settings.bindaas ? '' : 'none'; };
-  $('#set-autoloc').checked = settings.autoLoc !== false; $('#loc-now').textContent = geo?.city ? '📍 ' + geo.city + (geo.region ? ', ' + geo.region : '') : '';
-  $('#set-wake-strict').value = settings.wakeStrict || '0.7'; $('#set-voice-mode').value = settings.voiceMode; $('#set-gvoice').value = settings.geminiVoice || 'Sulafat'; $('#set-vibe').value = settings.vibe || 'coach'; renderVoicePicker(); $('#set-elkey').value = settings.elKey || ''; $('#el-desc').value = settings.elDesc || EL_DESC; elStatus(); $('#set-off-speed').value = settings.offSpeed || '1'; $('#set-cartoon-engine').value = settings.cartoonEngine || 'auto'; $('#set-cartoon-kid').value = settings.cartoonKid || 'girl'; indicFill(); $('#set-natural').value = settings.naturalVoice; fillPhoneVoices(); showVoiceMode();
-  $('#set-provider').value = settings.provider; $('#set-gkey').value = settings.geminiKey; $('#set-qkey').value = settings.groqKey || ''; $('#set-orkey').value = settings.orKey || ''; $('#set-xaikey').value = settings.xaiKey || ''; $('#set-dskey').value = settings.dsKey || ''; showProvider();
-  $('#set-key').value = settings.key; $('#set-name').value = settings.name; $('#set-city').value = settings.city; if ($('#set-passengers')) $('#set-passengers').value = settings.passengers || '';
-  $('#set-model').value = settings.model; $('#set-speak').checked = settings.speak; $('#set-lang').value = settings.lang;
+  $('#set-autoloc').checked = settings.autoLoc === true; $('#loc-now').textContent = geo?.city ? '📍 ' + geo.city + (geo.region ? ', ' + geo.region : '') : '';
+  $('#set-wake-strict').value = settings.wakeStrict || '0.7';
+  $('#set-voice-mode').value = settings.voiceMode;
+  $('#set-off-speed').value = settings.offSpeed || '1';
+  $('#set-cartoon-engine').value = settings.cartoonEngine;
+  $('#set-cartoon-kid').value = settings.cartoonKid || 'girl';
+  $('#set-name').value = settings.name;
+  $('#set-city').value = settings.city;
+  if ($('#set-passengers')) $('#set-passengers').value = settings.passengers || '';
+  $('#set-speak').checked = settings.speak;
+  $('#set-lang').value = settings.lang;
+  $('#forget-keys').hidden = !hasLegacyKeys(settings);
+  fillPhoneVoices();
+  showVoiceMode();
 }
+$('#forget-keys').onclick = () => {
+  if (!confirm('Remove saved AI keys and voice server addresses from this device? This cannot be undone.')) return;
+  forgetLegacyKeys(settings);
+  save('settings', settings);
+  $('#forget-keys').hidden = true;
+  toast('Saved keys and server addresses removed');
+};
 function phoneVoices() {
   const base = (settings.lang || 'en-IN').split('-')[0];
   if (window.SaazNative?.voices) { try { return JSON.parse(window.SaazNative.voices(base)); } catch { return []; } }
@@ -245,25 +265,20 @@ function speakOffline(text, onDone, force) {
   const r = N?.piperSpeak ? N.piperSpeak(settings.offVoice, text, parseFloat(settings.offSpeed || '1')) : 'noengine';
   if (r !== 'ok') { offDone = null; if (force) toast(r === 'missing' ? 'Download the voice first' : 'Offline voice not available in this app build'); speakPhone(text, onDone); }
 }
-if (!settings.voiceDefaultV2) { settings.voiceDefaultV2 = true; if (!['cartoon', 'indic', 'eleven'].includes(settings.voiceMode)) settings.voiceMode = 'gemini'; save('settings', settings); } // Gemini first, offline then phone as backup
-if (settings.voiceMode === 'indic') setTimeout(() => window.indicWake?.(), 2000);
-if (['offline', 'cartoon', 'gemini'].includes(settings.voiceMode) && settings.offVoice) setTimeout(() => window.SaazNative?.piperWarm?.(settings.offVoice), 1500);
+if (['offline', 'cartoon'].includes(settings.voiceMode) && settings.offVoice) {
+  setTimeout(() => window.SaazNative?.piperWarm?.(settings.offVoice), 1500);
+}
 // ---------- 🧸 cartoon voice: an original cute little-girl voice ----------
 const CARTOON_HI = 'हाय हाय बॉस! मैं हूँ आपकी छोटी सी साज़! बताओ ना, आज हम क्या मज़ेदार काम करें?';
 function cartoonEngine() {
-  const e = settings.cartoonEngine || 'auto';
-  const gem = settings.geminiKey && Date.now() > geminiTtsOffUntil, off = !!cartoonOffVoice() && !!window.SaazNative?.piperSpeakPitch;
-  if (e === 'gemini') return gem ? 'gemini' : off ? 'offline' : 'phone';
-  if (e === 'offline') return off ? 'offline' : 'phone';
-  if (e === 'phone') return 'phone';
-  return gem ? 'gemini' : off ? 'offline' : 'phone';
+  return settings.cartoonEngine !== 'phone' && cartoonOffVoice() && window.SaazNative?.piperSpeakPitch ? 'offline' : 'phone';
 }
 function cartoonOffVoice() {
   const N = window.SaazNative; if (!N?.piperInstalled) return '';
   const pref = settings.cartoonKid === 'boy' ? ['hi_IN-pratham-medium', 'hi_IN-rohan-medium', settings.offVoice] : [settings.offVoice, 'hi_IN-priyamvada-medium'];
   return pref.find(v => v && N.piperInstalled(v)) || '';
 }
-function speakCartoonLocal(text, onDone) {
+function speakCartoon(text, onDone) {
   const N = window.SaazNative, cv = cartoonOffVoice(), boy = settings.cartoonKid === 'boy';
   if (cv && N?.piperSpeakPitch && (settings.cartoonEngine || 'auto') !== 'phone') {
     offText = text; const done = offDone = onDone || (() => {}); clearTimeout(offTimer);
@@ -287,265 +302,49 @@ function speakCartoonPhone(text, onDone) {
   }
   speakPhone(text, onDone);
 }
-function speakCartoon(text, onDone) {
-  const e = cartoonEngine();
-  const boy = settings.cartoonKid === 'boy';
-  if (e === 'gemini') return speakGemini(text, onDone, boy ? 'Puck' : 'Leda', boy ? 'cartoonBoy' : 'cartoon');
-  speakCartoonLocal(text, onDone);
-}
 $('#set-cartoon-kid').onchange = () => { settings.cartoonKid = $('#set-cartoon-kid').value; save('settings', settings); $('#cartoon-test').click(); };
 $('#set-cartoon-engine').onchange = () => { settings.cartoonEngine = $('#set-cartoon-engine').value; save('settings', settings); };
 $('#cartoon-test').onclick = () => {
-  if (!settings.geminiKey && $('#set-gkey')?.value.trim()) settings.geminiKey = $('#set-gkey').value.trim();
   stopSpeaking(); const e = cartoonEngine();
-  $('#cartoon-status').textContent = 'Playing with: ' + ({ gemini: 'Gemini', offline: 'offline voice', phone: 'phone voice' })[e] + (e === 'phone' && !settings.offVoice ? '. Tip: for a nicer free voice, tap 🆓 Offline and download Priyamvada first.' : '');
+  $('#cartoon-status').textContent = 'Playing with: ' + ({ offline: 'offline voice', phone: 'phone voice' })[e] + (e === 'phone' && !settings.offVoice ? '. Tip: for a nicer free voice, tap 🆓 Offline and download Priyamvada first.' : '');
   const boy = settings.cartoonKid === 'boy';
   speakCartoon(/^hi|^ur/.test(settings.lang) ? (boy ? 'हे हे बॉस! मैं आपका नन्हा साज़ हूँ! चलो ना, आज कुछ शरारत वाला मज़ेदार काम करते हैं!' : CARTOON_HI) : (boy ? "Hehe boss! I'm your little Saaz! Come on, let's do something fun today!" : "Hiii boss! I'm your little Saaz! So, what fun thing shall we do today?"));
 };
-// ---------- 🇮🇳 Indic voice (AI4Bharat Indic Parler-TTS on the user's free Hugging Face server) ----------
-const INDIC_DESC = {
-  divya: 'Divya speaks in a sweet, warm and friendly voice with a slightly high pitch at a moderate pace. Very clear audio, close-sounding recording with no background noise.',
-  rohit: 'Rohit speaks in a calm, friendly and warm voice at a moderate pace. Very clear audio, close-sounding recording with no background noise.',
-  kid: 'A young child speaks in a cheerful, playful and very high-pitched voice, full of joy, at a slightly fast pace with clear Hindi pronunciation. Very clear audio, close-sounding recording with no background noise.' };
-const indicUrl = () => (($('#set-indic-url')?.value.trim() || settings.indicUrl || '').replace(/\/+$/, ''));
-const indicDesc = () => settings.indicPreset === 'custom' ? (settings.indicDesc || INDIC_DESC.divya) : INDIC_DESC[settings.indicPreset || 'divya'];
-let indicOffUntil = 0;
-const linkedVoice = () => ['tara', 'veer'].includes(settings.indicPreset) ? settings.indicPreset : '';
-async function indicAudio(text, ms) {
-  const ac = new AbortController(), to = setTimeout(() => ac.abort(), ms);
-  try {
-    const lv = linkedVoice(); // Tara / Veer: Saaz Linked voices (Kokoro + Saaz pitch & loudness shaping)
-    const r = await fetch(indicUrl() + (lv ? '/linked' : '/tts'), { method: 'POST', signal: ac.signal, headers: { 'Content-Type': 'application/json', ...(settings.indicKey ? { 'x-saaz-key': settings.indicKey } : {}) }, body: JSON.stringify(lv ? { text, voice: lv } : { text, description: indicDesc() }) });
-    if (!r.ok) { let m = ''; try { m = (await r.json()).error || ''; } catch {} throw new Error(r.status + (m ? ': ' + m : '')); }
-    return { url: URL.createObjectURL(await r.blob()), secs: r.headers.get('x-gen-seconds') };
-  } finally { clearTimeout(to); }
-}
-function speakBackup(text, onDone) { // the voice to use when the Indic server is slow or asleep
-  if (settings.offVoice && NATIVE?.piperSpeak && NATIVE.piperInstalled?.(settings.offVoice)) return speakOffline(text, onDone);
-  speakPhone(text, onDone);
-}
-// Tara / Veer (Saaz Linked): fast GPU server first (Modal), then the free Hugging Face server, then the backup voice.
-// Sentence streaming: the first sentence is requested at once and starts playing while the rest are being made.
-const linkedServers = () => [settings.linkedUrl, settings.indicUrl].map(u => (u || '').replace(/\/+$/, '')).filter(Boolean);
-let linkedWarmAt = 0;
-window.linkedWarm = () => { if (!linkedVoice() || settings.voiceMode !== 'indic' || Date.now() - linkedWarmAt < 30000) return; linkedWarmAt = Date.now(); const u = linkedServers()[0]; if (u) fetch(u + '/warm').catch(() => {}); };
-async function linkedPart(text, ms) {
-  let last;
-  for (const u of linkedServers()) {
-    const ac = new AbortController(), to = setTimeout(() => ac.abort(), ms);
-    try {
-      const r = await fetch(u + '/linked', { method: 'POST', signal: ac.signal, headers: { 'Content-Type': 'application/json', ...(settings.indicKey ? { 'x-saaz-key': settings.indicKey } : {}) }, body: JSON.stringify({ text, voice: linkedVoice() }) });
-      if (!r.ok) throw new Error(String(r.status));
-      return URL.createObjectURL(await r.blob());
-    } catch (e) { last = e; } finally { clearTimeout(to); }
-  }
-  throw last || new Error('no server');
-}
-// Play one clip: resolves when it ends, rejects if it can't play (so the caller falls back instead of skipping words).
-function playClip(url) {
-  return new Promise((res, rej) => {
-    const el = curAudio = new Audio(url);
-    el.onended = () => { URL.revokeObjectURL(url); res(); };
-    el.onerror = () => { URL.revokeObjectURL(url); rej(new Error('audio error')); };
-    el.play().catch(e => { URL.revokeObjectURL(url); rej(e); });
-  });
-}
-async function speakLinked(text, onDone) {
-  const token = ++speakToken;
-  const parts = (text.match(/[^।.!?]+[।.!?]*/g) || [text]).map(x => x.trim()).filter(Boolean);
-  const jobs = parts.map((p, i) => i === 0 ? linkedPart(p, 12000) : null);
-  const quiet = j => { j?.catch?.(() => {}); return j; }; // a prefetch that fails is handled when its turn comes
-  quiet(jobs[0]);
-  let i = 0;
-  try {
-    for (; i < parts.length; i++) {
-      if (i + 1 < parts.length && !jobs[i + 1]) jobs[i + 1] = quiet(linkedPart(parts[i + 1], 20000)); // make the next one while this one plays
-      const url = await jobs[i];
-      if (token !== speakToken) return;
-      if (i === 0) lap('Linked voice ready');
-      await playClip(url);
-      if (token !== speakToken) return;
-    }
-    curAudio = null; onDone?.();
-  } catch (e) {
-    if (token !== speakToken) return;
-    curAudio = null;
-    logStop('Tara/Veer voice failed (' + (e.name === 'AbortError' ? 'too slow' : e.message) + '), used backup voice');
-    speakBackup(parts.slice(i).join(' ') || text, onDone); // only what was not spoken yet
-  }
-}
-async function speakIndic(text, onDone) {
-  if (linkedVoice() && linkedServers().length) return speakLinked(text, onDone);
-  const token = ++speakToken;
-  if (text.length > (linkedVoice() ? 1200 : 220) || Date.now() < indicOffUntil) return speakBackup(text, onDone);
-  try {
-    const a = await indicAudio(text, linkedVoice() ? 20000 : 45000);
-    if (token !== speakToken) return;
-    await playClip(a.url);
-    if (token !== speakToken) return;
-    curAudio = null; onDone?.();
-  } catch (e) {
-    if (token !== speakToken) return;
-    curAudio = null;
-    if (/^(503|5\d\d)|Failed to fetch|abort/i.test(e.message || e.name)) indicOffUntil = Date.now() + 3 * 60 * 1000;
-    logStop('Indic voice ' + (e.name === 'AbortError' ? 'too slow' : 'failed (' + e.message + ')') + ', used backup voice');
-    speakBackup(text, onDone);
-  }
-}
-window.indicWake = () => { if (indicUrl()) fetch(indicUrl() + '/').catch(() => {}); }; // wakes a sleeping server early
-function indicFill() {
-  $('#set-linked-url').value = settings.linkedUrl || ''; $('#set-indic-url').value = settings.indicUrl || ''; $('#set-indic-key').value = settings.indicKey || '';
-  $('#set-indic-preset').value = settings.indicPreset || 'divya'; $('#indic-desc').value = settings.indicDesc || INDIC_DESC.divya;
-  $('#indic-desc-box').style.display = settings.indicPreset === 'custom' ? '' : 'none';
-}
-['#set-indic-url', '#set-indic-key', '#set-indic-preset', '#indic-desc', '#set-linked-url'].forEach(id => $(id).onchange = () => {
-  Object.assign(settings, { linkedUrl: $('#set-linked-url').value.trim().replace(/\/+$/, ''), indicUrl: $('#set-indic-url').value.trim().replace(/\/+$/, ''), indicKey: $('#set-indic-key').value.trim(), indicPreset: $('#set-indic-preset').value, indicDesc: $('#indic-desc').value.trim() });
-  save('settings', settings); indicFill();
-});
-$('#indic-test').onclick = async () => {
-  if (linkedVoice() && linkedServers().length) { const st = $('#indic-status'), t0 = Date.now(); st.textContent = '⏳ Bana raha hoon…'; stopSpeaking();
-    try { const u = await linkedPart('जी बॉस, मैं साज़ हूँ। आज आपके लिए क्या करूँ?', 60000); st.textContent = '✅ ' + ((Date.now() - t0) / 1000).toFixed(1) + 's me bana (pehli baar server jaagne me zyada lagta hai).'; const el = curAudio = new Audio(u); el.play().catch(() => {}); }
-    catch (e) { st.textContent = '❌ Server tak nahi pahunch paya (' + (e.name === 'AbortError' ? 'bahut der' : e.message) + '). Address check karo.'; } return; }
-  if (!indicUrl()) { $('#indic-status').textContent = 'No server set. For free Tara/Veer use Voices > Offline (no server needed).'; return; }
-  stopSpeaking(); const st = $('#indic-status'), t0 = Date.now(), btn = $('#indic-test'); btn.disabled = true;
-  const tick = setInterval(() => { st.textContent = '⏳ Making the voice… ' + Math.round((Date.now() - t0) / 1000) + 's (first time after sleep can take 1-2 minutes)'; }, 1000);
-  try {
-    let health = null; try { health = await (await fetch(indicUrl() + '/')).json(); } catch {}
-    if (health && !health.ready) throw new Error(health.error ? 'server error: ' + health.error : 'server is still starting (downloading the model). Try again in a few minutes.');
-    const kid = settings.indicPreset === 'kid', a = await indicAudio(kid ? 'हे हे बॉस! मैं हूँ आपका नन्हा साज़। चलो ना, आज कुछ मज़ेदार करते हैं!' : 'नमस्ते बॉस! मैं साज़ हूँ। बताइए, आज मैं आपकी क्या मदद करूँ?', 180000);
-    clearInterval(tick); st.textContent = '✅ Made in ' + (a.secs || Math.round((Date.now() - t0) / 1000)) + 's.';
-    const el = curAudio = new Audio(a.url); el.play().catch(() => {});
-  } catch (e) { clearInterval(tick); st.textContent = '❌ ' + (e.name === 'AbortError' ? 'Took too long. The server may be waking up: try again in a minute.' : /Failed to fetch/.test(e.message) ? 'Could not reach the server. Check the address.' : e.message); }
-  btn.disabled = false;
-};
-// ---------- ElevenLabs signature voice ----------
-const EL_DESC = 'A young Indian woman in her mid-20s with a clean, sweet and warm voice. Speaks natural Hinglish, Hindi mixed with English, with a soft North Indian accent. Friendly, smiling and caring, like a close friend helping you. Clear studio-quality recording, relaxed conversational pace, gentle and expressive, never robotic.';
-const EL_SAMPLE = 'हाय बॉस! मैं साज़ हूँ, आपकी अपनी assistant. बताइए, आज क्या करना है? Alarm लगाना हो, किसी को call करना हो, या बस थोड़ी सी बातें करनी हों, मैं हमेशा आपके साथ हूँ। चलिए, आज का दिन शानदार बनाते हैं!';
-let elOffUntil = 0, elPrev = [];
-const elKey = () => $('#set-elkey')?.value.trim() || settings.elKey || '';
-function elStatus(t) { const el = $('#el-status'); if (el) el.textContent = t || (settings.elVoiceId ? '✅ Saaz voice is set' + (settings.elVoiceName ? ': ' + settings.elVoiceName : '') + '. Create new ones any time.' : 'No voice yet: add the key and tap Create.'); }
-async function elFetch(path, body) {
-  const r = await fetch('https://api.elevenlabs.io' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'xi-api-key': elKey() }, body: JSON.stringify(body) });
-  if (!r.ok) { let m = ''; try { const j = await r.json(); m = j.detail?.message || j.detail?.status || (typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail || j)); } catch {} throw new Error(r.status + (m ? ': ' + m : '')); }
-  return r;
-}
-$('#set-elkey').onchange = () => { settings.elKey = $('#set-elkey').value.trim(); save('settings', settings); };
-$('#el-desc').onchange = () => { settings.elDesc = $('#el-desc').value.trim(); save('settings', settings); };
-$('#el-design').onclick = async () => {
-  if (!elKey()) { toast('Paste your ElevenLabs key first'); return; }
-  settings.elKey = elKey(); settings.elDesc = $('#el-desc').value.trim() || EL_DESC; save('settings', settings);
-  const btn = $('#el-design'); btn.disabled = true; elStatus('Designing 3 voices… (10-30 seconds)'); $('#el-previews').innerHTML = '';
-  try {
-    const r = await elFetch('/v1/text-to-voice/design?output_format=mp3_44100_128', { voice_description: settings.elDesc, text: EL_SAMPLE, model_id: 'eleven_multilingual_ttv_v2', guidance_scale: 4 });
-    const j = await r.json(); elPrev = j.previews || [];
-    $('#el-previews').innerHTML = elPrev.map((p, i) => `<div class="vcard" data-el="${i}"><span class="vav f">${i + 1}</span><span class="vtx"><b>Voice ${i + 1}</b><small>Tap ▶ to hear, tap card to choose</small></span><button type="button" class="vplay" data-elplay="${i}"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></button></div>`).join('');
-    elStatus(elPrev.length ? 'Listen to all 3, then tap the one you like.' : 'No voices came back, try again.');
-  } catch (e) { elStatus('❌ ' + (/401/.test(e.message) ? 'Key not accepted. Check the key and its permissions.' : e.message)); }
-  btn.disabled = false;
-};
-$('#el-previews').addEventListener('click', async e => {
-  const pl = e.target.closest('[data-elplay]'), card = e.target.closest('[data-el]');
-  if (pl) { const p = elPrev[+pl.dataset.elplay]; stopSpeaking(); document.querySelectorAll('.vplay.busy').forEach(b => b.classList.remove('busy')); pl.classList.add('busy');
-    const a = curAudio = new Audio(`data:${p.media_type || 'audio/mpeg'};base64,${p.audio_base_64}`); a.onended = a.onerror = () => pl.classList.remove('busy'); a.play().catch(() => pl.classList.remove('busy')); return; }
-  if (!card) return;
-  const i = +card.dataset.el, p = elPrev[i]; elStatus('Saving voice ' + (i + 1) + '…');
-  try {
-    const r = await elFetch('/v1/text-to-voice', { voice_name: 'Saaz ' + new Date().toISOString().slice(0, 10) + ' #' + (i + 1), voice_description: settings.elDesc || EL_DESC, generated_voice_id: p.generated_voice_id });
-    const j = await r.json(); settings.elVoiceId = j.voice_id; settings.elVoiceName = 'Voice ' + (i + 1); settings.voiceMode = 'eleven'; $('#set-voice-mode').value = 'eleven'; save('settings', settings);
-    document.querySelectorAll('#el-previews .vcard').forEach(c => c.classList.toggle('on', c === card)); elStatus(); toast('Saaz has a new voice'); speak(settings.lang?.startsWith('hi') ? 'हाय बॉस! अब मैं इसी आवाज़ में बोलूँगी।' : 'Hi boss! I will speak in this voice from now on.');
-  } catch (e) { elStatus('❌ ' + (/voice.?limit|maximum|slots/i.test(e.message) ? 'Your ElevenLabs voice slots are full. Delete an old voice on elevenlabs.io and try again.' : e.message)); }
-});
-async function speakEleven(text, onDone) {
-  const token = ++speakToken;
-  try {
-    const ck = 'el|' + settings.elVoiceId + '|' + text; let url = text.length <= 40 ? ttsCache.get(ck) : null;
-    if (!url) {
-      const r = await elFetch(`/v1/text-to-speech/${settings.elVoiceId}?output_format=mp3_44100_128`, { text, model_id: 'eleven_flash_v2_5', voice_settings: { stability: 0.45, similarity_boost: 0.8, style: 0.25, use_speaker_boost: true } });
-      url = URL.createObjectURL(await r.blob());
-      if (text.length <= 40) { ttsCache.set(ck, url); if (ttsCache.size > 40) ttsCache.delete(ttsCache.keys().next().value); }
-    }
-    if (token !== speakToken) return;
-    await new Promise(res => { const a = curAudio = new Audio(url); a.onended = a.onerror = () => { if (![...ttsCache.values()].includes(url)) URL.revokeObjectURL(url); res(); }; a.play().catch(res); });
-    if (token !== speakToken) return;
-    curAudio = null; onDone?.();
-  } catch (e) {
-    if (token !== speakToken) return;
-    if (/^(401|402|429)|quota|credits/i.test(e.message)) { elOffUntil = Date.now() + 6 * 3600 * 1000; toast('ElevenLabs free limit reached, using backup voice'); }
-    logStop('ElevenLabs voice failed (' + e.message + '), used backup voice');
-    if (settings.geminiKey && Date.now() > geminiTtsOffUntil) speakGemini(text, onDone); else speakPhone(text, onDone);
-  }
-}
-const GVOICES = [
-  ['Sulafat', 'Warm', 'f'], ['Achird', 'Friendly', 'm'], ['Leda', 'Youthful', 'f'], ['Aoede', 'Breezy', 'f'], ['Autonoe', 'Bright', 'f'],
-  ['Zephyr', 'Bright', 'f'], ['Laomedeia', 'Upbeat', 'f'], ['Despina', 'Smooth', 'f'], ['Vindemiatrix', 'Gentle', 'f'], ['Kore', 'Firm', 'f'],
-  ['Puck', 'Upbeat', 'm'], ['Sadachbia', 'Lively', 'm'], ['Charon', 'Calm', 'm'], ['Fenrir', 'Excitable', 'm'], ['Umbriel', 'Easy-going', 'm']];
-const previewCache = {};
-function renderVoicePicker() {
-  const box = $('#vpick'); if (!box) return;
-  const cur = $('#set-gvoice').value || 'Sulafat';
-  box.innerHTML = GVOICES.map(([n, d, g]) => `<div class="vcard${n === cur ? ' on' : ''}" data-v="${n}" role="button" tabindex="0"><span class="vav ${g}">${n[0]}</span><span class="vtx"><b>${n}</b><small>${d} · ${g === 'f' ? 'female' : 'male'}</small></span><button type="button" class="vplay" data-play="${n}" aria-label="Play ${n}"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></svg></button></div>`).join('');
-}
-$('#vpick').addEventListener('click', e => {
-  const play = e.target.closest('[data-play]'), card = e.target.closest('.vcard');
-  if (play) { previewVoice(play.dataset.play, play); return; }
-  if (card) { $('#set-gvoice').value = card.dataset.v; settings.geminiVoice = card.dataset.v; save('settings', settings); renderVoicePicker(); previewVoice(card.dataset.v, card.querySelector('.vplay')); }
-});
-$('#set-vibe').onchange = () => { settings.vibe = $('#set-vibe').value; save('settings', settings); for (const k in previewCache) delete previewCache[k]; };
-function previewLine() {
-  const n = settings.name ? settings.name.split(' ')[0] : 'boss';
-  return /^hi|^ur/.test(settings.lang) ? `हाय ${n}! मैं साज़ हूँ। बताइए, आज किस चीज़ की तैयारी कर रहे हैं? कोई exam है क्या?` : `Hi ${n}! I'm Saaz. So tell me, are you preparing for any exam these days?`;
-}
-async function previewVoice(v, btn) {
-  if (!settings.geminiKey && !$('#set-gkey')?.value.trim()) { toast('Add your free Gemini key in AI settings first'); return; }
-  stopSpeaking();
-  document.querySelectorAll('.vplay.busy').forEach(b => b.classList.remove('busy'));
-  btn?.classList.add('busy');
-  const key = v + '|' + (settings.vibe || 'coach') + '|' + settings.lang;
-  try {
-    const url = previewCache[key] || (previewCache[key] = await geminiAudio(previewLine(), v, settings.geminiKey || $('#set-gkey').value.trim()));
-    const a = curAudio = new Audio(url); a.onended = a.onerror = () => btn?.classList.remove('busy'); await a.play();
-  } catch (e) { btn?.classList.remove('busy'); delete previewCache[key]; toast(/429/.test(e.message) ? 'Gemini voice daily free limit reached, try tomorrow' : 'Could not play: ' + e.message); }
-}
-const VOICE_NAMES = { offline: '🆓 Offline voice', indic: '🇮🇳 Indic voice', phone: '📱 Phone voice', natural: '📱 Phone voice', cartoon: '🧸 Cartoon voice', gemini: '✨ Gemini voice', eleven: '💎 Signature voice' };
+const VOICE_NAMES = { offline: '🆓 Offline voice', phone: '📱 Phone voice', cartoon: '🧸 Cartoon voice' };
 function showVoiceMode() {
   const m = $('#set-voice-mode').value;
   document.querySelectorAll('.vrow[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
   document.querySelectorAll('.use-voice').forEach(b => { const on = b.dataset.use === m; b.classList.toggle('on', on); b.textContent = on ? '✓ Saaz is using this voice' : 'Use this voice'; });
   const nm = VOICE_NAMES[m] || m; if ($('#vnow')) $('#vnow').innerHTML = 'Now speaking with: <b>' + nm + '</b>'; if ($('#voice-now-small')) $('#voice-now-small').textContent = 'Now: ' + nm;
-  try { $('#tts-engine').textContent = window.SaazNative?.ttsEngine ? 'Phone speech engine: ' + window.SaazNative.ttsEngine() + '. For the best phone voice pick an "(online, most natural)" voice below.' : ''; } catch {}
+  try { $('#tts-engine').textContent = window.SaazNative?.ttsEngine ? 'Phone speech engine: ' + window.SaazNative.ttsEngine() + '. System voices may use the internet.' : ''; } catch {}
 }
-document.querySelectorAll('.use-voice').forEach(b => b.onclick = () => { $('#set-voice-mode').value = b.dataset.use; settings.voiceMode = b.dataset.use; save('settings', settings); showVoiceMode(); toast('Voice changed'); if (b.dataset.use === 'indic') window.indicWake?.(); });
+document.querySelectorAll('.use-voice').forEach(b => b.onclick = () => {
+  settings.voiceMode = localVoice(b.dataset.use);
+  $('#set-voice-mode').value = settings.voiceMode;
+  save('settings', settings); showVoiceMode(); toast('Voice changed');
+});
 $('#get-voices').onclick = () => window.SaazNative?.installVoices ? window.SaazNative.installVoices() : window.SaazNative?.openUrl?.('market://details?id=com.google.android.tts');
 $('#set-voice-mode').onchange = showVoiceMode;
 $('#set-lang').onchange = () => { settings.lang = $('#set-lang').value; fillPhoneVoices(); };
 window.speechSynthesis && (speechSynthesis.onvoiceschanged = fillPhoneVoices);
 $('#test-voice').onclick = () => {
   const prev = { ...settings };
-  Object.assign(settings, { speak: true, lang: $('#set-lang').value, wakeStrict: $('#set-wake-strict').value, voiceMode: $('#set-voice-mode').value, geminiVoice: $('#set-gvoice').value, vibe: $('#set-vibe').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, groqKey: $('#set-qkey').value.trim() || settings.groqKey, geminiKey: $('#set-gkey').value.trim() || settings.geminiKey });
+  Object.assign(settings, { speak: true, lang: $('#set-lang').value,
+    voiceMode: localVoice($('#set-voice-mode').value), phoneVoice: $('#set-phone-voice').value });
   speak(settings.lang.startsWith('hi') ? 'नमस्ते बॉस! मैं साज़ हूँ। बताइए, आज मैं आपकी क्या मदद करूँ?' : `Hi${settings.name ? ' ' + settings.name : ''}! I'm Saaz, your personal assistant. How can I help you today?`, () => {});
   settings = prev;
 };
-function showProvider() {
-  const v = $('#set-provider').value;
-  $('#groq-box').style.display = v === 'groq' ? '' : 'none';
-  $('#gemini-box').style.display = v === 'gemini' || v === 'groq' ? '' : 'none';
-  $('#claude-box').style.display = v === 'claude' ? '' : 'none';
-}
-$('#set-provider').onchange = showProvider;
-$('#save-settings').onclick = async () => {
-  const gk = $('#set-gkey').value.trim();
-  settings = { ...settings, passengers: ($('#set-passengers')?.value || '').trim(), wakeStrict: $('#set-wake-strict').value, bindaas: $('#set-bindaas').checked, autoLoc: $('#set-autoloc').checked, voiceMode: $('#set-voice-mode').value, geminiVoice: $('#set-gvoice').value, vibe: $('#set-vibe').value, naturalVoice: $('#set-natural').value, phoneVoice: $('#set-phone-voice').value, provider: $('#set-provider').value, groqKey: $('#set-qkey').value.trim(), orKey: $('#set-orkey').value.trim(), xaiKey: $('#set-xaikey').value.trim(), dsKey: $('#set-dskey').value.trim(), geminiKey: gk, geminiModel: gk === settings.geminiKey ? settings.geminiModel : '', geminiModels: gk === settings.geminiKey ? settings.geminiModels : [], key: $('#set-key').value.trim(), name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
-    model: $('#set-model').value, speak: $('#set-speak').checked, lang: $('#set-lang').value };
-  save('settings', settings); client = null; updateLocation(true); window.SaazNative?.setWakeStrict?.(+settings.wakeStrict || 0.8);
-  $('#settings-msg').textContent = 'Saved.';
-  if (settings.provider === 'groq') $('#settings-msg').textContent = settings.groqKey ? 'Saved. Using Groq (free, fast).' + (settings.geminiKey ? ' Gemini is the backup.' : '') : 'Saved. Paste your free Groq key to start.';
-  if (settings.geminiKey && (settings.provider === 'gemini' || !settings.geminiModels?.length)) {
-    try { await pickGeminiModel(); if (settings.provider === 'gemini') $('#settings-msg').textContent = 'Saved. Using ' + settings.geminiModel + ' (free).'; }
-    catch (e) { $('#settings-msg').textContent = 'Saved, but the Gemini key did not work: ' + e.message; toast('⚠️ Gemini key did not work'); return; }
-  }
-  $('#v-badge').textContent = { groq: 'Groq · free', gemini: 'Gemini · free', claude: 'Claude' }[settings.provider] || '';
-  const need = ({ groq: settings.groqKey, gemini: settings.geminiKey, claude: settings.key })[settings.provider];
-  if (!need) { toast('Saved. Add your key to start.'); return; }
+$('#save-settings').onclick = () => {
+  Object.assign(settings, {
+    passengers: ($('#set-passengers')?.value || '').trim(), wakeStrict: $('#set-wake-strict').value,
+    bindaas: $('#set-bindaas').checked, autoLoc: $('#set-autoloc').checked,
+    voiceMode: localVoice($('#set-voice-mode').value), phoneVoice: $('#set-phone-voice').value,
+    name: $('#set-name').value.trim(), city: $('#set-city').value.trim(),
+    speak: $('#set-speak').checked, lang: $('#set-lang').value,
+  });
+  save('settings', settings);
+  updateLocation(true);
+  window.SaazNative?.setWakeStrict?.(+settings.wakeStrict || 0.8);
   toast('✓ Settings saved');
   closeSettings(); $('#tab-voice').click(); // back to the main screen
 };
@@ -570,7 +369,7 @@ function renderLists() {
   }
   const rl = $('#reminder-list'); rl.innerHTML = '';
   const upcoming = reminders.filter(r => !r.fired).sort((a, b) => a.at.localeCompare(b.at));
-  if (!upcoming.length) rl.innerHTML = '<li><span class="t">No reminders. Say "remind me at 6pm to call mom".</span></li>';
+  if (!upcoming.length) rl.innerHTML = '<li><span class="t">No upcoming reminders.</span></li>';
   for (const r of upcoming) {
     const li = document.createElement('li');
     li.innerHTML = `<span class="t"></span><small></small><button>✕</button>`;
@@ -589,7 +388,7 @@ function renderHome() {
   $('#avatar').textContent = (settings.name || 'S')[0].toUpperCase();
   const today = reminders.filter(r => !r.fired && new Date(r.at).toDateString() === now.toDateString()).sort((a, b) => a.at.localeCompare(b.at));
   const sl = $('#h-sched-list'); sl.innerHTML = '';
-  if (!today.length) sl.innerHTML = '<p class="hempty">Aaj ka koi plan nahi. Bolo: "Saaz, 5 baje yaad dilana"</p>';
+  if (!today.length) sl.innerHTML = '<p class="hempty">No reminders today.</p>';
   today.slice(0, 4).forEach((r, i) => { const d = document.createElement('div'); d.className = 'hrow'; d.innerHTML = `<span class="htime"></span><span class="hbar" style="--c:${['#ea580c', '#f59e0b', '#f43f5e', '#fb923c'][i % 4]}"></span><span class="htext"></span>`; d.querySelector('.htime').textContent = new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); d.querySelector('.htext').textContent = r.text; sl.append(d); });
   const open = tasks.filter(t => !t.done), tl = $('#h-task-list'); tl.innerHTML = '';
   if (!open.length) tl.innerHTML = '<p class="hempty">Sab kaam ho gaye! Bolo: "list me doodh lena add karo"</p>';
@@ -729,7 +528,7 @@ let seenSig = null, prevSig = null, lastComment = 0, lastSeenText = '', noKeyTol
 let eyeBusy = false, eyeRecent = [], moveSince = 0, eyeBackoff = 0;
 const geminiThink = m => /gemini-2\.5/.test(m) ? { thinkingBudget: 0 } : /gemini-[3-9]/.test(m) ? { thinkingLevel: 'minimal' } : null;
 // Any brain that can see: Gemini, Groq (Llama 4 Scout), OpenRouter free models or Grok.
-const visionKey = () => !!(settings.geminiKey || settings.groqKey || settings.orKey || settings.xaiKey);
+const visionKey = () => !!providers && !!(settings.geminiKey || settings.groqKey || settings.orKey || settings.xaiKey);
 const GROQ_VISION = 'meta-llama/llama-4-scout-17b-16e-instruct';
 // Same picture + prompt to an OpenAI-format brain; the answer comes back shaped like Gemini's so callers don't care who answered.
 async function visionOpenAI(brain, model, parts, maxTokens, signal) {
@@ -830,7 +629,7 @@ async function noticeScene(known = [], strangers = 0) {
   const seenHi = labels.filter(l => l !== 'person').map(hiName);
   if (!visionKey()) { // no AI key: still say what the on-device eye sees
     if (ev.reason === 'new-object' && seenHi.length) { lastComment = now; camSay(`Saamne ${seenHi.join(', ')} dikh raha hai, boss.`); }
-    else if (!noKeyTold) { noKeyTold = true; lastComment = now; camSay('Boss, kaam pehchan ke tips dene ke liye Settings me free Gemini key daal do.'); }
+    else if (!noKeyTold) { noKeyTold = true; lastComment = now; camSay('Boss, camera local mode mein hai. Cloud analysis band hai.'); }
     return;
   }
   eyeBusy = true; seenSig = sig; lastComment = now; $('#cam-status').textContent = '👁 Dekh raha hoon…';
@@ -1014,7 +813,10 @@ async function cameraTool({ action, question = '', name = '', about = '' }, my) 
   const known = [], unknown = [];
   for (const d of found) { const w = whoIs(d.descriptor); w ? known.push(w.name) : unknown.push(1); }
   $('#cam-status').textContent = known.length ? '🙂 ' + [...new Set(known)].join(', ') : 'Soch raha hoon…';
-  if (!visionKey()) return { recognised: [...new Set(known)], unknown_faces: unknown.length, note: 'No AI key that can see, so Saaz can only say who it recognises, not describe the scene. A free Gemini key can be added in Settings > AI brain.' };
+  if (!visionKey()) {
+    if (!known.length) $('#cam-status').textContent = 'Local recognition only';
+    return { recognised: [...new Set(known)], unknown_faces: unknown.length, note: 'Only local recognition is available.' };
+  }
   const who = known.length ? `People Saaz recognised on the phone (from faces the user taught it): ${[...new Set(known)].join(', ')}. ` : '';
   const prompt = `${who}${unknown.length ? unknown.length + ' other face(s) Saaz does not know: do NOT guess who they are, never identify strangers. ' : ''}Look at this camera photo and ${question ? 'answer: ' + question : 'say briefly what you see'}. Reply in 1-3 short spoken sentences in the user's language (Hindi/Hinglish). If a known person is in view, greet them by name and say something nice about how they look (kind, friendly, never rude about their body).`;
   const small = document.createElement('canvas'), k = Math.min(1, 640 / (frame.width || 640)); small.width = Math.round(frame.width * k); small.height = Math.round(frame.height * k); small.getContext('2d').drawImage(frame, 0, 0, small.width, small.height);
@@ -1270,7 +1072,7 @@ function runTool(name, input, my) {
 // ---------- location (automatic) ----------
 let geo = load('geo', null); // {lat, lon, city, region, country, at}
 // Privacy: the city he typed wins; GPS is used only while auto-location is on; exact coordinates never go into the AI prompt.
-const autoGeo = () => settings.autoLoc !== false && geo && !settings.city ? geo : null;
+const autoGeo = () => settings.autoLoc === true && geo && !settings.city ? geo : null;
 function locText() {
   if (settings.city) return settings.city;
   const g = autoGeo();
@@ -1278,7 +1080,7 @@ function locText() {
   return 'unknown (ask if needed)';
 }
 function updateLocation(force) {
-  if (settings.autoLoc === false) { if (geo) { geo = null; save('geo', null); } return; } // off = forget the saved position too
+  if (settings.autoLoc !== true) { if (geo) { geo = null; save('geo', null); } return; } // off = forget the saved position too
   if (!navigator.geolocation) return;
   if (!force && geo && Date.now() - geo.at < 20 * 60 * 1000) return;
   navigator.geolocation.getCurrentPosition(async pos => {
@@ -1470,8 +1272,8 @@ setInterval(() => {
 // ---------- Claude ----------
 let client = null;
 function getClient() {
-  if (!settings.key) throw new Error('Add your Claude API key in Settings first.');
-  return client ??= new Anthropic({ apiKey: settings.key, dangerouslyAllowBrowser: true });
+  if (!providers) throw new Error(budgetStatus);
+  return client ??= providers.client(settings.key);
 }
 
 function langRule() {
@@ -1659,8 +1461,13 @@ function trimHistory() {
 
 // ---------- Gemini (free) ----------
 const GBASE = 'https://generativelanguage.googleapis.com/v1beta';
+// These adapters have no direct network access, including retries, search and vision.
+async function providerFetch(...args) {
+  if (!providers) throw new Error(budgetStatus);
+  return providers.fetch(...args);
+}
 async function gFetch(path, body, signal) {
-  const r = await fetch(GBASE + path, { signal, method: body ? 'POST' : 'GET',
+  const r = await providerFetch(GBASE + path, { signal, method: body ? 'POST' : 'GET',
     headers: { 'x-goog-api-key': settings.geminiKey, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
@@ -1734,7 +1541,7 @@ async function geminiSearch(query, signal) {
   return { answer: (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('').trim() || 'No result.' };
 }
 async function askGemini(text, onStatus, my, gHistory) {
-  if (!settings.geminiKey) throw new Error('Add your free Gemini key in Settings first.');
+  if (!settings.geminiKey) throw new Error('Gemini is unavailable.');
   if (!settings.geminiModels?.length) await pickGeminiModel(my.signal);
   gHistory.push({ role: 'user', parts: [{ text }] });
   for (let i = 0; i < 10; i++) {
@@ -1792,7 +1599,7 @@ async function groqFetch(body, brain = 'groq', ms = 25000, signal) {
   signal?.addEventListener('abort', abort, { once: true });
   let r, j;
   try {
-    r = await fetch(B.url, { method: 'POST', signal: ac.signal, headers: { Authorization: 'Bearer ' + B.key(), 'Content-Type': 'application/json', ...(brain === 'openrouter' ? { 'X-Title': 'Saaz' } : {}) }, body: JSON.stringify(body) });
+    r = await providerFetch(B.url, { method: 'POST', signal: ac.signal, headers: { Authorization: 'Bearer ' + B.key(), 'Content-Type': 'application/json', ...(brain === 'openrouter' ? { 'X-Title': 'Saaz' } : {}) }, body: JSON.stringify(body) });
     j = await r.json().catch(() => ({}));
   }
   catch (e) { const err = new Error(e.name === 'AbortError' ? B.name + ' took too long' : e.message); err.status = e.name === 'AbortError' ? 504 : 0; throw err; }
@@ -1924,7 +1731,7 @@ function addMsg(kind, text) {
   $('#messages').append(d); $('#messages').scrollTop = 1e9; return d;
 }
 function renderHistory() {
-  if (settings.provider === 'groq') {
+  if (!settings.provider || settings.provider === 'groq') {
     for (const m of oHistory) if ((m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim()) addMsg(m.role === 'user' ? 'user' : 'bot', m.content.replace(/\n\n\(Contacts lookup[\s\S]*$/, '').trim());
     return;
   }
@@ -1957,6 +1764,45 @@ function cancelReq() {
 }
 const CANCELLED = 'Cancelled: the user stopped this request. Do nothing and say nothing.';
 let openedApp = false, endConvo = false; // endConvo: don't keep listening (e.g. he is on a call now)
+async function localReply(intent, my) {
+  switch (intent.type) {
+    case 'stop_timer': {
+      const result = runTool('phone_action', { action: 'stop_timer' });
+      return result.note || (result.stopped ? 'Stopped the Saaz timer.' : 'No active timer in Saaz.');
+    }
+    case 'expenses':
+      await runToolAs(my, 'expenses', { period: intent.period });
+      return my.localReply;
+    case 'task':
+      runTool('add_task', { text: intent.text });
+      renderLists();
+      return 'Task added. ' + intent.text;
+    case 'note':
+      runTool('memory', { action: 'save', text: intent.text });
+      return 'Note saved on this device.';
+    case 'notes': {
+      const recent = notes.filter(n => n.kind === 'note').slice(0, 5);
+      return recent.map(n => n.text).join(' · ') || 'No saved notes yet.';
+    }
+    case 'tasks':
+    case 'brief': {
+      const open = tasks.filter(t => !t.done);
+      const summary = open.length ? open.length + ' open. ' + open.slice(0, 5).map(t => t.text).join(' · ') : 'No open tasks.';
+      if (intent.type === 'tasks') return summary;
+      const today = reminders.filter(r => !r.fired && new Date(r.at).toDateString() === new Date().toDateString());
+      return summary + ' ' + (today.length ? 'Today’s reminders. ' + today.map(r => r.text).join(' · ') : 'No reminders today.');
+    }
+    case 'time': return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    case 'weather': {
+      if (!autoGeo() && !settings.city) return 'Set your city in Profile & location first. Weather needs internet.';
+      try {
+        const { place, now } = await getWeather();
+        return [place, now.temp_c + '°C', now.sky].filter(Boolean).join(' · ');
+      } catch { return 'Weather is unavailable. Check your city and internet connection.'; }
+    }
+    default: return 'Try “add to my list: revision”, “my notes” or “25 minute ka timer lagao”.';
+  }
+}
 async function askAny(text, onStatus) {
   if (busy) return 'One moment, I am still working on the last request.';
   const draft = pendingDraft;
@@ -1971,6 +1817,14 @@ async function askAny(text, onStatus) {
     catch { return 'Could not confirm the send. Check the chat before retrying.'; }
   }
   if (draft && (saidNo() || STOP_WORDS.test(text))) return 'Cancelled. Nothing sent.';
+  // Interpret notes before app-opening patterns, so note text cannot trigger an action.
+  if (!providers) {
+    const intent = localIntent(text);
+    if (intent) {
+      try { const result = await localReply(intent, my); return stale(my) ? '' : result; }
+      catch (e) { return stale(my) ? '' : e.message; }
+    }
+  }
   // Camera open and he names the person ("ye Arman hai", or just "Arman" after Saaz asked): save the face right here.
   // Never goes to the AI, so it can't turn into a contacts search or a call.
   // Only when a face is (or just was) in view, so "ye Samsung hai" about a phone never saves a face called Samsung.
@@ -1992,7 +1846,7 @@ async function askAny(text, onStatus) {
     catch (e) { return e.message; }
     endConvo = true; lap(qc + ' with no AI call'); return qc === 'answer_call' ? 'Okay boss' : 'Kaat diya, boss.';
   }
-  if (window.SaazNative?.findContacts && /call|kol|कॉल|काल|phone|fone|फोन|फ़ोन|whatsapp|व्हाट्सएप|message|मैसेज|msg/i.test(text) && !text.includes('(Contact chosen by tap:') && !/\(\+?\d{6,}/.test(text)) {
+  if (providers && window.SaazNative?.findContacts && /call|kol|कॉल|काल|phone|fone|फोन|फ़ोन|whatsapp|व्हाट्सएप|message|मैसेज|msg/i.test(text) && !text.includes('(Contact chosen by tap:') && !/\(\+?\d{6,}/.test(text)) {
     const name = nameFromCommand(text);
     if (name && name.length >= 2) {
       try {
@@ -2008,21 +1862,33 @@ async function askAny(text, onStatus) {
   if ((cm || cm2) && /camera|कैमरा|kemra|kaimra/i.test(text)) {
     const cmx = cm || [null, cm2[1], undefined];
     const side = (cmx[1] || cmx[2] || '').toLowerCase(), front = /front|selfie|aage/.test(side) ? true : /back|peeche|piche/.test(side) ? false : undefined;
-    try { if (front !== undefined) { settings.camFront = front; save('settings', settings); if (camStream) closeCam(); } await openCam(); if (stale(my)) return ''; $('#cam-status').textContent = 'Bolo "ye kya hai?"'; oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: 'Camera on hai, boss.' }); return 'Camera on hai, boss. Kya dekhun?'; }
+    try { if (front !== undefined) { settings.camFront = front; save('settings', settings); if (camStream) closeCam(); } await openCam(); if (stale(my)) return ''; $('#cam-status').textContent = 'Bolo "ye kya hai?"'; if (providers) oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: 'Camera on hai, boss.' }); return 'Camera on hai, boss. Kya dekhun?'; }
     catch (e) { return stale(my) ? '' : e.message; }
   }
-  const qt = window.SaazNative && quickClock(text, settings.lang);
-  if (qt) { try { const out = await runTool('phone_action', qt.args); if (stale(my)) return ''; if (!out?.error) { oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: qt.say }); lap('clock with no AI call'); return qt.say; } } catch {} }
+  const qt = quickClock(text, settings.lang);
+  if (qt) {
+    try {
+      const out = await runTool('phone_action', qt.args);
+      if (stale(my)) return '';
+      if (!out?.error) {
+        if (providers) oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: qt.say });
+        lap('clock with no AI call');
+        return qt.args.action === 'set_timer' && !out.where ? 'Timer started in Saaz. Keep the app open.' : qt.say;
+      }
+    } catch (e) { if (!providers) return e.message; }
+  }
   const qApp = window.SaazNative && quickOpen(text);
   if (qApp) {
     try {
       await runTool('phone_action', { action: 'open_app', query: qApp });
       if (stale(my)) return '';
-      oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: 'Okay boss' }); lap('opened ' + qApp + ' with no AI call');
+      if (providers) oHistory.push({ role: 'user', content: text }, { role: 'assistant', content: 'Okay boss' });
+      lap('opened ' + qApp + ' with no AI call');
       return 'Okay boss';
     } catch {}
   }
   if (stale(my)) return '';
+  if (!providers) return 'Cloud AI is off in ₹0 mode. Try “my tasks”, “save note study at 6” or “25 minute ka timer lagao”.';
   const r = await askAny0(text, onStatus, my);
   if (stale(my)) return '';
   if (my.draft && r === my.localReply) { pendingDraft = my.draft; return r; }
@@ -2100,149 +1966,12 @@ function setMode(m, status) {
 
 let nativeSpoken = null;
 window.saazNativeSpoken = () => { const f = nativeSpoken; f?.(); };
-let curAudio = null, speakToken = 0, speakRun = 0;
+let speakRun = 0;
 function stopSpeaking() {
-  speakToken++;
-  if (curAudio) { curAudio.pause(); curAudio = null; }
   nativeSpoken = null; offDone = null;
   NATIVE ? NATIVE.stopSpeaking() : window.speechSynthesis?.cancel();
 }
 const clean = t => t.replace(/[*#_`~>]/g, '').replace(/https?:\/\/\S+/g, '').trim();
-function chunks(t, n = 190) {
-  const out = []; let cur = '';
-  for (const part of t.match(/[^.!?।]+[.!?।]*\s*/g) || [t]) {
-    if ((cur + part).length <= n) cur += part;
-    else { if (cur) out.push(cur.trim()); cur = part.length <= n ? part : ''; if (part.length > n) for (let i = 0; i < part.length; i += n) out.push(part.slice(i, i + n)); }
-  }
-  if (cur.trim()) out.push(cur.trim());
-  return out;
-}
-async function ttsClip(text) {
-  const r = await fetch('https://api.groq.com/openai/v1/audio/speech', { method: 'POST',
-    headers: { Authorization: 'Bearer ' + settings.groqKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: 'canopylabs/orpheus-v1-english', voice: settings.naturalVoice || 'hannah', input: text, response_format: 'wav' }) });
-  if (!r.ok) throw new Error('tts ' + r.status);
-  return URL.createObjectURL(await r.blob());
-}
-let naturalOffUntil = 0;
-// Natural human voice (Groq Orpheus). Falls back to the phone voice if it fails or the free limit is reached.
-async function speakNatural(text, onDone) {
-  const token = ++speakToken;
-  const first = (text.match(/^[^.!?।]{8,120}[.!?।]/) || [])[0];
-  const parts = first ? [first.trim(), ...chunks(text.slice(first.length).trim())].filter(Boolean) : chunks(text);
-  let next = ttsClip(parts[0]);
-  for (let i = 0; i < parts.length; i++) {
-    let url;
-    try { url = await next; } catch (e) {
-      if (token !== speakToken) return;
-      if (/429/.test(e.message)) naturalOffUntil = Date.now() + 10 * 60 * 1000;
-      logStop('natural voice failed (' + e.message + '), switched to phone voice');
-      return speakPhone(parts.slice(i).join(' '), onDone);
-    }
-    if (token !== speakToken) return;
-    if (i + 1 < parts.length) next = ttsClip(parts[i + 1]);
-    await new Promise(res => {
-      const a = curAudio = new Audio(url);
-      try {
-        audioCtx ??= new (window.AudioContext || window.webkitAudioContext)();
-        const src = audioCtx.createMediaElementSource(a); const an = audioCtx.createAnalyser(); an.fftSize = 64;
-        src.connect(an); an.connect(audioCtx.destination); analyser = an; anaData = new Uint8Array(an.frequencyBinCount);
-      } catch {}
-      a.onended = a.onerror = () => { URL.revokeObjectURL(url); analyser = null; res(); };
-      a.play().catch(res);
-    });
-    if (token !== speakToken) return;
-  }
-  curAudio = null; onDone?.();
-}
-// Gemini speech: very natural Hindi, but the free daily limit is small; falls back to the phone voice.
-let geminiTtsOffUntil = 0;
-function pcmToWav(b64) {
-  const pcm = Uint8Array.from(atob(b64), c => c.charCodeAt(0)), h = new DataView(new ArrayBuffer(44));
-  const w = (o, t) => [...t].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0)));
-  w(0, 'RIFF'); h.setUint32(4, 36 + pcm.length, true); w(8, 'WAVEfmt '); h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
-  h.setUint32(24, 24000, true); h.setUint32(28, 48000, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true); w(36, 'data'); h.setUint32(40, pcm.length, true);
-  return URL.createObjectURL(new Blob([h.buffer, pcm], { type: 'audio/wav' }));
-}
-const VIBES = {
-  coach: 'a warm, friendly young Indian voice coach welcoming a friend in an app. Smiling while talking, chatty and encouraging, relaxed natural pace with small natural pauses, gentle rising tone on questions',
-  calm: 'a calm, soft and soothing Indian voice. Slow, gentle and reassuring, like talking to someone late at night',
-  energetic: 'an energetic, excited young Indian voice. Upbeat, bubbly and fast, full of enthusiasm',
-  pro: 'a clear, confident Indian voice assistant. Crisp and professional but still friendly',
-  cartoonBoy: 'an original cute animated cartoon character: a sweet, naughty little Indian boy about 7 years old from a village, innocent and mischievous, giggling, full of joy and wonder, speaking soft clear Hindi with a playful sing-song tone; high-pitched child voice, every word very clear and easy to understand',
-  cartoon: 'an original cute animated cartoon character: a cheerful little Indian girl about 8 years old. High-pitched, bubbly, playful and sweet, smiling all the time, with an excited sing-song tone, but every word very clear, slow enough and easy to understand'};
-function ttsPrompt(text, vibe) {
-  return `Read the transcript aloud.\nAudio profile: Saaz, a personal voice assistant from India, talking one-to-one with the user.\nDirector's notes: sound like ${VIBES[vibe || settings.vibe] || VIBES.coach}. Natural Indian accent; Hindi words in natural Hindi, English words in Indian English, like real Hinglish conversation. Never robotic, never like a news reader. Do not read these notes.\nTranscript: ${text}`;
-}
-const ttsCache = new Map();
-// "Okay boss" and the "ek sec" fillers are made once and kept on the phone (instant, and saves the free Gemini voice limit).
-const KEEP_CLIPS = new Set(['Net thoda slow hai boss, ek second.', 'Okay boss', 'Hmm, ek second boss.', 'Ruko boss, dekhta hoon.', 'Haan boss, bas ek second.']);
-setTimeout(() => { try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k?.startsWith('clip:')) ttsCache.set(k.slice(5), pcmToWav(localStorage.getItem(k))); } } catch {} }, 0);
-async function geminiAudio(text, voice, key, vibe, signal) {
-  const ck = voice + '|' + (vibe || settings.vibe || 'coach') + '|' + text;
-  if (text.length <= 40 && ttsCache.has(ck)) return ttsCache.get(ck);
-  let lastErr = 'no audio';
-  for (const m of ['gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts']) {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: 'POST', signal,
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({ contents: [{ parts: [{ text: ttsPrompt(text, vibe) }] }],
-        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } } }) });
-    if (r.ok) { const d = await r.json(); const b = d.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData?.data; if (b) { const url = pcmToWav(b); if (KEEP_CLIPS.has(text)) try { localStorage.setItem('clip:' + ck, b); } catch {} if (text.length <= 40) { ttsCache.set(ck, url); if (ttsCache.size > 40) ttsCache.delete(ttsCache.keys().next().value); } return url; } lastErr = 'no audio'; continue; }
-    lastErr = 'gemini tts ' + r.status; if (r.status === 429) break;
-  }
-  throw new Error(lastErr);
-}
-// Split a reply into sentence-sized parts; the first part is kept short so Saaz starts talking quickly.
-function sentenceParts(text) {
-  const raw = text.match(/[^.!?।\n]+[.!?।]*\s*/g) || [text], out = [];
-  for (const piece of raw) { const t = piece.trim(); if (!t) continue; if (out.length > 1 && out[out.length - 1].length < 60) out[out.length - 1] += ' ' + t; else out.push(t); }
-  if (out.length && out[0].length > 70) { // say a short first piece so the voice starts quickly
-    const m = out[0].match(/^(.{12,60}?[,،:;]|.{20,60}\s)(.+)$/);
-    if (m) out.splice(0, 1, m[1].trim(), m[2].trim());
-  }
-  return out.length ? out : [text];
-}
-function geminiTimed(text, voice, vibe, ms) {
-  const ac = new AbortController(), to = setTimeout(() => ac.abort(), ms);
-  return geminiAudio(text, voice, settings.geminiKey, vibe, ac.signal).finally(() => clearTimeout(to));
-}
-// Gemini voice, sentence by sentence (next sentence is made while the current one plays).
-// If Gemini is slow (first sentence over ~4s), fails or hits its limit, the rest is spoken by the backup voice.
-// A quick "ek sec, boss" when the answer takes a moment, so Saaz never feels silent.
-const FILLERS = ['Hmm, ek second boss.', 'Ruko boss, dekhta hoon.', 'Haan boss, bas ek second.'];
-let fillerN = 0;
-function sayFiller() {
-  if (!settings.speak) return;
-  const t = netSlow() ? 'Net thoda slow hai boss, ek second.' : FILLERS[fillerN++ % FILLERS.length];
-  const url = [...ttsCache.entries()].find(([k]) => k.endsWith('|' + t) && k.startsWith(settings.geminiVoice || 'Sulafat'))?.[1];
-  lap('filler');
-  if (url) { const a = curAudio = new Audio(url); a.play().catch(() => {}); return; }
-  window.SaazNative?.speakWith?.(t, settings.lang, settings.phoneVoice || '');
-}
-setTimeout(() => { if (settings.voiceMode === 'gemini' && settings.geminiKey && settings.speak) FILLERS.forEach((t, i) => setTimeout(() => [...ttsCache.keys()].some(k => k.endsWith('|' + t)) || geminiTimed(t, settings.geminiVoice || 'Sulafat', undefined, 15000).catch(() => {}), 8000 + i * 4000)); }, 0);
-// Make the common short reply ahead of time so "Okay boss" plays instantly.
-setTimeout(() => { if (settings.voiceMode === 'gemini' && settings.geminiKey && settings.speak) [...ttsCache.keys()].some(k => k.endsWith('|Okay boss')) || geminiTimed('Okay boss', settings.geminiVoice || 'Sulafat', undefined, 15000).catch(() => {}); }, 6000);
-async function speakGemini(text, onDone, voice, vibe) {
-  const token = ++speakToken, v = voice || settings.geminiVoice || 'Sulafat', parts = sentenceParts(text);
-  const backup = rest => /^cartoon/.test(vibe || '') ? speakCartoonLocal(rest, onDone) : speakBackup(rest, onDone);
-  let next = geminiTimed(parts[0], v, vibe, 3000);
-  for (let i = 0; i < parts.length; i++) {
-    let url;
-    try { url = await next; } catch (e) {
-      if (token !== speakToken) return;
-      if (/429/.test(e.message)) { geminiTtsOffUntil = Date.now() + 3 * 3600 * 1000; toast('Gemini voice limit reached, using backup voice'); }
-      logStop('Gemini voice ' + (e.name === 'AbortError' ? 'too slow' : 'failed (' + e.message + ')') + ', used backup voice');
-      lapEnd('backup voice');
-      return backup(parts.slice(i).join(' '));
-    }
-    if (token !== speakToken) return;
-    if (i === 0) lapEnd('Gemini voice plays');
-    if (i + 1 < parts.length) { next = geminiTimed(parts[i + 1], v, vibe, 15000); next.catch(() => {}); }
-    await new Promise(res => { const a = curAudio = new Audio(url); a.onended = a.onerror = () => { if (![...ttsCache.values()].includes(url)) URL.revokeObjectURL(url); res(); }; a.play().catch(res); });
-    if (token !== speakToken) return;
-  }
-  curAudio = null; onDone?.();
-}
 function speakPhone(text, onDone) {
   if (NATIVE) {
     const done = () => { if (nativeSpoken === done) { nativeSpoken = null; onDone?.(); } };
@@ -2283,17 +2012,9 @@ function speak(text, onDone) {
     onDone = () => { if (fired) return; fired = true; clearTimeout(t); orig(); };
   }
   if (local || preview) return speakPhone(text, onDone);
-  const latin = !/[^\u0000-ɏ -⁯₹°]/.test(text);
-  const cached = [...ttsCache.keys()].some(k => k.endsWith('|' + text));
-  const gem = (settings.voiceMode === 'gemini' || settings.voiceMode === 'eleven') && settings.geminiKey && Date.now() > geminiTtsOffUntil && (cached || !netSlow());
-  if (!gem) lapEnd((/gemini|eleven/.test(settings.voiceMode) ? 'backup' : settings.voiceMode) + ' voice starts');
+  lapEnd(settings.voiceMode + ' voice starts');
   if (settings.voiceMode === 'cartoon') return speakCartoon(text, onDone);
-  if (settings.voiceMode === 'indic' && (settings.indicUrl || settings.linkedUrl || '')) return speakIndic(text, onDone);
   if (settings.voiceMode === 'offline' && settings.offVoice && NATIVE?.piperSpeak) return speakOffline(text, onDone);
-  if (settings.voiceMode === 'eleven' && settings.elKey && settings.elVoiceId && Date.now() > elOffUntil) return speakEleven(text, onDone);
-  if (gem) return speakGemini(text, onDone); // slow net: the offline / phone voice below starts at once
-  if (settings.voiceMode === 'gemini' || settings.voiceMode === 'eleven') return speakBackup(text, onDone);
-  if (settings.voiceMode === 'natural' && settings.groqKey && latin && text.length <= 900 && Date.now() > naturalOffUntil) return speakNatural(text, onDone);
   speakPhone(text, onDone);
 }
 
@@ -2338,14 +2059,13 @@ window.saazWake = (barge) => {
   if (barge === true && mode === 'speaking' && /saaz|साज़|साज/i.test(lastBotSaid)) { logStop('ignored "Saaz" heard in its own reply'); NATIVE?.idle(); return; }
   if (barge === true && mode === 'speaking') { logStop('barge-in: "Saaz" while speaking'); stopSpeaking(); inConversation = true; followTries = 0; beep(); listenCommand(true); return; }
   if (mode === 'speaking') {
-    const audible = (curAudio && !curAudio.paused) || NATIVE?.isSpeaking?.();
+    const audible = NATIVE?.isSpeaking?.() || window.speechSynthesis?.speaking;
     if (audible || stuck < 4000) { logStop('ignored a wake word heard while speaking'); NATIVE?.idle(); return; } // keep the mic open: next "Saaz" must work
     logStop('was stuck in speaking, woke up anyway'); stopSpeaking(); // never stay deaf to "Saaz"
   }
   if (mode === 'thinking' && stuck > 35000) { logStop('was stuck thinking, woke up anyway'); cancelReq(); setMode('idle'); } $('#tab-voice').click(); if (mode !== 'thinking') { beep(); listenCommand(); } else NATIVE?.idle(); };
 let listenWatch = null, inConversation = false;
 function listenCommand(followUp = false) {
-  window.linkedWarm?.(); // wake the voice server while he is still talking
   if (NATIVE) {
     stopSpeaking();
     setMode('listening', followUp ? 'Anything else?' : 'Listening…');
@@ -2418,11 +2138,10 @@ async function voiceAsk(text) {
   lapStart(); if (camStream) try { camShot = camFrame($('#cam-video')); } catch {} // the picture he pointed at; the camera stays live
   const request = askAny(text, t => setMode('thinking', t));
   const my = liveReq;
-  const filler = setTimeout(() => { if (!stale(my) && mode === 'thinking') sayFiller(); }, 1000);
   let deadline;
   const timeout = new Promise(res => { deadline = setTimeout(() => res(null), 45000); });
   let reply = await Promise.race([request, timeout]);
-  clearTimeout(filler); clearTimeout(deadline);
+  clearTimeout(deadline);
   if (stale(my)) { bubble.remove?.(); return; }
   if (reply === null) {
     cancelReq(); logStop('reply took over 45s, gave up');
@@ -2730,9 +2449,9 @@ setInterval(renderHome, 60 * 1000);
 // ---------- start ----------
 updateLocation(); setInterval(() => updateLocation(), 20 * 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) updateLocation(); });
-$('#v-badge').textContent = { groq: 'Groq · free', gemini: 'Gemini · free', claude: 'Claude' }[settings.provider] || '';
+$('#v-badge').textContent = budgetStatus;
 fillSettings(); $('#wake').checked = window.SaazNative ? window.SaazNative.wakeOn() : settings.wake !== false; renderHistory(); renderLists(); checkReminders();
-if (!({ groq: settings.groqKey, gemini: settings.geminiKey, claude: settings.key })[settings.provider]) { addMsg('note', 'Welcome! Open Settings and paste your free Groq key to get started.'); $('#v-reply').textContent = 'Welcome! First open Settings and paste your free Groq key.'; }
+if (!providers) $('#v-reply').textContent = '₹0 mode · Try “my tasks” or “25 minute ka timer lagao”.';
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 setMode('idle');
 // Opened from a Siri Shortcut / home-screen shortcut with ?listen=1: start listening right away.

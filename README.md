@@ -1,46 +1,41 @@
 # Saaz – Daily Assistant
 
-A personal, Alexa-style assistant that runs on your phone. Talk to it (or type), and it answers out loud.
-Runs free on Groq (fastest) or Google Gemini's free API tier, or on Claude if you have API credits.
+Saaz handles supported commands on your phone. In the ₹0 build, SAAZ makes no requests to hosted AI providers for chat, image analysis or speech synthesis. An old API key cannot trigger a fallback. General AI chat and model-generated actions are unavailable in this build.
 
-## What it can do
-- **Voice**: tap 🎤 and speak; replies are read aloud (English, Hindi, Urdu).
-- **To-dos**: "Add pay electricity bill to my list", "What's on my list?", "Mark the bill as done".
-- **Reminders**: "Remind me at 6 pm to call Ammi". You get a notification while the app is open.
-- **Morning brief**: weather in your city, top headlines, your to-dos and today's reminders.
-- **Anything current** via web search: weather, news, cricket scores, gold price, prayer times.
+## Try it
 
-## Use it on your phone
-1. Open the app link (GitHub Pages) in Chrome (Android) or Safari (iPhone).
-2. Get a free Groq key: go to https://console.groq.com/keys, sign in with Google, tap *Create API Key*, copy it.
-   Settings → AI brain: *Groq (free, fastest)* → paste the key → Save. (Optional: also add a Gemini key below as a backup.)
-   Or use a free Gemini key instead: go to https://aistudio.google.com/apikey, sign in with Google, tap *Create API key*, copy it.
-   Settings → AI brain: *Google Gemini (free)* → paste the key, your name and city → Save.
-   (Optional: switch AI brain to *Claude* and paste a Claude API key if you have paid credits.)
-3. Settings → *Allow reminder notifications*.
-4. Add to home screen: Chrome menu ⋮ → *Install app* / Safari Share → *Add to Home Screen*.
+Open Saaz and speak or type. An API key is unnecessary.
 
-Your API key, tasks and chat history are stored only on your phone (browser storage). They are never put in this repo.
+| What you want | Example |
+|---|---|
+| Add or read a task | “Add to my list: practice SQL” or “my tasks” |
+| Save or read notes | “Yaad rakhna exam on Monday” or “my notes” |
+| Hear open tasks and today's reminders | “Morning brief” |
+| Set a timer | “25 minute ka timer lagao” or “stop timer” |
+| Check local bank and UPI totals on Android | “Expenses this week” with SMS access |
+| Use Android Clock or open an app | “Subah 7 baje alarm lagao” or “YouTube kholo” |
+| Get the weather | Set a city in Profile & location, then ask “weather” |
+
+Web timers need the app to stay open. A note only saves text. It does not schedule an alarm.
+
+## Data and network use
+
+- The Android app still loads GitHub Pages. Updates, fonts, voice pack downloads, system speech services, location and weather may use the internet. Automatic location is off for new installs.
+- Phone and cartoon voices use the device speech service or an installed pack. Download Tara or Veer under Voices → Offline for on-device playback.
+- Old credentials can remain in this device's browser storage. Settings → ₹0 mode lets you explicitly remove saved keys and voice server addresses. This does not revoke keys at the provider.
+- The absent provider transport and the page connection allowlist guard separate layers. Tests simulate providers in memory to check the existing confirmation and cancellation logic. Hosted voice deployment jobs are disabled.
 
 ## Development
-The app is plain HTML/CSS/JS. `src/main.js` is bundled with the Anthropic SDK into `app.js`:
+
+Run the following from the project root with Node 22 or newer and Bash.
 
 ```bash
-npm install
+npm ci
+npm test
 npm run build
 ```
 
-Commit the rebuilt `app.js`; GitHub Pages serves the repo root.
-
-## Limits
-- Reminders fire only while the app is open (or recently open) on the phone. Phones stop web apps in the background.
-- The free Gemini tier has daily limits; if you hit one, wait and try again. Claude usage is billed to your Claude API account.
-
-## Talk to it like Siri / Alexa
-- **Voice tab**: tap the big circle and speak. Saaz answers out loud and keeps listening for a follow-up.
-- **Wake word**: with *Wake word* switched on and the app open on screen, just say **"Saaz"** (or "Hey Saaz, play Kun Faya Kun").
-- **Actions**: "play …" (YouTube / YouTube Music), "call +91…", "WhatsApp …", "directions to …", "set a 10 minute timer".
-- **Open with a link that starts listening**: `https://shahbaz-mir.github.io/saaz-daily-assistant/?listen=1`
+GitHub Pages serves the project root. Commit the rebuilt app.js, index.html and version.json together, and bump the service worker cache when releasing a new version.
 
 ### "Hey Siri, Saaz" (iPhone)
 1. Open the **Shortcuts** app → **+** → *Add Action* → search **Open URLs**.
@@ -53,21 +48,28 @@ Install the app to your home screen (Chrome ⋮ → *Install app*), then say "He
 
 Note: web apps can't listen when the phone is locked or the app is closed. The wake word works while Saaz is open on screen.
 
-## Message approval on Android
+## Android release checklist
 
-Saaz previews one recipient, channel and message at a time. A clear yes on the next turn approves that draft once. Stop, another request or three minutes without approval clears it. WhatsApp text auto-send requires the updated Android app and a matching chat and draft. Check WhatsApp before retrying an unconfirmed send. For voice notes, check the chat and tap Send in WhatsApp.
+Before merging a release change, confirm that the existing signing identity has an encrypted backup. Assess any previous exposure privately. If the key cannot be recovered or its integrity is uncertain, pause releases and plan recovery with the repository owner. Never paste a keystore or password into an issue, PR or log.
+
+1. Restrict the GitHub environment `android-release` to trusted releases from `main`. Set `SAAZ_KEYSTORE_B64` to the Base64-encoded existing keystore and `SAAZ_KEYSTORE_PASS` to its password as environment secrets. The alias is `saaz`. Base64 is only an encoding.
+2. Check the public signer independently against [Build 51](https://github.com/shahbaz-mir/saaz-daily-assistant/actions/runs/49153367025) using `apksigner verify --print-certs Saaz.apk`. The pinned SHA-256 is in `scripts/sign-android.sh`. Never change that pin just to pass a failed build.
+3. After preserving the identity and retiring the legacy signing workflow, remove obsolete cached signing material and check that no old run can recreate it.
+4. The default manual run on main verifies the APK without publishing it. Install the signed test artifact over Build 51 on a test phone without uninstalling. Verify that tasks, notes and reminders survive. Discard the unsigned build input.
+5. Build and signing use separate runners. Only the publish job has write access. Pushes build and verify only. To publish, run the workflow manually on main with the verification-only option turned off. A failed signing or identity check blocks publishing.
+
+See [GitHub secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets) and [Android app signing](https://developer.android.com/studio/publish/app-signing).
 
 ## Code structure (for developers)
+
 | Path | What it does |
 |---|---|
 | `src/main.js` | App wiring: UI, voice loop (wake → listen → think → speak → follow-up), AI tool calls |
+| `src/lib/local.js` | Exact local task, note, time, weather and brief commands |
+| `src/lib/budget.js` and `src/lib/transport.js` | Voice choices, local credential removal and disabled AI transport |
 | `src/lib/intents.js` | Fast on-phone intents with no AI call: timers/alarms, "X kholo", "call uthao", yes/no/stop |
 | `src/lib/expenses.js` | Bank/UPI SMS → spend entry parser |
 | `src/lib/drafts.js` | Creates the single-use message preview for local approval |
 | `test/*.test.mjs` | Parser and app tests with simulated phone and AI responses (`npm test`) |
 | `android/` | Native app: `WakeService` (offline wake word, barge-in, call-ringing listener), `MainActivity` (WebView bridge `window.SaazNative`), `NotifService`, `SaazAccess`, `SaazTile` |
 | `sw.js` | Offline cache; bump `CACHE` on every release |
-
-Build: `npm run build` (bundles to `app.js`). Test: `npm test`. Pushing to `main` deploys the web app (GitHub Pages) and, for `android/` changes, builds `Saaz.apk`.
-
-Voice UX follows smart-speaker patterns: a clear listening earcon and a softer "got it" earcon, music pauses while you speak, a very clear "Saaz" cuts in while Saaz is talking (barge-in), quick end-of-speech detection, and follow-up listening after every answer.
