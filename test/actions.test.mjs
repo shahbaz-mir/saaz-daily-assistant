@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { app, flush, tool } from './app-harness.mjs';
+import { mockProviderApp as app, flush, tool } from './app-harness.mjs';
 
 const draft = { action: 'whatsapp', phone: '0000000001', text: 'Kal 5 baje milte hain', confirmed: true };
 const phone = args => tool('phone_action', args);

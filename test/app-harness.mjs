@@ -2,12 +2,34 @@
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { webcrypto } from 'node:crypto';
-import { buildSync } from 'esbuild';
+import { build, buildSync } from 'esbuild';
 
 const html = readFileSync('index.html', 'utf8');
 const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));
-const source = buildSync({ entryPoints: ['src/main.js'], bundle: true, write: false, target: 'es2020' });
-const script = new vm.Script(source.outputFiles[0].text);
+const options = { entryPoints: ['src/main.js'], bundle: true, write: false, target: 'es2020' };
+const script = new vm.Script(buildSync(options).outputFiles[0].text);
+// Keep exercising old multi-provider approval/cancellation logic with a test-only
+// transport. No runtime switch or AI client is exposed by the production bundle.
+const mocked = await build({
+  ...options,
+  plugins: [{
+    name: 'simulated-providers',
+    setup(builder) {
+      builder.onLoad({ filter: /[\\/]lib[\\/]transport\.js$/ }, () => ({
+        resolveDir: process.cwd(),
+        contents: `
+          import Anthropic from '@anthropic-ai/sdk';
+          export const providers = {
+            fetch: (...args) => fetch(...args),
+            client: apiKey => new Anthropic({ apiKey, dangerouslyAllowBrowser: true, fetch }),
+          };
+        `,
+      }));
+    },
+  }],
+});
+const mockScript = new vm.Script(mocked.outputFiles[0].text);
+export const mockProviderApp = options => app(options, mockScript);
 const noop = () => {};
 export const flush = () => new Promise(resolve => setImmediate(resolve));
 
@@ -30,8 +52,8 @@ function storage() {
   return { getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: k => map.delete(k) };
 }
 
-export function app({ bridge = {}, settings = {}, saved = {} } = {}) {
-  const nodes = {}, queue = [], requests = [], timers = new Map(), actions = [];
+export function app({ bridge = {}, settings = {}, saved = {} } = {}, runner = script) {
+  const nodes = {}, queue = [], requests = [], urls = [], timers = new Map(), actions = [];
   function select(s) {
     if (/^#[\w-]+$/.test(s) && !ids.has(s.slice(1))) return null;
     return nodes[s] ??= node(s.slice(1));
@@ -39,7 +61,8 @@ export function app({ bridge = {}, settings = {}, saved = {} } = {}) {
   const localStorage = storage();
   for (const [k, v] of Object.entries(saved)) localStorage.setItem(k, JSON.stringify(v));
   localStorage.setItem('settings', JSON.stringify({
-    provider: 'groq', speak: false, groqKey: 'mock', wake: false, autoLoc: false, ...settings,
+    ...(runner === mockScript ? { provider: 'groq', groqKey: 'mock', model: 'claude-opus-5-5' } : {}),
+    speak: false, wake: false, autoLoc: false, ...settings,
   }));
   const record = (action, result) => (...args) => { actions.push([action, ...args]); return result; };
   const SaazNative = {
@@ -55,7 +78,8 @@ export function app({ bridge = {}, settings = {}, saved = {} } = {}) {
   };
   async function fetch(url, opts = {}) {
     if (String(url).includes('version.json')) return Response.json({ v: 'mock' });
-    requests.push(JSON.parse(opts.body));
+    urls.push(String(url));
+    requests.push(opts.body ? JSON.parse(opts.body) : null);
     const message = await (queue.shift() || { content: 'Done' });
     if (String(url).includes('googleapis.com')) return Response.json({ candidates: [{ content: message }] });
     if (String(url).includes('anthropic.com')) return Response.json(message);
@@ -74,14 +98,17 @@ export function app({ bridge = {}, settings = {}, saved = {} } = {}) {
     matchMedia: () => ({ matches: false, addEventListener: noop }),
   };
   ctx.window = ctx.self = ctx;
-  script.runInNewContext(ctx, { timeout: 4000 });
+  runner.runInNewContext(ctx, { timeout: 4000 });
   async function send(text, voice = false) {
     select(voice ? '#ask-input' : '#input').value = text;
     select(voice ? '#ask-bar' : '#composer').onsubmit({ preventDefault: noop });
     await flush();
   }
   return {
-    send, ctx, actions, queue, requests, select, localStorage,
+    send, ctx, actions, queue, requests, urls, select, localStorage,
+    runStartup() {
+      for (const [fn, delay] of [...timers]) if (delay <= 60000 && timers.delete(fn)) fn();
+    },
     reply: () => select('#messages').children.at(-1)?.textContent,
     tick: ms => { now += ms; },
     expire: ms => [...timers].find(([, delay]) => delay === ms)[0](),

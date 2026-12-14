@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data: https://api.bigdatacloud.net https://geocoding-api.open-meteo.com https://api.open-meteo.com">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#fbf6f1">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -9,7 +10,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=202612131853">
+<link rel="stylesheet" href="style.css?v=202612140524">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Sora:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
@@ -19,7 +20,7 @@
   <section id="view-voice" class="view active">
     <div class="topbar home-top">
       <button class="iconbtn menu-btn" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h11M4 17h16"/></svg></button>
-      <div class="logo"><span class="logo-mark"></span>Saaz<span id="v-badge" hidden></span></div>
+      <div class="logo"><span class="logo-mark"></span>Saaz<span id="v-badge"></span></div>
       <button class="avatar" id="avatar" type="button" aria-label="Profile">S</button>
     </div>
     <div class="home-scroll">
@@ -37,13 +38,12 @@
     </div>
     <form id="ask-bar" autocomplete="off">
       <button type="button" id="ask-plus" aria-label="More">+</button>
-      <input id="ask-input" placeholder="Ask Saaz…" enterkeyhint="send">
+      <input id="ask-input" placeholder="Try “my tasks”…" enterkeyhint="send">
       <button type="button" id="ask-cam" aria-label="Camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.8l1.4-2h4.6l1.4 2h1.8A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.6"/></svg></button>
       <button type="button" id="ask-mic" aria-label="Speak"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button>
       <button type="submit" id="ask-voice" aria-label="Talk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg></button>
     </form>
   </section>
-
   <!-- CHAT -->
   <section id="view-chat" class="view">
     <div class="topbar"><button class="iconbtn menu-btn" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h11M4 17h16"/></svg></button><span class="brand">Chat</span><span></span></div>
@@ -51,12 +51,10 @@
     <div id="chat-today">
       <div class="suggest">
         <button data-q="Give me my morning brief"><i>☀️</i>Morning brief</button>
-        <button data-q="What's the weather today?"><i>🌤️</i>Weather</button>
-        <button data-q="Play some Bollywood music"><i>🎵</i>Music</button>
-        <button data-q="Set an alarm for 6 AM tomorrow"><i>⏰</i>Alarm</button>
-        <button data-q="Call Ammi"><i>📞</i>Call</button>
-        <button data-q="Read my new messages"><i>📨</i>Messages</button>
-        <button data-q="Any new email?"><i>📧</i>Email</button>
+        <button data-q="My tasks"><i>✓</i>My tasks</button>
+        <button data-q="My notes"><i>📝</i>Notes</button>
+        <button data-q="What time is it?"><i>🕒</i>Time</button>
+        <button data-q="Help"><i>?</i>Help</button>
       </div>
       <div class="hcard" id="h-sched">
         <div class="hhead"><b>Today&#8217;s schedule</b><button type="button" id="h-sched-go" aria-label="Open tasks">↗</button></div>
@@ -80,7 +78,6 @@
       <button type="submit" id="send" aria-label="Send">➤</button>
     </form>
   </section>
-
   <!-- TASKS -->
   <section id="view-tasks" class="view scroll">
     <div class="topbar"><button class="iconbtn menu-btn" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h11M4 17h16"/></svg></button><span class="brand">Tasks</span><button id="tasks-alarms" class="iconbtn" type="button" aria-label="Phone alarms"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="7.3"/><path d="M12 9.6V13l2.3 1.5M4.5 5.2 6.6 3.4M19.5 5.2l-2.1-1.8"/></svg></button></div>
@@ -89,7 +86,6 @@
     <h2>Reminders</h2>
     <ul id="reminder-list"></ul>
   </section>
-
   <!-- SETTINGS (side drawer) -->
 </main>
 <div id="scrim"></div>
@@ -105,7 +101,7 @@
         <div class="dpage active" data-page="home">
           <div class="dprofile"><div class="dlogo">Saaz</div><div><b id="d-name">Your Saaz</b><small id="d-ver">Personal assistant</small></div></div>
           <button class="drow" type="button" data-go="you"><i style="background:linear-gradient(135deg,#f97316,#ea580c)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20a7.5 7.5 0 0 1 15 0"/></svg></i><span><b>Profile &amp; location</b><small>Name, city, auto location</small></span><em>›</em></button>
-          <button class="drow" type="button" data-go="ai"><i style="background:linear-gradient(135deg,#a855f7,#7c3aed)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"/><circle cx="12" cy="12" r="3.5"/></svg></i><span><b>AI brain</b><small>Groq, Gemini or Claude and keys</small></span><em>›</em></button>
+          <button class="drow" type="button" data-go="ai"><i style="background:linear-gradient(135deg,#a855f7,#7c3aed)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"/><circle cx="12" cy="12" r="3.5"/></svg></i><span><b>₹0 mode</b><small>Local commands · Cloud AI off</small></span><em>›</em></button>
           <button class="drow" type="button" data-go="voice"><i style="background:linear-gradient(135deg,#f43f5e,#e11d48)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></i><span><b>Language &amp; wake word</b><small>Hindi · wake word · Bindaas</small></span><em>›</em></button>
           <button class="drow" type="button" data-go="voices"><i style="background:linear-gradient(135deg,#fb923c,#a855f7)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg></i><span><b>Voices</b><small>Choose how Saaz sounds</small></span><em>›</em></button>
           <button class="drow" type="button" data-go="perms"><i style="background:linear-gradient(135deg,#10b981,#059669)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7.5 3v5.5c0 4.5-3.2 8-7.5 9.5-4.3-1.5-7.5-5-7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/></svg></i><span><b>Permissions</b><small>Mic, contacts, calls, notifications</small></span><em>›</em></button>
@@ -115,7 +111,7 @@
         <div class="dpage" data-page="you">
           <div class="card">
       <label>Your name <input id="set-name"></label>
-      <label class="row"><input id="set-autoloc" type="checkbox" checked> Use my location automatically <small id="loc-now"></small></label>
+      <label class="row"><input id="set-autoloc" type="checkbox"> Use my location automatically <small id="loc-now"></small></label>
       <label>City (used if location is off) <input id="set-city" placeholder="e.g. Srinagar"></label>
       <div class="field-title">Known faces · only on this phone</div>
       <div id="faces-list"></div>
@@ -132,41 +128,10 @@
         </div>
         <div class="dpage" data-page="ai">
           <div class="card">
-      <label>Provider
-        <select id="set-provider">
-          <option value="groq">Groq (free, fastest)</option>
-          <option value="gemini">Google Gemini (free)</option>
-          <option value="claude">Claude (paid API credits)</option>
-        </select>
-      </label>
-      <div id="groq-box">
-        <label>Groq API key <input id="set-qkey" type="password" placeholder="gsk_…" autocomplete="off"></label>
-        <p class="hint">Free. console.groq.com/keys → Create API Key. Stored only on this phone.</p>
-      </div>
-      <div id="gemini-box">
-        <label>Gemini API key <small>(optional backup)</small> <input id="set-gkey" type="password" placeholder="AIza…" autocomplete="off"></label>
-        <p class="hint">Free. aistudio.google.com/apikey → Create API key.</p>
-      </div>
-      <details class="howto" id="more-brains"><summary>More AI brains (backups: Saaz switches when one is busy)</summary>
-        <label>OpenRouter key <small>(free models)</small> <input id="set-orkey" type="password" placeholder="sk-or-…" autocomplete="off"></label>
-        <p class="hint">FREE. openrouter.ai → Keys → Create. Saaz only uses its free models (chat and camera).</p>
-        <label>xAI Grok key <small>(paid)</small> <input id="set-xaikey" type="password" placeholder="xai-…" autocomplete="off"></label>
-        <p class="hint">Paid. console.x.ai. Chat and camera. Only add it if you have credits.</p>
-        <label>DeepSeek key <small>(paid)</small> <input id="set-dskey" type="password" placeholder="sk-…" autocomplete="off"></label>
-        <p class="hint">Paid (cheap). platform.deepseek.com. Chat only, it can't see the camera.</p>
-      </details>
-      <div id="claude-box">
-        <label>Claude API key <input id="set-key" type="password" placeholder="sk-ant-…" autocomplete="off"></label>
-        <p class="hint">Needs paid credits. console.anthropic.com → API Keys.</p>
-        <label>Model
-          <select id="set-model">
-            <option value="claude-opus-5-5">Claude Opus 5.5 (smartest)</option>
-            <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (balanced)</option>
-            <option value="claude-haiku-5-5">Claude Haiku 5.5 (cheapest, fastest)</option>
-          </select>
-        </label>
-      </div>
-    
+            <div class="vp-head"><b>₹0 mode is on</b><small>Cloud chat, image analysis and hosted voices are off. Saved keys cannot start a request.</small></div>
+            <p class="hint">Try “add to my list: revision”, “save note exam on Monday” or “my notes”. In the Android app, try “25 minute ka timer lagao”.</p>
+            <p class="hint">App updates, downloads, weather, location and system speech may still use the internet. Choose an offline voice to speak on your phone.</p>
+            <button id="forget-keys" type="button" class="secondary" hidden>Remove saved AI keys and server addresses</button>
           </div>
         </div>
         <div class="dpage" data-page="voice">
@@ -204,25 +169,17 @@
           <div class="card">
       <label hidden>Voice style
         <select id="set-voice-mode">
-          <option value="natural">Natural human voice (English only, ~100/day)</option>
           <option value="phone">Phone voice (unlimited, all languages)</option>
           <option value="cartoon">🧸 Cartoon</option>
-          <option value="indic">🇮🇳 Indic (AI4Bharat)</option>
           <option value="offline">🆓 Offline voice: free forever, works without internet (Android app)</option>
-          <option value="eleven">💎 Saaz signature voice (ElevenLabs): sweetest, made only for Saaz</option>
-          <option value="gemini">✨ Saaz voice (Gemini): warm, human, Hindi + English (needs Gemini key)</option>
         </select>
       </label>
       <div class="vnow" id="vnow"></div>
       <h4 class="vgroup">Free</h4>
       <button class="drow vrow" type="button" data-go="v-offline" data-mode="offline"><i style="background:linear-gradient(135deg,#34d399,#059669)">🆓</i><span><b>Offline</b><small>Free forever · no internet needed</small></span><em>›</em></button>
-      <button class="drow vrow" type="button" data-go="v-indic" data-mode="indic"><i style="background:linear-gradient(135deg,#fb923c,#16a34a)">🇮🇳</i><span><b>Hindi server voices</b><small>Needs a paid server now · use Offline for Tara/Veer</small></span><em>›</em></button>
       <button class="drow vrow" type="button" data-go="v-phone" data-mode="phone"><i style="background:linear-gradient(135deg,#94a3b8,#475569)">📱</i><span><b>Phone</b><small>Instant · unlimited · basic</small></span><em>›</em></button>
       <h4 class="vgroup">Fun</h4>
       <button class="drow vrow" type="button" data-go="v-cartoon" data-mode="cartoon"><i style="background:linear-gradient(135deg,#f472b6,#a855f7)">🧸</i><span><b>Cartoon</b><small>Cute kid voice · girl or boy</small></span><em>›</em></button>
-      <h4 class="vgroup">Free with a daily limit</h4>
-      <button class="drow vrow" type="button" data-go="v-gemini" data-mode="gemini"><i style="background:linear-gradient(135deg,#60a5fa,#7c3aed)">✨</i><span><b>Gemini</b><small>15 natural voices · free key</small></span><em>›</em></button>
-      <button class="drow vrow" type="button" data-go="v-eleven" data-mode="eleven"><i style="background:linear-gradient(135deg,#1c1917,#57534e)">💎</i><span><b>ElevenLabs</b><small>Your own voice · monthly limit</small></span><em>›</em></button>
           </div>
         </div>
         <div class="dpage" data-page="v-offline">
@@ -238,56 +195,10 @@
       <button class="use-voice" type="button" data-use="offline">Use this voice</button>
           </div>
         </div>
-        <div class="dpage" data-page="v-indic">
-          <div class="card">
-      <div id="indic-box">
-        <div class="vp-head"><b>🇮🇳 Indic voice (AI4Bharat)</b><small>Made in India, very natural Hindi, but it needs your own server. Hugging Face now asks for a paid PRO plan for this kind of server, so it is not free any more. For free Tara and Veer voices use <b>Offline</b> instead (they run on your phone).</small></div>
-        <label>Voice
-          <select id="set-indic-preset">
-            <option value="tara">Tara (Saaz Linked): warm female, fast</option>
-            <option value="veer">Veer (Saaz Linked): calm male, fast</option>
-            <option value="divya">Divya: sweet, warm female</option>
-            <option value="rohit">Rohit: calm, friendly male</option>
-            <option value="kid">Cheerful kid: playful, clear Hindi</option>
-            <option value="custom">My own description</option>
-          </select>
-        </label>
-        <label id="indic-desc-box">Describe the voice <textarea id="indic-desc" rows="3"></textarea></label>
-        <label>Paid GPU server (optional, costs money) <input id="set-linked-url" type="url" placeholder="https://yourname--saaz-voice-voice-web.modal.run" autocomplete="off"></label>
-        <label>Server address <input id="set-indic-url" type="url" placeholder="https://yourname-saaz-voice.hf.space" autocomplete="off"></label>
-        <label>Server key (optional) <input id="set-indic-key" type="password" autocomplete="off"></label>
-        <button id="indic-test" class="secondary" type="button">▶ Suno</button>
-        <p class="hint" id="indic-status"></p>
-        <details class="howto"><summary>How to set up a server (needs a paid plan)</summary>
-          <ol>
-            <li><b>Free option:</b> skip all this. Go back, open <b>Offline</b> and download Tara or Veer. They run on your phone with no server and no money.</li>
-            <li>Server option: Hugging Face now needs a <b>PRO plan (paid)</b> to run this Docker server. A free account will fail with "402 payment required".</li>
-            <li>With PRO: make an account on huggingface.co.</li>
-            <li>(Only for Divya/Rohit/kid voices) open huggingface.co/ai4bharat/indic-parler-tts and tap "Agree and access". Tara and Veer do not need this.</li>
-            <li>Profile → Settings → Access Tokens → Create token → type "Write" → copy it.</li>
-            <li>On GitHub open your saaz-daily-assistant repo → Settings → Secrets and variables → Actions → New secret: name HF_TOKEN, paste the token.</li>
-            <li>Actions tab → "Deploy Hindi voice server (Hugging Face, needs PRO)" → Run workflow. It turns green only after the server really speaks; the summary shows the address: paste it above.</li>
-            <li>The first start takes 5-10 minutes. A server that sleeps wakes up on the next request (1-2 minutes).</li>
-          </ol>
-        </details>
-      </div>
-      <button class="use-voice" type="button" data-use="indic">Use this voice</button>
-          </div>
-        </div>
         <div class="dpage" data-page="v-phone">
           <div class="card">
       <p class="hint" id="tts-engine"></p>
       <button id="get-voices" class="secondary" type="button">🎙️ Get better Hindi phone voices (Google)</button>
-      <label id="natural-box">Natural voice
-        <select id="set-natural">
-          <option value="hannah">Hannah (female)</option>
-          <option value="diana">Diana (female)</option>
-          <option value="autumn">Autumn (female)</option>
-          <option value="daniel">Daniel (male)</option>
-          <option value="austin">Austin (male)</option>
-          <option value="troy">Troy (male)</option>
-        </select>
-      </label>
       <label id="phone-voice-box">Phone voice
         <select id="set-phone-voice"><option value="">Best available</option></select>
       </label>
@@ -307,8 +218,7 @@
         </label>
         <label>Made with
           <select id="set-cartoon-engine">
-            <option value="auto">Best available (Gemini, else offline, else phone)</option>
-            <option value="gemini">Gemini: cutest, needs free Gemini key</option>
+            <option value="auto">Offline voice, then phone voice</option>
             <option value="offline">Offline voice: free forever (download Priyamvada first)</option>
             <option value="phone">Phone voice: unlimited</option>
           </select>
@@ -317,42 +227,6 @@
         <p class="hint" id="cartoon-status"></p>
       </div>
       <button class="use-voice" type="button" data-use="cartoon">Use this voice</button>
-          </div>
-        </div>
-        <div class="dpage" data-page="v-gemini">
-          <div class="card">
-      <div id="gemini-voice-box">
-        <div class="vp-head"><b>Pick Saaz's voice</b><small>Tap ▶ to hear it. Tap a card to choose.</small></div>
-        <select id="set-gvoice" hidden>
-          <option>Sulafat</option><option>Achird</option><option>Leda</option><option>Aoede</option><option>Autonoe</option><option>Zephyr</option><option>Laomedeia</option><option>Despina</option><option>Vindemiatrix</option><option>Kore</option><option>Puck</option><option>Sadachbia</option><option>Charon</option><option>Fenrir</option><option>Umbriel</option>
-        </select>
-        <div id="vpick" class="vpick"></div>
-        <label>Speaking style
-          <select id="set-vibe">
-            <option value="coach">Friendly coach: warm, smiling, chatty (like app onboarding)</option>
-            <option value="calm">Calm and soft</option>
-            <option value="energetic">Energetic and excited</option>
-            <option value="pro">Clear and professional</option>
-          </select>
-        </label>
-      </div>
-      <button class="use-voice" type="button" data-use="gemini">Use this voice</button>
-          </div>
-        </div>
-        <div class="dpage" data-page="v-eleven">
-          <div class="card">
-      <div id="eleven-box">
-        <div class="vp-head"><b>Saaz signature voice</b><small>ElevenLabs designs a brand-new voice from your description. Free plan: about 20 minutes of speech a month, then Saaz uses the Gemini or phone voice.</small></div>
-        <label>ElevenLabs API key <input id="set-elkey" type="password" autocomplete="off" placeholder="sk_..."></label>
-        <p class="hint">Free key: elevenlabs.io → Sign up → profile icon → API keys → Create (allow Text to Speech, Voices and Voice Generation).</p>
-        <label>Describe the voice
-          <textarea id="el-desc" rows="4"></textarea>
-        </label>
-        <button id="el-design" class="secondary" type="button">✨ Create 3 voices to choose from</button>
-        <p class="hint" id="el-status"></p>
-        <div id="el-previews" class="vpick"></div>
-      </div>
-      <button class="use-voice" type="button" data-use="eleven">Use this voice</button>
           </div>
         </div>
         <div class="dpage" data-page="perms">
@@ -386,7 +260,6 @@
   </div>
   <div class="dfoot"><button id="save-settings">Save</button><p id="settings-msg" class="hint center"></p></div>
 </aside>
-
 <div id="setup">
   <div class="sheet">
     <div class="setup-orb"></div>
@@ -397,7 +270,6 @@
     <button id="setup-skip" class="btn-ghost" type="button">Later</button>
   </div>
 </div>
-
 <div id="guide">
   <div class="sheet">
     <h2>One extra step</h2>
@@ -414,7 +286,6 @@
     <button id="guide-close" class="btn-ghost" type="button">Close</button>
   </div>
 </div>
-
 <div id="cam"><video id="cam-video" playsinline muted autoplay></video><div class="cam-top"><button id="cam-look" type="button" aria-label="What is this">👁</button><button id="cam-flip" type="button" aria-label="Flip camera">⟲</button><button id="cam-close" type="button" aria-label="Close camera">✕</button></div><div id="cam-status"></div></div>
 <nav id="bottom-nav">
   <span class="tab-pill" aria-hidden="true"></span>
@@ -424,7 +295,6 @@
   <button id="tab-settings" class="tab" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><b>Settings</b></button>
 </nav>
 <svg width="0" height="0" style="position:absolute"><defs><linearGradient id="tg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fdba74"/><stop offset=".55" stop-color="#f97316"/><stop offset="1" stop-color="#e11d48"/></linearGradient></defs></svg>
-
-<script type="module" src="app.js?v=202612131853"></script>
+<script type="module" src="app.js?v=202612140524"></script>
 </body>
 </html>

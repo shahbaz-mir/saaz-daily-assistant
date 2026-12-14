@@ -3,52 +3,40 @@ name: Build Android app
 on:
   push:
     branches: [main]
-    paths: ['android/**', '.github/workflows/android.yml']
+    paths: ['android/**', '.github/workflows/android.yml', 'scripts/sign-android.sh']
   workflow_dispatch:
-  schedule:
-    - cron: '17 3 * * 1' # weekly, keeps the signing key from expiring in the cache
+    inputs:
+      verify_only:
+        description: Verify signing and create a test APK without publishing
+        type: boolean
+        default: true
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: saaz-android-release
+  cancel-in-progress: false
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           gradle-version: '8.14.3'
 
-      # One fixed signing key, created once and kept in the Actions cache (not in the repo).
-      - name: Restore signing key
-        id: key
-        uses: actions/cache@v4
-        with:
-          path: ~/saaz-signing
-          key: saaz-signing-key-v2
-
-      - name: Create signing key (first run only)
-        if: steps.key.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p ~/saaz-signing
-          PASS=$(openssl rand -hex 16)
-          echo "$PASS" > ~/saaz-signing/pass
-          keytool -genkeypair -keystore ~/saaz-signing/saaz.keystore -alias saaz -keyalg RSA -keysize 2048 \
-            -validity 36500 -storepass "$PASS" -keypass "$PASS" -dname "CN=Saaz"
-
-      - name: Stop here on the weekly keep-alive run
-        if: github.event_name == 'schedule'
-        run: echo "Signing key cache refreshed." && exit 0
-
       - name: Download free offline wake-word model (Vosk, Indian English)
-        if: github.event_name != 'schedule'
         run: |
           mkdir -p android/app/src/main/assets
           curl -fsSL -o model.zip https://alphacephei.com/vosk/models/vosk-model-small-en-in-0.4.zip
@@ -61,7 +49,6 @@ jobs:
           uuidgen > android/app/src/main/assets/model-spk/uuid
 
       - name: Get free offline voice engine (sherpa-onnx)
-        if: github.event_name != 'schedule'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           VER=$(gh api 'repos/k2-fsa/sherpa-onnx/releases?per_page=40' --jq '[.[] | select(.tag_name|test("^v[0-9]")) | select(any(.assets[]; .name|test("-android\\.tar\\.bz2$")))][0].tag_name')
@@ -78,29 +65,54 @@ jobs:
           curl -fsSL -o android/app/src/main/java/com/k2fsa/sherpa/onnx/Tts.kt "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/$VER/sherpa-onnx/kotlin-api/Tts.kt"
           head -5 android/app/src/main/java/com/k2fsa/sherpa/onnx/Tts.kt
 
-      - name: Build APK
-        if: github.event_name != 'schedule'
+      - name: Build without signing credentials
         working-directory: android
-        run: |
-          export SAAZ_KEYSTORE=~/saaz-signing/saaz.keystore
-          export SAAZ_KEYSTORE_PASS=$(cat ~/saaz-signing/pass)
-          gradle assembleRelease --no-daemon --stacktrace
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
 
-      - name: Rename APK
-        if: github.event_name != 'schedule'
-        run: |
-          cp android/app/build/outputs/apk/release/app-release.apk Saaz.apk
-          echo "Build ${{ github.run_number }}" > version.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-input
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
 
-      - uses: actions/upload-artifact@v4
-        if: github.event_name != 'schedule'
+  sign:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: android-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-input
+      - name: Sign and verify the Build 51 update identity
+        env:
+          SAAZ_KEYSTORE_B64: ${{ secrets.SAAZ_KEYSTORE_B64 }}
+          SAAZ_KEYSTORE_PASS: ${{ secrets.SAAZ_KEYSTORE_PASS }}
+        run: bash scripts/sign-android.sh app-release-unsigned.apk Saaz.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Saaz-apk
           path: Saaz.apk
+          if-no-files-found: error
 
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && !inputs.verify_only
+    needs: sign
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Saaz-apk
+      - name: Record the build number
+        run: echo "Build ${{ github.run_number }}" > version.txt
       - name: Publish download (latest release)
-        if: github.event_name != 'schedule'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: android-latest
           name: Saaz for Android (latest)
