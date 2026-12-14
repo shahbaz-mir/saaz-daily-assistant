@@ -41,7 +41,7 @@ GitHub Pages serves the project root. Commit the rebuilt app.js, index.html and 
 
 ### Android offline UI
 
-After `npm ci`, preview the APK file list with `node scripts/android-ui.cjs android/app/build/generated/saazAssets`. Gradle runs this step before building Android. For a full local build use JDK 17, Android SDK 35 and the Gradle version in the Android workflow. Prepare the Vosk assets, sherpa-onnx native libraries and matching Kotlin bindings as in that workflow, then run `gradle -p android :app:assembleRelease`. The result stays unsigned without a local signing identity.
+After `npm ci`, preview the APK file list with `node scripts/android-ui.cjs android/app/build/generated/saazAssets`. Gradle runs this step before building Android. For a full local build use JDK 17, Android SDK 35 and the Gradle version in the Android workflow. Prepare the Vosk assets as in that workflow. On Linux, run `bash scripts/install-android-voice.sh` for the verified arm64 libraries and Kotlin API, then run `gradle -p android :app:assembleRelease`. The result stays unsigned without a local signing identity.
 
 `ApkUi` maps the HTTPS path `/__saaz_apk__/` to files inside the APK. It keeps Build 51's WebView storage origin so an in-place update can reuse saved data. The new path falls outside the legacy service worker scope. A missing local file returns an error. Only the existing weather and location endpoints are allowed as remote data requests in the assistant WebView.
 
@@ -49,6 +49,21 @@ Before release, test both paths on a phone.
 
 1. Use a clean test install in airplane mode. Open the app, save a note and task, set a timer, close and reopen the app, and try the camera. Check that reopening preserves both entries.
 2. On a separate test install, create a task, note and birthday reminder in Build 51. Install a newer APK with the same signing identity over it without clearing data. Open offline and verify the original entries and a single reminder. Reconnect and check for app updates manually.
+
+### Offline Hindi speech check
+
+The Android installer pins sherpa-onnx v1.13.8. With the current Kokoro pack, 2.0.4 can produce a short sound while skipping Devanagari. Before changing versions, check both Tara and Veer with real voice packs.
+
+After the release build on Linux x64, extract the [matching Linux JNI archive](https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-linux-x64-jni.tar.bz2) and [Kokoro pack](https://github.com/shahbaz-mir/saaz-daily-assistant/releases/download/voices/kokoro-hi.zip). Set `JNI_LIB` to the extracted directory containing the two shared libraries and `KOKORO` to the directory containing `voices.bin`. Set `ANDROID_HOME` and `GRADLE_HOME` to the SDK and Gradle installation directories.
+
+```bash
+classes=$(mktemp -d)
+cp="android/app/build/tmp/kotlin-classes/release:$ANDROID_HOME/platforms/android-35/android.jar:$GRADLE_HOME/lib/*"
+javac -encoding UTF-8 -cp "$cp" -d "$classes" test/VoiceSmoke.java android/app/src/main/java/io/github/shahbazmir/saaz/Polish.java
+java -Djava.library.path="$JNI_LIB" -cp "$classes:$cp" io.github.shahbazmir.saaz.VoiceSmoke "$KOKORO"
+```
+
+Optionally append extracted Piper pack directories to the last command. The test checks audio energy and duration, including the extra speech from a Hindi prefix before an English sentence. On a phone, listen for the complete sentence and check pronunciation in airplane mode after downloading the pack.
 
 ### "Hey Siri, Saaz" (iPhone)
 1. Open the **Shortcuts** app → **+** → *Add Action* → search **Open URLs**.
