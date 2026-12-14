@@ -10,13 +10,15 @@ const legacy = {
   linkedUrl: 'https://linked.invalid', indicUrl: 'https://voice.invalid', cartoonEngine: 'gemini',
 };
 
-test('release has no provider transport, key inputs or permissive connection fallback', () => {
+test('release has only the three opt-in text providers and local voices', () => {
   assert.equal(providers, null);
   const html = readFileSync('index.html', 'utf8');
-  assert.doesNotMatch(html, /type="password"|data-mode="(?:indic|gemini|natural|eleven)"/);
+  assert.equal((html.match(/type="password"/g) || []).length, 3);
+  assert.doesNotMatch(html, /₹0|v-badge|data-mode="(?:indic|gemini|natural|eleven)"/);
   const sources = html.match(/content="connect-src ([^"]+)"/)[1].split(' ');
   assert.deepEqual(sources, ["'self'", 'blob:', 'data:', 'https://api.bigdatacloud.net',
-    'https://geocoding-api.open-meteo.com', 'https://api.open-meteo.com']);
+    'https://geocoding-api.open-meteo.com', 'https://api.open-meteo.com',
+    'https://api.groq.com', 'https://generativelanguage.googleapis.com', 'https://openrouter.ai']);
 });
 
 for (const [provider, voiceMode] of [
@@ -29,7 +31,9 @@ for (const [provider, voiceMode] of [
       bridge: { speakWith: text => spoken.push(text), speakPitched: text => spoken.push(text) } });
     a.runStartup();
     await flush();
-    assert.match(a.select('#v-badge').textContent, /₹0/);
+    assert.equal(a.select('#v-badge'), null);
+    assert.equal(a.select('#use-groq').checked, false);
+    assert.equal(a.select('#set-groq-key').value, '');
     assert.match(a.select('#set-voice-mode').value, /^(phone|cartoon)$/);
     a.select('#test-voice').click();
     a.select('#cartoon-test').click();
@@ -37,9 +41,9 @@ for (const [provider, voiceMode] of [
     a.select('#save-settings').click();
     assert.equal(JSON.parse(a.localStorage.getItem('settings')).voiceMode, 'phone');
     await a.send('Explain quantum mechanics');
-    assert.match(a.reply(), /Cloud AI is off/);
+    assert.match(a.reply(), /Settings → AI chat/);
     await a.send('Describe my photo', true);
-    assert.match(a.reply(), /Cloud AI is off/);
+    assert.match(a.reply(), /Settings → AI chat/);
     assert.ok(spoken.length >= 2);
     assert.deepEqual(a.urls, []);
     assert.deepEqual(a.actions, []);

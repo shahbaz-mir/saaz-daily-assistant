@@ -9,7 +9,7 @@ const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]));
 const options = { entryPoints: ['src/main.js'], bundle: true, write: false, target: 'es2020' };
 const script = new vm.Script(buildSync(options).outputFiles[0].text);
 // Keep exercising old multi-provider approval/cancellation logic with a test-only
-// transport. No runtime switch or AI client is exposed by the production bundle.
+// transport. Production chat only returns text and has no access to these tools.
 const mocked = await build({
   ...options,
   plugins: [{
@@ -54,7 +54,7 @@ function storage() {
 
 export function app({ bridge = {}, settings = {}, saved = {} } = {}, runner = script) {
   const workers = [], versionChecks = [];
-  const nodes = {}, queue = [], requests = [], urls = [], timers = new Map(), actions = [];
+  const nodes = {}, queue = [], requests = [], options = [], urls = [], timers = new Map(), actions = [];
   function select(s) {
     if (/^#[\w-]+$/.test(s) && !ids.has(s.slice(1))) return null;
     return nodes[s] ??= node(s.slice(1));
@@ -83,8 +83,10 @@ export function app({ bridge = {}, settings = {}, saved = {} } = {}, runner = sc
       return Response.json({ v: 'mock' });
     }
     urls.push(String(url));
+    options.push(opts);
     requests.push(opts.body ? JSON.parse(opts.body) : null);
     const message = await (queue.shift() || { content: 'Done' });
+    if (message instanceof Response) return message;
     if (String(url).includes('googleapis.com')) return Response.json({ candidates: [{ content: message }] });
     if (String(url).includes('anthropic.com')) return Response.json(message);
     return Response.json({ choices: [{ message }] });
@@ -112,7 +114,7 @@ export function app({ bridge = {}, settings = {}, saved = {} } = {}, runner = sc
     await flush();
   }
   return {
-    send, ctx, actions, queue, requests, urls, select, localStorage, workers, versionChecks,
+    send, ctx, actions, queue, requests, options, urls, select, localStorage, workers, versionChecks,
     runStartup() {
       for (const [fn, delay] of [...timers]) if (delay <= 60000 && timers.delete(fn)) fn();
     },

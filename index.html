@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data: https://api.bigdatacloud.net https://geocoding-api.open-meteo.com https://api.open-meteo.com">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data: https://api.bigdatacloud.net https://geocoding-api.open-meteo.com https://api.open-meteo.com https://api.groq.com https://generativelanguage.googleapis.com https://openrouter.ai">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#fbf6f1">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -10,7 +10,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=202612141120">
+<link rel="stylesheet" href="style.css?v=202612141704">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Sora:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
@@ -20,7 +20,7 @@
   <section id="view-voice" class="view active">
     <div class="topbar home-top">
       <button class="iconbtn menu-btn" type="button" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h11M4 17h16"/></svg></button>
-      <div class="logo"><span class="logo-mark"></span>Saaz<span id="v-badge"></span></div>
+      <div class="logo"><span class="logo-mark"></span>Saaz</div>
       <button class="avatar" id="avatar" type="button" aria-label="Profile">S</button>
     </div>
     <div class="home-scroll">
@@ -101,7 +101,7 @@
         <div class="dpage active" data-page="home">
           <div class="dprofile"><div class="dlogo">Saaz</div><div><b id="d-name">Your Saaz</b><small id="d-ver">Personal assistant</small></div></div>
           <button class="drow" type="button" data-go="you"><i style="background:linear-gradient(135deg,#f97316,#ea580c)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20a7.5 7.5 0 0 1 15 0"/></svg></i><span><b>Profile &amp; location</b><small>Name, city, auto location</small></span><em>›</em></button>
-          <button class="drow" type="button" data-go="ai"><i style="background:linear-gradient(135deg,#a855f7,#7c3aed)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"/><circle cx="12" cy="12" r="3.5"/></svg></i><span><b>₹0 mode</b><small>Local commands · Cloud AI off</small></span><em>›</em></button>
+          <button class="drow" type="button" data-go="ai"><i style="background:linear-gradient(135deg,#a855f7,#7c3aed)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"/><circle cx="12" cy="12" r="3.5"/></svg></i><span><b>AI chat</b><small id="ai-summary">Connect Groq, Gemini or OpenRouter</small></span><em>›</em></button>
           <button class="drow" type="button" data-go="voice"><i style="background:linear-gradient(135deg,#f43f5e,#e11d48)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></i><span><b>Language &amp; wake word</b><small>Hindi · wake word · Bindaas</small></span><em>›</em></button>
           <button class="drow" type="button" data-go="voices"><i style="background:linear-gradient(135deg,#fb923c,#a855f7)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg></i><span><b>Voices</b><small>Choose how Saaz sounds</small></span><em>›</em></button>
           <button class="drow" type="button" data-go="perms"><i style="background:linear-gradient(135deg,#10b981,#059669)"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7.5 3v5.5c0 4.5-3.2 8-7.5 9.5-4.3-1.5-7.5-5-7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/></svg></i><span><b>Permissions</b><small>Mic, contacts, calls, notifications</small></span><em>›</em></button>
@@ -128,10 +128,23 @@
         </div>
         <div class="dpage" data-page="ai">
           <div class="card">
-            <div class="vp-head"><b>₹0 mode is on</b><small>Cloud chat, image analysis and hosted voices are off. Saved keys cannot start a request.</small></div>
-            <p class="hint">Try “add to my list: revision”, “save note exam on Monday” or “my notes”. In the Android app, try “25 minute ka timer lagao”.</p>
-            <p class="hint">App updates, downloads, weather, location and system speech may still use the internet. Choose an offline voice to speak on your phone.</p>
-            <button id="forget-keys" type="button" class="secondary" hidden>Remove saved AI keys and server addresses</button>
+            <div class="vp-head"><b>Automatic fallback</b><small>Saaz tries each enabled service in order. Tasks, notes and timers still work offline.</small></div>
+            <div class="chat-provider">
+              <label class="chat-switch"><span><b>Groq</b><small>Primary</small></span><input type="checkbox" id="use-groq" aria-label="Use Groq"></label>
+              <input id="set-groq-key" type="password" aria-label="Groq API key" placeholder="Paste API key" spellcheck="false" autocorrect="off" autocapitalize="none" autocomplete="new-password">
+            </div>
+            <div class="chat-provider">
+              <label class="chat-switch"><span><b>Gemini</b><small>First backup</small></span><input type="checkbox" id="use-gemini" aria-label="Use Gemini"></label>
+              <input id="set-gemini-key" type="password" aria-label="Gemini API key" placeholder="Paste API key" spellcheck="false" autocorrect="off" autocapitalize="none" autocomplete="new-password">
+            </div>
+            <div class="chat-provider">
+              <label class="chat-switch"><span><b>OpenRouter Free</b><small>Second backup</small></span><input type="checkbox" id="use-openrouter" aria-label="Use OpenRouter Free"></label>
+              <input id="set-openrouter-key" type="password" aria-label="OpenRouter Free API key" placeholder="Paste API key" spellcheck="false" autocorrect="off" autocapitalize="none" autocomplete="new-password">
+            </div>
+            <p class="hint" id="chat-settings-hint" role="status"></p>
+            <p class="hint">Use free-tier keys only. Saaz can’t check your billing plan. Keys are saved on this device and sent only to their own service.</p>
+            <p class="hint">Chat shares your question and up to three recent AI exchanges with enabled services. Camera images and saved notes stay local.</p>
+            <button id="forget-keys" type="button" class="secondary" hidden>Remove saved keys and server addresses</button>
           </div>
         </div>
         <div class="dpage" data-page="voice">
@@ -295,6 +308,6 @@
   <button id="tab-settings" class="tab" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><b>Settings</b></button>
 </nav>
 <svg width="0" height="0" style="position:absolute"><defs><linearGradient id="tg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fdba74"/><stop offset=".55" stop-color="#f97316"/><stop offset="1" stop-color="#e11d48"/></linearGradient></defs></svg>
-<script type="module" src="app.js?v=202612141120"></script>
+<script type="module" src="app.js?v=202612141704"></script>
 </body>
 </html>
