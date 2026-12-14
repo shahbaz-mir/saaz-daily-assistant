@@ -3,7 +3,22 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+// Generate in build/, separate from the Vosk models in src/main/assets.
+def uiRoot = rootProject.projectDir.parentFile
+def uiAssets = layout.buildDirectory.dir("generated/saazAssets")
+def packageUi = tasks.register("packageSaazUi", Exec) {
+    workingDir uiRoot
+    inputs.files(fileTree(uiRoot) {
+        include 'src/**', 'vendor/**', 'index.html', 'style.css', 'manifest.json', 'icon-*.png',
+            'scripts/android-ui.cjs', 'package.json', 'package-lock.json'
+    })
+    outputs.dir(uiAssets)
+    doFirst { delete uiAssets.get().asFile }
+    commandLine 'node', 'scripts/android-ui.cjs', uiAssets.get().asFile.absolutePath
+}
+
 android {
+    sourceSets.main.assets.srcDir(uiAssets)
     namespace 'io.github.shahbazmir.saaz'
     compileSdk 35
     defaultConfig {
@@ -43,7 +58,10 @@ android {
     androidResources { noCompress += ['mdl', 'fst', 'int', 'conf', 'mat', 'txt', 'uuid'] }
 }
 
+tasks.named("preBuild").configure { dependsOn packageUi }
+
 dependencies {
+    implementation 'androidx.webkit:webkit:1.16.0'
     implementation 'com.alphacephei:vosk-android:0.3.75@aar'
     implementation 'net.java.dev.jna:jna:5.18.1@aar'
 }

@@ -20,7 +20,9 @@ Web timers need the app to stay open. A note only saves text. It does not schedu
 
 ## Data and network use
 
-- The Android app still loads GitHub Pages. Updates, fonts, voice pack downloads, system speech services, location and weather may use the internet. Automatic location is off for new installs.
+- The Android APK contains its screens, system font styles, icons and local camera models. It can open for the first time in airplane mode. Type commands for tasks, notes and timers even when speech is unavailable.
+- Weather, location lookup, app updates, voice pack downloads and some phone speech services need a connection. Automatic location is off for new installs. Use Settings → About → Check for updates to check manually. The wake service also checks after six hours and every six hours while it stays running.
+- New Android screens ship in APK updates. Browser installs and older Android wrappers continue to use GitHub Pages and the web service worker.
 - Phone and cartoon voices use the device speech service or an installed pack. Download Tara or Veer under Voices → Offline for on-device playback.
 - Old credentials can remain in this device's browser storage. Settings → ₹0 mode lets you explicitly remove saved keys and voice server addresses. This does not revoke keys at the provider.
 - The absent provider transport and the page connection allowlist guard separate layers. Tests simulate providers in memory to check the existing confirmation and cancellation logic. Hosted voice deployment jobs are disabled.
@@ -36,6 +38,17 @@ npm run build
 ```
 
 GitHub Pages serves the project root. Commit the rebuilt app.js, index.html and version.json together, and bump the service worker cache when releasing a new version.
+
+### Android offline UI
+
+After `npm ci`, preview the APK file list with `node scripts/android-ui.cjs android/app/build/generated/saazAssets`. Gradle runs this step before building Android. For a full local build use JDK 17, Android SDK 35 and the Gradle version in the Android workflow. Prepare the Vosk assets, sherpa-onnx native libraries and matching Kotlin bindings as in that workflow, then run `gradle -p android :app:assembleRelease`. The result stays unsigned without a local signing identity.
+
+`ApkUi` maps the HTTPS path `/__saaz_apk__/` to files inside the APK. It keeps Build 51's WebView storage origin so an in-place update can reuse saved data. The new path falls outside the legacy service worker scope. A missing local file returns an error. Only the existing weather and location endpoints are allowed as remote data requests in the assistant WebView.
+
+Before release, test both paths on a phone.
+
+1. Use a clean test install in airplane mode. Open the app, save a note and task, set a timer, close and reopen the app, and try the camera. Check that reopening preserves both entries.
+2. On a separate test install, create a task, note and birthday reminder in Build 51. Install a newer APK with the same signing identity over it without clearing data. Open offline and verify the original entries and a single reminder. Reconnect and check for app updates manually.
 
 ### "Hey Siri, Saaz" (iPhone)
 1. Open the **Shortcuts** app → **+** → *Add Action* → search **Open URLs**.
@@ -72,4 +85,5 @@ See [GitHub secrets](https://docs.github.com/en/actions/how-tos/write-workflows/
 | `src/lib/drafts.js` | Creates the single-use message preview for local approval |
 | `test/*.test.mjs` | Parser and app tests with simulated phone and AI responses (`npm test`) |
 | `android/` | Native app: `WakeService` (offline wake word, barge-in, call-ringing listener), `MainActivity` (WebView bridge `window.SaazNative`), `NotifService`, `SaazAccess`, `SaazTile` |
-| `sw.js` | Offline cache; bump `CACHE` on every release |
+| `scripts/android-ui.cjs` | Builds the Android-only entry point, script, icons, styles and camera assets |
+| `sw.js` | Browser offline cache. Bump `CACHE` on each web release. |

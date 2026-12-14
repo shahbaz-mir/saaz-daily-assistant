@@ -36,6 +36,8 @@ final class Calls {
         if (!phoneRinging(c)) return "No call is ringing right now.";
         if (!canAnswer(c)) return "NO_PERMISSION";
         if (android.os.Build.VERSION.SDK_INT < 28) return "Ending calls needs Android 9 or newer.";
-        try { return c.getSystemService(TelecomManager.class).endCall() ? "ok" : "No call to end."; } catch (Exception e) { return "Could not end the call."; }
+        try { return c.getSystemService(TelecomManager.class).endCall() ? "ok" : "No call to end."; }
+        catch (SecurityException e) { return "NO_PERMISSION"; }
+        catch (Exception e) { return "Could not end the call."; }
     }
 }

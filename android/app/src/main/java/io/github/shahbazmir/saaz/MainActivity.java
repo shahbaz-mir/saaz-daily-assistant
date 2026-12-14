@@ -22,6 +22,7 @@ import android.widget.FrameLayout;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -46,9 +47,6 @@ public class MainActivity extends Activity {
         }
         super.onActivityResult(req, res, data);
     }
-    static final String APP_URL = "https://shahbaz-mir.github.io/saaz-daily-assistant/?app=android";
-    static final String APP_HOST = "shahbaz-mir.github.io";
-
     static boolean visible = false;
     static MainActivity inst;
     static volatile TextToSpeech ttsRef;
@@ -75,6 +73,7 @@ public class MainActivity extends Activity {
         inst = this;
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
+        ApkUi ui = new ApkUi(this);
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#FBF6F1"));
         FrameLayout root = new FrameLayout(this);
@@ -84,6 +83,9 @@ public class MainActivity extends Activity {
         setContentView(root);
         fitToScreen(root);
         WebSettings s = web.getSettings();
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setMediaPlaybackRequiresUserGesture(false);
@@ -96,6 +98,10 @@ public class MainActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onGeolocationPermissionsShowPrompt(String origin, android.webkit.GeolocationPermissions.Callback cb) {
+                if (origin == null || !ApkUi.sameOrigin(Uri.parse(origin)) || !ApkUi.isPage(web.getUrl())) {
+                    cb.invoke(origin, false, false);
+                    return;
+                }
                 boolean ok = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
                 cb.invoke(origin, ok, false);
                 if (!ok) askPermissions();
@@ -104,7 +110,8 @@ public class MainActivity extends Activity {
             @Override
             public void onPermissionRequest(android.webkit.PermissionRequest req) {
                 runOnUiThread(() -> {
-                    boolean own = req.getOrigin() != null && APP_HOST.equals(req.getOrigin().getHost());
+                    boolean own = ApkUi.sameOrigin(req.getOrigin()) && ApkUi.isPage(web.getUrl())
+                        && java.util.Arrays.asList(req.getResources()).contains(android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE);
                     if (!own) { req.deny(); return; }
                     if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) req.grant(new String[]{android.webkit.PermissionRequest.RESOURCE_VIDEO_CAPTURE});
                     else { req.deny(); requestPermissions(new String[]{Manifest.permission.CAMERA}, 9); }
@@ -113,6 +120,7 @@ public class MainActivity extends Activity {
             /** <input type=file>: open the phone's photo picker (several photos at once) for the face database. */
             @Override
             public boolean onShowFileChooser(WebView view, android.webkit.ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (!ApkUi.isPage(view.getUrl())) { cb.onReceiveValue(null); return true; }
                 if (fileCb != null) fileCb.onReceiveValue(null);
                 fileCb = cb;
                 Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*");
@@ -123,14 +131,20 @@ public class MainActivity extends Activity {
         });
         web.setWebViewClient(new WebViewClient() {
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                return ui.intercept(req);
+            }
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
-                Uri u = req.getUrl();
-                if (APP_HOST.equals(u.getHost())) return false;
-                openExternal(u.toString());
+                if (!req.isForMainFrame()) return true;
+                Uri uri = req.getUrl();
+                if (ApkUi.isPage(uri.toString())) return false;
+                if (req.hasGesture() && "https".equals(uri.getScheme())) openExternal(uri.toString());
                 return true;
             }
             @Override
             public void onPageFinished(WebView view, String url) {
+                if (!ApkUi.isPage(url)) return;
                 pageReady = true;
                 if (wakePending) { wakePending = false; js("window.saazWake && window.saazWake()"); }
             }
@@ -149,8 +163,7 @@ public class MainActivity extends Activity {
 
         askPermissions();
         handleIntent(getIntent());
-        Updater.check(this, true);
-        web.loadUrl(APP_URL);
+        web.loadUrl(ApkUi.ENTRY);
     }
 
     /** Keep the app between the status bar, notch, navigation bar and keyboard on every Android version. */
@@ -267,7 +280,15 @@ public class MainActivity extends Activity {
                 if (reader != null) { rootView.removeView(reader); reader.destroy(); }
                 reader = new WebView(this);
                 WebSettings rs = reader.getSettings(); rs.setJavaScriptEnabled(true); rs.setDomStorageEnabled(true); rs.setLoadsImagesAutomatically(false);
-                reader.setWebViewClient(new WebViewClient());
+                rs.setAllowFileAccess(false);
+                rs.setAllowContentAccess(false);
+                // This WebView never receives SaazNative or access to the assistant origin.
+                reader.setWebViewClient(new WebViewClient() {
+                    @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
+                        if (ApkUi.externalReaderUrl(req.getUrl())) return null;
+                        return new WebResourceResponse("text/plain", "UTF-8", null);
+                    }
+                });
                 rootView.addView(reader, 0, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)); // underneath the Saaz screen
                 final WebView rv = reader;
                 final android.os.Handler hh = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -282,6 +303,7 @@ public class MainActivity extends Activity {
                     if (reader != rv) return;
                     if (idx[0] >= urls.length()) { finish.run(); return; }
                     String u = urls.optString(idx[0]++); started[0] = System.currentTimeMillis();
+                    if (!ApkUi.externalReaderUrl(Uri.parse(u))) { hh.post(next[0]); return; }
                     rv.loadUrl(u); hh.postDelayed(poll[0], 2500);
                 };
                 poll[0] = () -> {
@@ -778,7 +800,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String replyNotification(String id, String text) { return NotifService.reply(MainActivity.this, id, text); }
         // ---- updates ----
         @JavascriptInterface public String appVersion() {
-            try { android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0); return pi.versionName + " (build " + pi.getLongVersionCode() + ")"; }
+            try { android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0); return pi.versionName + " (build " + Updater.versionCode(pi) + ")"; }
             catch (Exception e) { return "?"; }
         }
         @JavascriptInterface public void checkUpdate() {
