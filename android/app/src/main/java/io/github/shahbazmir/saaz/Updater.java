@@ -16,15 +16,20 @@ import java.net.URL;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Checks GitHub for a newer Saaz build and offers a one-tap download. (The screens update by themselves from the web.) */
+/** Checks GitHub for a newer Saaz build and offers a one-tap download. The APK includes its screens. */
 final class Updater {
     static final String API = "https://api.github.com/repos/shahbaz-mir/saaz-daily-assistant/releases/tags/android-latest";
     static final String VER = "https://github.com/shahbaz-mir/saaz-daily-assistant/releases/download/android-latest/version.txt";
     static final String APK = "https://github.com/shahbaz-mir/saaz-daily-assistant/releases/download/android-latest/Saaz.apk";
     private static long lastCheck = 0;
 
+    @SuppressWarnings("deprecation")
+    static long versionCode(android.content.pm.PackageInfo info) {
+        return android.os.Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+    }
+
     static long myBuild(Context c) {
-        try { return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode(); } catch (Exception e) { return 0; }
+        try { return versionCode(c.getPackageManager().getPackageInfo(c.getPackageName(), 0)); } catch (Exception e) { return 0; }
     }
 
     /** From an activity shows a dialog; from the background service posts a notification. */
@@ -75,6 +80,7 @@ final class Updater {
             long id = dm.enqueue(r);
             android.content.BroadcastReceiver done = new android.content.BroadcastReceiver() {
                 @Override public void onReceive(Context ctx, Intent i) {
+                    if (!android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(i.getAction())) return;
                     if (i.getLongExtra(android.app.DownloadManager.EXTRA_DOWNLOAD_ID, -1) != id) return;
                     try { ctx.getApplicationContext().unregisterReceiver(this); } catch (Exception ignored) {}
                     Uri file = dm.getUriForDownloadedFile(id);
@@ -85,8 +91,9 @@ final class Updater {
                 }
             };
             android.content.IntentFilter f = new android.content.IntentFilter(android.app.DownloadManager.ACTION_DOWNLOAD_COMPLETE);
-            if (android.os.Build.VERSION.SDK_INT >= 33) c.getApplicationContext().registerReceiver(done, f, Context.RECEIVER_EXPORTED);
-            else c.getApplicationContext().registerReceiver(done, f);
+            // DownloadManager runs outside our app. Only handle the ID we enqueued above.
+            int flags = android.os.Build.VERSION.SDK_INT >= 33 ? Context.RECEIVER_EXPORTED : 0;
+            c.getApplicationContext().registerReceiver(done, f, flags);
         } catch (Exception e) { open(c); }
     }
 

@@ -13,6 +13,7 @@
     "@anthropic-ai/sdk": "^1.20.0"
   },
   "devDependencies": {
+    "@tensorflow/tfjs-backend-wasm": "4.22.0",
     "esbuild": "^0.28.2"
   },
   "private": true

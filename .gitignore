@@ -5,3 +5,6 @@ android/app/build/
 android/app/src/main/assets/
 android/local.properties
 android/*.keystore
+android/app/src/main/java/com/k2fsa/sherpa/onnx/Tts.kt
+android/app/src/main/jniLibs/arm64-v8a/libsherpa-onnx-jni.so
+android/app/src/main/jniLibs/arm64-v8a/libonnxruntime.so

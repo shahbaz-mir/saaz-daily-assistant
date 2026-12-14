@@ -3,7 +3,19 @@ name: Build Android app
 on:
   push:
     branches: [main]
-    paths: ['android/**', '.github/workflows/android.yml', 'scripts/sign-android.sh']
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+      - 'scripts/sign-android.sh'
+      - 'scripts/install-android-voice.sh'
+      - 'scripts/android-ui.cjs'
+      - 'src/**'
+      - 'vendor/**'
+      - 'index.html'
+      - 'style.css'
+      - 'manifest.json'
+      - 'icon-*.png'
+      - 'package*.json'
   workflow_dispatch:
     inputs:
       verify_only:
@@ -27,6 +39,15 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Install the web build tools and run tests
+        run: |
+          npm ci
+          npm test
+
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -48,22 +69,8 @@ jobs:
           mv vosk-model-spk-0.4 android/app/src/main/assets/model-spk
           uuidgen > android/app/src/main/assets/model-spk/uuid
 
-      - name: Get free offline voice engine (sherpa-onnx)
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          VER=$(gh api 'repos/k2-fsa/sherpa-onnx/releases?per_page=40' --jq '[.[] | select(.tag_name|test("^v[0-9]")) | select(any(.assets[]; .name|test("-android\\.tar\\.bz2$")))][0].tag_name')
-          echo "sherpa-onnx $VER"
-          curl -fsSL -o sherpa.tar.bz2 "https://github.com/k2-fsa/sherpa-onnx/releases/download/$VER/sherpa-onnx-$VER-android.tar.bz2"
-          mkdir sherpa && tar xjf sherpa.tar.bz2 -C sherpa
-          find sherpa -name '*.so' | head -40
-          # 64-bit phones only, and only the JNI library plus the libraries it really needs (keeps the APK small)
-          src=sherpa/jniLibs/arm64-v8a; dst=android/app/src/main/jniLibs/arm64-v8a; mkdir -p $dst
-          cp $src/libsherpa-onnx-jni.so $dst/
-          for lib in $(readelf -d $src/libsherpa-onnx-jni.so | sed -n 's/.*NEEDED.*\[\(.*\)\]/\1/p'); do [ -f "$src/$lib" ] && cp "$src/$lib" $dst/ && echo "needs $lib"; done
-          ls -la android/app/src/main/jniLibs/*
-          mkdir -p android/app/src/main/java/com/k2fsa/sherpa/onnx
-          curl -fsSL -o android/app/src/main/java/com/k2fsa/sherpa/onnx/Tts.kt "https://raw.githubusercontent.com/k2-fsa/sherpa-onnx/$VER/sherpa-onnx/kotlin-api/Tts.kt"
-          head -5 android/app/src/main/java/com/k2fsa/sherpa/onnx/Tts.kt
+      - name: Install the Hindi-compatible offline voice engine
+        run: bash scripts/install-android-voice.sh
 
       - name: Build without signing credentials
         working-directory: android
