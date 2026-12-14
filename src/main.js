@@ -3,7 +3,8 @@ import { makeDraft, sameNotification } from './lib/drafts.js';
 import { parseDebit, summarize, scrubExpenses } from './lib/expenses.js';
 import { newEyeState, eyeDecide, hiName } from './lib/eye.js';
 import { providers } from './lib/transport.js';
-import { budgetStatus, localVoice, hasLegacyKeys, forgetLegacyKeys } from './lib/budget.js';
+import { activeChats, chatProviders, freeChat } from './lib/free-chat.js';
+import { localVoice, hasLegacyKeys, forgetLegacyKeys } from './lib/budget.js';
 import { localIntent } from './lib/local.js';
 
 // ---------- storage ----------
@@ -16,6 +17,8 @@ let settings = { phoneVoice: '', name: '', city: '', speak: true, lang: 'hi-IN',
 settings.voiceMode = localVoice(settings.voiceMode, settings.offVoice ? 'offline' : 'phone');
 if (!['auto', 'phone', 'offline'].includes(settings.cartoonEngine)) settings.cartoonEngine = 'auto';
 if (!load('hindiDefault', false)) { settings.lang = 'hi-IN'; save('settings', settings); save('hindiDefault', true); } // speak Hindi by default
+// Only successful, user-initiated chat exchanges belong in this history.
+let chatTurns = load('chatTurns', []);
 let tasks = load('tasks', []);          // {id, text, done, created}
 let reminders = load('reminders', []);  // {id, text, at (ISO), fired}
 let history = load('history', []);      // Claude API messages (content blocks kept as returned)
@@ -53,7 +56,7 @@ function movePill() {
 }
 addEventListener('resize', movePill); setTimeout(movePill, 50);
 // ---------- settings side drawer with category pages ----------
-const PAGE_TITLES = { home: 'Settings', you: 'Profile & location', ai: '₹0 mode', voice: 'Language & wake word', voices: 'Voices', 'v-offline': 'Offline voices', 'v-phone': 'Phone voice', 'v-cartoon': 'Cartoon voice', perms: 'Permissions', check: 'Check & fix', about: 'About & updates' };
+const PAGE_TITLES = { home: 'Settings', you: 'Profile & location', ai: 'AI chat', voice: 'Language & wake word', voices: 'Voices', 'v-offline': 'Offline voices', 'v-phone': 'Phone voice', 'v-cartoon': 'Cartoon voice', perms: 'Permissions', check: 'Check & fix', about: 'About & updates' };
 let drawerPage = 'home';
 const PAGE_PARENT = { 'v-offline': 'voices', 'v-phone': 'voices', 'v-cartoon': 'voices' };
 function goPage(name) {
@@ -150,6 +153,7 @@ function drawerFx() {
   requestAnimationFrame(step);
 }
 function closeSettings(fromPop) {
+  fillChatSettings();
   if (!document.body.classList.contains('drawer-open')) return;
   document.body.classList.remove('drawer-open'); syncBars();
   revealRun++; const cv = $('#dreveal'); cv?.getContext('2d').clearRect(0, 0, cv.width, cv.height); document.querySelectorAll('.dpage.revealing').forEach(e => e.classList.remove('revealing'));
@@ -181,6 +185,50 @@ function toast(t) {
 }
 
 // ---------- settings ----------
+function fillChatSettings() {
+  const active = activeChats(settings);
+  for (const p of chatProviders) {
+    const input = $('#set-' + p.id + '-key');
+    input.value = '';
+    input.placeholder = settings[p.key] ? 'Key saved · paste to replace' : 'Paste API key';
+    $('#use-' + p.id).checked = active.includes(p);
+  }
+  $('#ai-summary').textContent = active.length ? active.map(p => p.name).join(' → ') : 'Connect Groq, Gemini or OpenRouter';
+  $('#chat-settings-hint').textContent = '';
+  $('#forget-keys').hidden = !hasLegacyKeys(settings);
+}
+for (const p of chatProviders) {
+  const input = $('#set-' + p.id + '-key');
+  input.oninput = () => {
+    $('#use-' + p.id).checked = !!input.value.trim() || (!!settings[p.key] && settings.chatEnabled?.[p.id] === true);
+    $('#chat-settings-hint').textContent = '';
+  };
+}
+function saveChatSettings() {
+  const enabled = {}, updated = {};
+  for (const p of chatProviders) {
+    const input = $('#set-' + p.id + '-key');
+    const value = input.value.trim();
+    enabled[p.id] = !!$('#use-' + p.id).checked;
+    if ((enabled[p.id] && !value && !settings[p.key]) || /\s/.test(value)) {
+      goPage('ai');
+      $('#chat-settings-hint').textContent = 'Enter a valid ' + p.name + ' key or turn it off.';
+      input.focus();
+      return false;
+    }
+    if (value) updated[p.key] = value;
+  }
+  if (Object.keys(updated).length || chatProviders.some(p => enabled[p.id] !== (settings.chatEnabled?.[p.id] === true))) {
+    cancelChat();
+    Object.assign(settings, updated, { chatEnabled: enabled });
+  }
+  return true;
+}
+function cancelChat() {
+  if (!liveReq?.chat || !busy) return;
+  cancelReq();
+  if (mode === 'thinking') backToIdle();
+}
 function fillSettings() {
   $('#set-bindaas').checked = !!settings.bindaas;
   $('#set-gaali').checked = settings.gaali !== false; // on by default with Bindaas (he asked for it); he can switch it off $('#gaali-row').style.display = settings.bindaas ? '' : 'none';
@@ -197,15 +245,16 @@ function fillSettings() {
   if ($('#set-passengers')) $('#set-passengers').value = settings.passengers || '';
   $('#set-speak').checked = settings.speak;
   $('#set-lang').value = settings.lang;
-  $('#forget-keys').hidden = !hasLegacyKeys(settings);
+  fillChatSettings();
   fillPhoneVoices();
   showVoiceMode();
 }
 $('#forget-keys').onclick = () => {
   if (!confirm('Remove saved AI keys and voice server addresses from this device? This cannot be undone.')) return;
+  cancelChat();
   forgetLegacyKeys(settings);
   save('settings', settings);
-  $('#forget-keys').hidden = true;
+  fillChatSettings();
   toast('Saved keys and server addresses removed');
 };
 function phoneVoices() {
@@ -335,6 +384,8 @@ $('#test-voice').onclick = () => {
   settings = prev;
 };
 $('#save-settings').onclick = () => {
+  if (!saveChatSettings()) return;
+  fillChatSettings();
   Object.assign(settings, {
     passengers: ($('#set-passengers')?.value || '').trim(), wakeStrict: $('#set-wake-strict').value,
     bindaas: $('#set-bindaas').checked, autoLoc: $('#set-autoloc').checked,
@@ -353,7 +404,7 @@ $('#notif-btn').onclick = async () => {
   const p = await Notification.requestPermission();
   $('#settings-msg').textContent = p === 'granted' ? 'Notifications allowed.' : 'Notifications not allowed.';
 };
-$('#clear-chat').onclick = () => { cancelReq(); memo = {}; save('memo', memo); history = []; gHistory = []; oHistory = []; save('oHistory', oHistory); save('history', history); save('gHistory', gHistory); $('#messages').querySelectorAll('.msg').forEach(m => m.remove()); $('#settings-msg').textContent = 'Chat cleared.'; };
+$('#clear-chat').onclick = () => { cancelReq(); chatTurns = []; localStorage.removeItem('chatTurns'); memo = {}; save('memo', memo); history = []; gHistory = []; oHistory = []; save('oHistory', oHistory); save('history', history); save('gHistory', gHistory); $('#messages').querySelectorAll('.msg').forEach(m => m.remove()); $('#settings-msg').textContent = 'Chat cleared.'; };
 
 // ---------- tasks & reminders UI ----------
 function renderLists() {
@@ -1276,7 +1327,7 @@ setInterval(() => {
 // ---------- Claude ----------
 let client = null;
 function getClient() {
-  if (!providers) throw new Error(budgetStatus);
+  if (!providers) throw new Error('Hosted actions are disabled.');
   return client ??= providers.client(settings.key);
 }
 
@@ -1467,7 +1518,7 @@ function trimHistory() {
 const GBASE = 'https://generativelanguage.googleapis.com/v1beta';
 // These adapters have no direct network access, including retries, search and vision.
 async function providerFetch(...args) {
-  if (!providers) throw new Error(budgetStatus);
+  if (!providers) throw new Error('Hosted actions are disabled.');
   return providers.fetch(...args);
 }
 async function gFetch(path, body, signal) {
@@ -1892,7 +1943,20 @@ async function askAny(text, onStatus) {
     } catch {}
   }
   if (stale(my)) return '';
-  if (!providers) return 'Cloud AI is off in ₹0 mode. Try “my tasks”, “save note study at 6” or “25 minute ka timer lagao”.';
+  if (!providers) {
+    busy = true;
+    my.chat = true;
+    try {
+      const { answer, notice } = await freeChat(settings, chatTurns, text, my.signal, onStatus);
+      if (stale(my)) return '';
+      if (!answer) return notice;
+      chatTurns = [...chatTurns.slice(-15), { question: text, answer }];
+      try { save('chatTurns', chatTurns); } catch { toast('Chat history could not be saved.'); }
+      return answer;
+    } finally {
+      if (!stale(my)) busy = false;
+    }
+  }
   const r = await askAny0(text, onStatus, my);
   if (stale(my)) return '';
   if (my.draft && r === my.localReply) { pendingDraft = my.draft; return r; }
@@ -2458,9 +2522,11 @@ setInterval(renderHome, 60 * 1000);
 // ---------- start ----------
 updateLocation(); setInterval(() => updateLocation(), 20 * 60 * 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) updateLocation(); });
-$('#v-badge').textContent = budgetStatus;
 fillSettings(); $('#wake').checked = window.SaazNative ? window.SaazNative.wakeOn() : settings.wake !== false; renderHistory(); renderLists(); checkReminders();
-if (!providers) $('#v-reply').textContent = '₹0 mode · Try “my tasks” or “25 minute ka timer lagao”.';
+for (const turn of chatTurns) {
+  addMsg('user', turn.question);
+  addMsg('bot', turn.answer);
+}
 if (!APK_UI && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 setMode('idle');
 // Opened from a Siri Shortcut / home-screen shortcut with ?listen=1: start listening right away.

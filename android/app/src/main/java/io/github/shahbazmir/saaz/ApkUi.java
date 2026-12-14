@@ -48,7 +48,13 @@ final class ApkUi {
 
     WebResourceResponse intercept(WebResourceRequest request) {
         Uri uri = request.getUrl();
-        if (!"GET".equals(request.getMethod())) return blocked();
+        String method = request.getMethod();
+        // Only opt-in text chat needs POST. WebView may expose a CORS preflight.
+        if (!"GET".equals(method)) {
+            if (!request.isForMainFrame() && ("POST".equals(method) || "OPTIONS".equals(method))
+                && isChatEndpoint(uri.toString())) return null;
+            return blocked();
+        }
         if (request.isForMainFrame() && !isPage(uri.toString())) return blocked();
         if (sameOrigin(uri)) {
             String path = uri.getEncodedPath();
@@ -66,6 +72,12 @@ final class ApkUi {
                 || "api.open-meteo.com/v1/forecast".equals(endpoint)) return null;
         }
         return blocked();
+    }
+
+    static boolean isChatEndpoint(String url) {
+        return "https://api.groq.com/openai/v1/chat/completions".equals(url)
+            || "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent".equals(url)
+            || "https://openrouter.ai/api/v1/chat/completions".equals(url);
     }
 
     private static WebResourceResponse read(AssetManager assets, String path) {

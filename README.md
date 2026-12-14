@@ -1,10 +1,26 @@
 # Saaz – Daily Assistant
 
-Saaz handles supported commands on your phone. In the ₹0 build, SAAZ makes no requests to hosted AI providers for chat, image analysis or speech synthesis. An old API key cannot trigger a fallback. General AI chat and model-generated actions are unavailable in this build.
+Saaz handles everyday commands on your phone. For optional AI conversation, type or speak a question after configuring a free-tier service.
+
+## Set up AI chat
+
+1. Open **Settings → AI chat**. Paste at least one personal free-tier key, or turn on a previously saved key. Old keys stay inactive until you enable them.
+2. Select **Save**. Ask a question such as “Explain binary search in Hinglish”.
+3. To stop using a service, turn it off and save. To erase keys and old voice server addresses from this device, use **Remove saved keys and server addresses**. This does not revoke a key at its provider.
+
+| Order | Provider and key setup | Chat model |
+|---|---|---|
+| 1 | [Groq](https://console.groq.com/keys) | `openai/gpt-oss-20b` |
+| 2 | [Gemini](https://aistudio.google.com/apikey) | `gemini-3.1-flash-lite` |
+| 3 | [OpenRouter Free](https://openrouter.ai/keys) | `openrouter/free` with zero input and output price limits |
+
+Saaz skips missing or disabled keys. A timeout, failed request or exhausted quota advances to the next enabled provider. Stop cancels fallback. A provider safety block ends the request. If all services are unavailable, local commands still work. Offline mode cannot generate general AI answers.
+
+Use a free Groq account and a Gemini project without billing. Saaz cannot verify your provider’s plan. Paid providers, hosted voices, cloud image analysis, paid search tools and model-controlled actions stay disabled.
 
 ## Try it
 
-Open Saaz and speak or type. An API key is unnecessary.
+Try these commands without an API key.
 
 | What you want | Example |
 |---|---|
@@ -24,8 +40,9 @@ Web timers need the app to stay open. A note only saves text. It does not schedu
 - Weather, location lookup, app updates, voice pack downloads and some phone speech services need a connection. Automatic location is off for new installs. Use Settings → About → Check for updates to check manually. The wake service also checks after six hours and every six hours while it stays running.
 - New Android screens ship in APK updates. Browser installs and older Android wrappers continue to use GitHub Pages and the web service worker.
 - Phone and cartoon voices use the device speech service or an installed pack. Download Tara or Veer under Voices → Offline for on-device playback.
-- Old credentials can remain in this device's browser storage. Settings → ₹0 mode lets you explicitly remove saved keys and voice server addresses. This does not revoke keys at the provider.
-- The absent provider transport and the page connection allowlist guard separate layers. Tests simulate providers in memory to check the existing confirmation and cancellation logic. Hosted voice deployment jobs are disabled.
+- Keys are stored in the browser or WebView’s local storage on this device. Use a trusted device. Each key is sent only to its provider in a request header. Never commit a key or put one in a URL.
+- For chat, each attempted service can receive the question and up to three recent AI exchanges. The app keeps the last 16 successful chat turns locally. Use **Settings → About & updates → Clear chat history** to remove them. Older histories, camera frames, contact lists, task lists, saved notes and SMS records are excluded from chat context.
+- The full-access provider adapter stays disabled. Tests use simulated providers to check cancellation, message previews and approval.
 
 ## Development
 
@@ -43,7 +60,7 @@ GitHub Pages serves the project root. Commit the rebuilt app.js, index.html and 
 
 After `npm ci`, preview the APK file list with `node scripts/android-ui.cjs android/app/build/generated/saazAssets`. Gradle runs this step before building Android. For a full local build use JDK 17, Android SDK 35 and the Gradle version in the Android workflow. Prepare the Vosk assets as in that workflow. On Linux, run `bash scripts/install-android-voice.sh` for the verified arm64 libraries and Kotlin API, then run `gradle -p android :app:assembleRelease`. The result stays unsigned without a local signing identity.
 
-`ApkUi` maps the HTTPS path `/__saaz_apk__/` to files inside the APK. It keeps Build 51's WebView storage origin so an in-place update can reuse saved data. The new path falls outside the legacy service worker scope. A missing local file returns an error. Only the existing weather and location endpoints are allowed as remote data requests in the assistant WebView.
+`ApkUi` maps the HTTPS path `/__saaz_apk__/` to files inside the APK. It keeps Build 51's WebView storage origin so an in-place update can reuse saved data. The new path falls outside the legacy service worker scope. A missing local file returns an error. The WebView allows weather and location lookups plus POST and CORS preflight for the three exact chat endpoints.
 
 Before release, test both paths on a phone.
 
@@ -94,7 +111,8 @@ See [GitHub secrets](https://docs.github.com/en/actions/how-tos/write-workflows/
 |---|---|
 | `src/main.js` | App wiring: UI, voice loop (wake → listen → think → speak → follow-up), AI tool calls |
 | `src/lib/local.js` | Exact local task, note, time, weather and brief commands |
-| `src/lib/budget.js` and `src/lib/transport.js` | Voice choices, local credential removal and disabled AI transport |
+| `src/lib/budget.js` and `src/lib/transport.js` | Voice choices, local credential removal and disabled legacy adapter |
+| `src/lib/free-chat.js` | Text chat, provider selection, timeouts and fallback |
 | `src/lib/intents.js` | Fast on-phone intents with no AI call: timers/alarms, "X kholo", "call uthao", yes/no/stop |
 | `src/lib/expenses.js` | Bank/UPI SMS → spend entry parser |
 | `src/lib/drafts.js` | Creates the single-use message preview for local approval |

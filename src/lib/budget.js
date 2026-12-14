@@ -1,5 +1,3 @@
-export const budgetStatus = '₹0 · Cloud AI off';
-
 export function localVoice(mode, fallback = 'phone') {
   return ['offline', 'phone', 'cartoon'].includes(mode) ? mode : fallback;
 }
@@ -13,4 +11,5 @@ export function hasLegacyKeys(settings) {
 
 export function forgetLegacyKeys(settings) {
   for (const field of legacyCredentials) delete settings[field];
+  delete settings.chatEnabled;
 }

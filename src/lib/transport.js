@@ -1,3 +1,3 @@
-// This build has no hosted AI transport. A saved provider, URL or key never
-// grants permission to use the network. Tests inject an in-memory adapter.
+// The old full-access provider adapter remains disabled. Only the tests inject
+// simulated actions. Optional text chat uses the separate free-chat module.
 export const providers = null;
