@@ -6,6 +6,7 @@ import android.media.AudioFormat;
 import android.media.AudioTrack;
 import com.k2fsa.sherpa.onnx.GeneratedAudio;
 import com.k2fsa.sherpa.onnx.OfflineTts;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -160,8 +161,9 @@ public class Piper {
             StringBuilder lex = new StringBuilder();
             for (String n : new String[]{"lexicon-us-en.txt", "lexicon-zh.txt"}) if (new File(d, n).exists()) { if (lex.length() > 0) lex.append(','); lex.append(new File(d, n).getAbsolutePath()); }
             tts = PiperKt.createKokoro(new File(d, "model.onnx").getAbsolutePath(), new File(d, "voices.bin").getAbsolutePath(), new File(d, "tokens.txt").getAbsolutePath(), new File(d, "espeak-ng-data").getAbsolutePath(), lex.toString());
-        } else
-        tts = PiperKt.create(new File(d, "model.onnx").getAbsolutePath(), new File(d, "tokens.txt").getAbsolutePath(), new File(d, "espeak-ng-data").getAbsolutePath());
+        } else {
+            tts = PiperKt.create(new File(d, "model.onnx").getAbsolutePath(), new File(d, "tokens.txt").getAbsolutePath(), new File(d, "espeak-ng-data").getAbsolutePath());
+        }
         loaded = id;
     }
     /** Loads the voice in the background so the first reply starts quickly. */
@@ -194,7 +196,14 @@ public class Piper {
     }
     private static String httpText(String url) throws Exception {
         HttpURLConnection con = open(url);
-        try (InputStream in = con.getInputStream()) { return new String(in.readAllBytes(), "UTF-8"); }
+        try (InputStream in = con.getInputStream()) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            for (int n; (n = in.read(buf)) != -1;) bytes.write(buf, 0, n);
+            return bytes.toString("UTF-8");
+        } finally {
+            con.disconnect();
+        }
     }
     private static void deleteAll(File f) { if (f == null || !f.exists()) return; File[] k = f.listFiles(); if (k != null) for (File x : k) deleteAll(x); f.delete(); }
     private static class CountingStream extends java.io.FilterInputStream {

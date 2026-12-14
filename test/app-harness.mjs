@@ -53,6 +53,7 @@ function storage() {
 }
 
 export function app({ bridge = {}, settings = {}, saved = {} } = {}, runner = script) {
+  const workers = [], versionChecks = [];
   const nodes = {}, queue = [], requests = [], urls = [], timers = new Map(), actions = [];
   function select(s) {
     if (/^#[\w-]+$/.test(s) && !ids.has(s.slice(1))) return null;
@@ -77,7 +78,10 @@ export function app({ bridge = {}, settings = {}, saved = {} } = {}, runner = sc
     documentElement: node(), body: node(), addEventListener: noop, createElement: node, createTextNode: node,
   };
   async function fetch(url, opts = {}) {
-    if (String(url).includes('version.json')) return Response.json({ v: 'mock' });
+    if (String(url).includes('version.json')) {
+      versionChecks.push(String(url));
+      return Response.json({ v: 'mock' });
+    }
     urls.push(String(url));
     requests.push(opts.body ? JSON.parse(opts.body) : null);
     const message = await (queue.shift() || { content: 'Done' });
@@ -90,7 +94,10 @@ export function app({ bridge = {}, settings = {}, saved = {} } = {}, runner = sc
     TextEncoder, TextDecoder, ArrayBuffer, Blob, URL, URLSearchParams, atob, btoa, performance,
     crypto: webcrypto, Request, Response, Headers, fetch, FormData, ReadableStream, AbortController,
     AbortSignal, Event, location: { search: '?app=android', href: 'http://localhost/', pathname: '/' },
-    history: {}, navigator: { userAgent: 'Mock Android', language: 'hi-IN' }, innerWidth: 390,
+    history: {}, navigator: {
+      userAgent: 'Mock Android', language: 'hi-IN',
+      serviceWorker: { async register(url) { workers.push(url); }, async getRegistration() {} },
+    }, innerWidth: 390,
     innerHeight: 760, devicePixelRatio: 1, localStorage, sessionStorage: storage(), document, SaazNative,
     console, Date: class extends Date { static now() { return now; } },
     setTimeout(fn, ms) { timers.set(fn, ms); return fn; }, clearTimeout: fn => timers.delete(fn),
@@ -105,7 +112,7 @@ export function app({ bridge = {}, settings = {}, saved = {} } = {}, runner = sc
     await flush();
   }
   return {
-    send, ctx, actions, queue, requests, urls, select, localStorage,
+    send, ctx, actions, queue, requests, urls, select, localStorage, workers, versionChecks,
     runStartup() {
       for (const [fn, delay] of [...timers]) if (delay <= 60000 && timers.delete(fn)) fn();
     },

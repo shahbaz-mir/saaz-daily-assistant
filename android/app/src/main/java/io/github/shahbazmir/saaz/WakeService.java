@@ -109,11 +109,16 @@ public class WakeService extends Service implements RecognitionListener {
                         PendingIntent.getService(this, 11, new Intent(this, WakeService.class).setAction(ACTION_OFF), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build())
                 .build();
         getSystemService(NotificationManager.class).cancel(OFF_NOTE_ID);
-        if (Build.VERSION.SDK_INT >= 29) startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+        if (Build.VERSION.SDK_INT >= 30) startForeground(NOTE_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
         else startForeground(NOTE_ID, n);
 
         // Check for app updates in the background every few hours while Saaz is running.
-        handler.post(new Runnable() { public void run() { Updater.check(WakeService.this, false); handler.postDelayed(this, 6 * 3600_000L); } });
+        handler.postDelayed(new Runnable() {
+            public void run() {
+                Updater.check(WakeService.this, false);
+                handler.postDelayed(this, 6 * 3600_000L);
+            }
+        }, 6 * 3600_000L);
         LibVosk.setLogLevel(LogLevel.WARNINGS);
         StorageService.unpack(this, "model-en-in", "model", m -> {
             model = m;

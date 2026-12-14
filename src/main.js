@@ -488,8 +488,12 @@ window.saazCaptured = t => { const f = captureWait; captureWait = null; f?.(t); 
 // ---------- camera: "Saaz, dekho" and known faces (on the phone only) ----------
 let faces = load('faces', []); // {id, name, desc: number[128][], at}
 let faceApi = null, camStream = null, camWanted = false, pendingFace = null; // pendingFace: the new face Saaz just asked about
-async function loadFaceApi() {
-  if (faceApi) return faceApi;
+// Warm-up and the first camera command can arrive at the same time.
+let faceLoading;
+function loadFaceApi() {
+  return faceLoading ??= initFaceApi().catch(error => { faceLoading = null; throw error; });
+}
+async function initFaceApi() {
   const u = './vendor/face-api.esm.js';
   const fa = await import(u);
   await fa.tf.ready?.();
@@ -792,7 +796,7 @@ async function cameraTool({ action, question = '', name = '', about = '' }, my) 
   $('#cam').classList.add('show'); $('#cam-status').textContent = action === 'remember_face' ? 'Chehra yaad kar raha hoon…' : 'Dekh raha hoon…';
   const frame = camShot && Date.now() - lapT0abs < 60000 ? camShot : camFrame(v); camShot = null;
   let found = [];
-  try { found = await facesIn(frame); } catch (e) { if (action === 'remember_face') throw new Error('Face models could not load (' + e.message + '). Check internet once.'); }
+  try { found = await facesIn(frame); } catch (e) { if (action === 'remember_face') throw new Error('Face models could not load (' + e.message + '). Check the app installation.'); }
   if (my) assertCurrent(my);
   if (action === 'remember_face') {
     name = name.trim(); if (!name) throw new Error('Ask the user what this person is called.');
@@ -2364,8 +2368,11 @@ if (window.SaazNative?.permStatus) {
 }
 
 // ---------- version & updates ----------
+// Only the APK bundler defines this. The PWA and pre-bundling Android versions
+// still use Pages, including their current version checks and service worker.
+const APK_UI = typeof __SAAZ_APK__ !== 'undefined' && __SAAZ_APK__;
 const WEB_VERSION = '__BUILD_TIME__';
-$('#ver-text').textContent = (window.SaazNative?.appVersion ? 'App ' + window.SaazNative.appVersion() + ' · ' : '') + 'Screens version ' + WEB_VERSION;
+$('#ver-text').textContent = (window.SaazNative?.appVersion ? 'App ' + window.SaazNative.appVersion() + ' · ' : '') + (APK_UI ? 'Screens included in APK' : 'Screens version ' + WEB_VERSION);
 window.saazUpdateStatus = st => {
   const el = $('#update-msg');
   if (st.startsWith('update:')) { el.innerHTML = ''; const b = document.createElement('button'); b.className = 'btn-grad'; b.type = 'button'; b.textContent = '⬇️ Install update (build ' + st.slice(7) + ')'; b.onclick = () => { window.SaazNative.downloadUpdate(); el.textContent = 'Downloading… tap Install when Android asks.'; }; el.append(b); }
@@ -2373,19 +2380,19 @@ window.saazUpdateStatus = st => {
   else { // check failed (often GitHub's limit on mobile networks): let them download the newest app anyway
     el.innerHTML = '<div>Could not check automatically. You can still get the newest app:</div>';
     const b = document.createElement('button'); b.className = 'btn-grad'; b.type = 'button'; b.textContent = '⬇️ Download latest Saaz';
-    b.onclick = () => { window.SaazNative.downloadUpdate(); el.textContent = 'Downloading (about 75 MB)… when it finishes, tap Install. Keep Saaz open till then.'; };
+    b.onclick = () => { window.SaazNative.downloadUpdate(); el.textContent = 'Downloading the app… when it finishes, tap Install. Keep Saaz open till then.'; };
     el.append(b);
   }
 };
 $('#check-update').onclick = async () => {
-  if (await checkWebUpdate(true)) return; // newer screens: reloading now
-  if (window.SaazNative?.checkUpdate) { $('#update-msg').textContent = 'Screens are up to date (' + WEB_VERSION + '). Checking the app…'; window.SaazNative.checkUpdate(); }
+  if (!APK_UI && await checkWebUpdate(true)) return; // newer screens: reloading now
+  if (window.SaazNative?.checkUpdate) { $('#update-msg').textContent = APK_UI ? 'Checking for an app update…' : 'Screens are up to date (' + WEB_VERSION + '). Checking the app…'; window.SaazNative.checkUpdate(); }
   else { navigator.serviceWorker?.getRegistration().then(r => r?.update()); location.reload(); }
 };
 
 // Reload when a newer version of the screens is published (the app often stays open in the background).
 async function checkWebUpdate(force) {
-  if (WEB_VERSION.startsWith('__')) return false;
+  if (APK_UI || WEB_VERSION.startsWith('__')) return false;
   try {
     const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return false;
     const { v } = await r.json();
@@ -2402,10 +2409,12 @@ async function checkWebUpdate(force) {
   } catch {}
   return false;
 }
-checkWebUpdate(); setInterval(checkWebUpdate, 5 * 60 * 1000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) checkWebUpdate(); });
-window.addEventListener('focus', checkWebUpdate);
-window.saazResume = checkWebUpdate;
+if (!APK_UI) {
+  checkWebUpdate(); setInterval(checkWebUpdate, 5 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkWebUpdate(); });
+  window.addEventListener('focus', checkWebUpdate);
+  window.saazResume = checkWebUpdate;
+}
 
 $('#contact-test').onclick = () => { const q = $('#contact-q').value.trim(); if (!q) return; try { searchContacts(q); } catch (e) { $('#contact-diag').textContent = e.message; } };
 renderContactDiag();
@@ -2452,7 +2461,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) upda
 $('#v-badge').textContent = budgetStatus;
 fillSettings(); $('#wake').checked = window.SaazNative ? window.SaazNative.wakeOn() : settings.wake !== false; renderHistory(); renderLists(); checkReminders();
 if (!providers) $('#v-reply').textContent = '₹0 mode · Try “my tasks” or “25 minute ka timer lagao”.';
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if (!APK_UI && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 setMode('idle');
 // Opened from a Siri Shortcut / home-screen shortcut with ?listen=1: start listening right away.
 if (new URLSearchParams(location.search).has('listen')) { listenCommand(); window.history.replaceState(null, '', location.pathname); }
