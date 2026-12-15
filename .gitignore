@@ -8,3 +8,8 @@ android/*.keystore
 android/app/src/main/java/com/k2fsa/sherpa/onnx/Tts.kt
 android/app/src/main/jniLibs/arm64-v8a/libsherpa-onnx-jni.so
 android/app/src/main/jniLibs/arm64-v8a/libonnxruntime.so
+android/app/src/main/jniLibs/x86_64/libsherpa-onnx-jni.so
+android/app/src/main/jniLibs/x86_64/libonnxruntime.so
+*.p12
+*.jks
+*.keystore

@@ -18,10 +18,13 @@ curl -fsSL --retry 3 -o "$tmp/Tts.kt" \
 2ff63469a71cb6009aa2e3ed5f4a670f8abdcbe4bb9ffd23776afc792a6b4f44  android.tar.bz2
 1a2a19e247553f774c5abdfda8319ce9e1a44e21279b16dc2c63e963a82ea9b1  Tts.kt
 SUMS
-  tar -xjf android.tar.bz2 ./jniLibs/arm64-v8a/{libsherpa-onnx-jni,libonnxruntime}.so
+  tar -xjf android.tar.bz2 ./jniLibs/{arm64-v8a,x86_64}/{libsherpa-onnx-jni,libonnxruntime}.so
 )
 
 main=android/app/src/main
-install -d "$main/jniLibs/arm64-v8a" "$main/java/com/k2fsa/sherpa/onnx"
-install -m 0644 "$tmp"/jniLibs/arm64-v8a/*.so "$main/jniLibs/arm64-v8a/"
+install -d "$main/java/com/k2fsa/sherpa/onnx"
+for abi in arm64-v8a x86_64; do
+  install -d "$main/jniLibs/$abi"
+  install -m 0644 "$tmp"/jniLibs/"$abi"/*.so "$main/jniLibs/$abi/"
+done
 install -m 0644 "$tmp/Tts.kt" "$main/java/com/k2fsa/sherpa/onnx/"

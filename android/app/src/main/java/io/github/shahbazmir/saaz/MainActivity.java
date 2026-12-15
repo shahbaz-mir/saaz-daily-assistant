@@ -224,6 +224,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        // Personal checks even if the wake service is off. No install without a tap.
+        if (BuildConfig.PERSONAL) Updater.check(this, true);
         visible = true;
         showPill(false);
         if (pageReady) js("window.saazPermsChanged && window.saazPermsChanged(); window.saazResume && window.saazResume()");
@@ -799,6 +801,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean isSpeaking() { return Piper.playing || (tts != null && tts.isSpeaking()); }
         @JavascriptInterface public String replyNotification(String id, String text) { return NotifService.reply(MainActivity.this, id, text); }
         // ---- updates ----
+        @JavascriptInterface public boolean personalEdition() { return BuildConfig.PERSONAL; }
         @JavascriptInterface public String appVersion() {
             try { android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0); return pi.versionName + " (build " + Updater.versionCode(pi) + ")"; }
             catch (Exception e) { return "?"; }

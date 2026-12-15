@@ -13,7 +13,9 @@ const legacy = {
 test('release has only the three opt-in text providers and local voices', () => {
   assert.equal(providers, null);
   const html = readFileSync('index.html', 'utf8');
-  assert.equal((html.match(/type="password"/g) || []).length, 3);
+  const fields = [...html.matchAll(/<input id="([^"]+)" type="password"/g)].map(m => m[1]);
+  assert.deepEqual(fields, ['set-groq-key', 'set-gemini-key', 'set-openrouter-key', 'transfer-pin']);
+  assert.equal((html.match(/type="password"/g) || []).length, fields.length);
   assert.doesNotMatch(html, /₹0|v-badge|data-mode="(?:indic|gemini|natural|eleven)"/);
   const sources = html.match(/content="connect-src ([^"]+)"/)[1].split(' ');
   assert.deepEqual(sources, ["'self'", 'blob:', 'data:', 'https://api.bigdatacloud.net',
