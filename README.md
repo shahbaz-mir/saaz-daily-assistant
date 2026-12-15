@@ -34,6 +34,16 @@ Try these commands without an API key.
 
 Web timers need the app to stay open. A note only saves text. It does not schedule an alarm.
 
+## Saaz Personal and local transfer
+
+Saaz Personal uses a different Android application ID, signing certificate and release channel. Both apps can stay installed. The wake word starts off in Personal so two copies do not listen at once.
+
+1. Open the original app online to load the updated screens. Under **Settings → Transfer data → Send**, choose **Create encrypted copy**. Write down the 12-digit code, then use **Copy encrypted text**. If necessary, expand **Copy manually**.
+2. Open **Saaz Personal → Settings → Transfer data → Receive**. Paste the copy, enter the code and choose **Check copy**. Review the counts and tap **Import new items**.
+3. Check Tasks and ask “my notes”. Clear the clipboard after use. Check the original app before removing anything. A new copy has a new code.
+
+The copy includes task completion states and regular notes. It excludes birthdays, reminders, chats, credentials, profile data, permissions and voice packs. Old items stay in place. Repeating the same import skips already imported IDs. The clipboard holds encrypted text, so keep the code separate. Clipboard sync and keyboard history depend on device settings.
+
 ## Data and network use
 
 - The Android APK contains its screens, system font styles, icons and local camera models. It can open for the first time in airplane mode. Type commands for tasks, notes and timers even when speech is unavailable.
@@ -92,6 +102,18 @@ Optionally append extracted Piper pack directories to the last command. The test
 Install the app to your home screen (Chrome ⋮ → *Install app*), then say "Hey Google, open Saaz".
 
 Note: web apps can't listen when the phone is locked or the app is closed. The wake word works while Saaz is open on screen.
+
+### Build and sign Personal
+
+Use the same web dependencies, Vosk assets and verified voice installer as above. The Personal build adds x86_64 for emulator testing. Run the unsigned build with a new increasing version number. Keep the Personal keystore and its password outside the repository and outside Gradle. Run the signing step on a trusted machine with JDK 17, OpenSSL and Android build tools on PATH.
+
+```bash
+GITHUB_RUN_NUMBER=55 gradle -p android -PsaazPersonal=true :app:assembleRelease
+bash scripts/sign-personal.sh android/app/build/outputs/apk/release/app-release-unsigned.apk \
+  "$PERSONAL_KEYSTORE_PATH" "$PERSONAL_PASSWORD_FILE" 55 Saaz-Personal.apk
+```
+
+The signing helper checks the package, version and pinned certificate. The existing automated workflow continues to target the original package. Personal checks the separate GitHub release tag `android-personal-latest` on opening the app and at six-hour intervals while its wake service runs. Future Personal updates require an explicitly published release containing the exact asset `Saaz-Personal.apk` and a description with `Build N` where N matches that APK’s increasing version code. Until the first Personal release exists, the app reports no published update. The user approves installation in Android.
 
 ## Android release checklist
 

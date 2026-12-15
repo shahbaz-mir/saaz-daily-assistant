@@ -1,3 +1,4 @@
+import { setupTransfer } from './lib/transfer-ui.js';
 import { quickClock, quickOpen, quickCall, isYes, faceTeach, STOP_WORDS } from './lib/intents.js';
 import { makeDraft, sameNotification } from './lib/drafts.js';
 import { parseDebit, summarize, scrubExpenses } from './lib/expenses.js';
@@ -56,10 +57,13 @@ function movePill() {
 }
 addEventListener('resize', movePill); setTimeout(movePill, 50);
 // ---------- settings side drawer with category pages ----------
-const PAGE_TITLES = { home: 'Settings', you: 'Profile & location', ai: 'AI chat', voice: 'Language & wake word', voices: 'Voices', 'v-offline': 'Offline voices', 'v-phone': 'Phone voice', 'v-cartoon': 'Cartoon voice', perms: 'Permissions', check: 'Check & fix', about: 'About & updates' };
+const PAGE_TITLES = { home: 'Settings', you: 'Profile & location', ai: 'AI chat', transfer: 'Transfer data', voice: 'Language & wake word', voices: 'Voices', 'v-offline': 'Offline voices', 'v-phone': 'Phone voice', 'v-cartoon': 'Cartoon voice', perms: 'Permissions', check: 'Check & fix', about: 'About & updates' };
 let drawerPage = 'home';
 const PAGE_PARENT = { 'v-offline': 'voices', 'v-phone': 'voices', 'v-cartoon': 'voices' };
 function goPage(name) {
+  if (drawerPage === 'transfer') transfer.clear();
+  if (name === 'transfer') transfer.open();
+  $('#view-settings').classList.toggle('transferring', name === 'transfer');
   drawerPage = name;
   document.querySelectorAll('.dpage').forEach(p => p.classList.toggle('active', p.dataset.page === name));
   $('#view-settings').classList.toggle('sub', name !== 'home');
@@ -153,6 +157,7 @@ function drawerFx() {
   requestAnimationFrame(step);
 }
 function closeSettings(fromPop) {
+  if (drawerPage === 'transfer') transfer.clear();
   fillChatSettings();
   if (!document.body.classList.contains('drawer-open')) return;
   document.body.classList.remove('drawer-open'); syncBars();
@@ -2436,11 +2441,24 @@ if (window.SaazNative?.permStatus) {
 // still use Pages, including their current version checks and service worker.
 const APK_UI = typeof __SAAZ_APK__ !== 'undefined' && __SAAZ_APK__;
 const WEB_VERSION = '__BUILD_TIME__';
+const personalEdition = APK_UI && !!window.SaazNative?.personalEdition?.();
+if (personalEdition) $('.logo').textContent = 'Saaz Personal';
+const transfer = setupTransfer({
+  personal: personalEdition,
+  current: () => ({ tasks, notes }),
+  commit: merged => {
+    tasks = merged.tasks;
+    notes = merged.notes;
+    renderLists();
+  },
+});
 $('#ver-text').textContent = (window.SaazNative?.appVersion ? 'App ' + window.SaazNative.appVersion() + ' · ' : '') + (APK_UI ? 'Screens included in APK' : 'Screens version ' + WEB_VERSION);
 window.saazUpdateStatus = st => {
   const el = $('#update-msg');
   if (st.startsWith('update:')) { el.innerHTML = ''; const b = document.createElement('button'); b.className = 'btn-grad'; b.type = 'button'; b.textContent = '⬇️ Install update (build ' + st.slice(7) + ')'; b.onclick = () => { window.SaazNative.downloadUpdate(); el.textContent = 'Downloading… tap Install when Android asks.'; }; el.append(b); }
   else if (st === 'latest') el.textContent = "✓ You're on the latest version.";
+  else if (personalEdition) el.textContent = st === 'unpublished'
+    ? 'No Personal update published yet.' : 'Could not check for Personal updates. Try again when online.';
   else { // check failed (often GitHub's limit on mobile networks): let them download the newest app anyway
     el.innerHTML = '<div>Could not check automatically. You can still get the newest app:</div>';
     const b = document.createElement('button'); b.className = 'btn-grad'; b.type = 'button'; b.textContent = '⬇️ Download latest Saaz';

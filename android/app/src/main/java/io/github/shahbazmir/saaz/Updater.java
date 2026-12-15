@@ -18,9 +18,14 @@ import java.util.regex.Pattern;
 
 /** Checks GitHub for a newer Saaz build and offers a one-tap download. The APK includes its screens. */
 final class Updater {
-    static final String API = "https://api.github.com/repos/shahbaz-mir/saaz-daily-assistant/releases/tags/android-latest";
-    static final String VER = "https://github.com/shahbaz-mir/saaz-daily-assistant/releases/download/android-latest/version.txt";
-    static final String APK = "https://github.com/shahbaz-mir/saaz-daily-assistant/releases/download/android-latest/Saaz.apk";
+    private static final String REPO = "shahbaz-mir/saaz-daily-assistant";
+    private static final String TAG = BuildConfig.PERSONAL ? "android-personal-latest" : "android-latest";
+    private static final String FILE = BuildConfig.PERSONAL ? "Saaz-Personal.apk" : "Saaz.apk";
+    private static final String BASE = "https://github.com/" + REPO + "/releases/download/" + TAG + "/";
+    static final String API = "https://api.github.com/repos/" + REPO + "/releases/tags/" + TAG;
+    static final String VER = BASE + "version.txt";
+    static final String APK = BASE + FILE;
+    private static volatile boolean personalAvailable;
     private static long lastCheck = 0;
 
     @SuppressWarnings("deprecation")
@@ -38,24 +43,44 @@ final class Updater {
     static void check(Context c, boolean dialog) { check(c, dialog, null); }
 
     /** status: "update:<build>", "latest", or "error" */
-    static void check(Context c, boolean dialog, Result cb) {
+    static synchronized void check(Context c, boolean dialog, Result cb) {
         long now = System.currentTimeMillis();
-        if (!dialog && cb == null && now - lastCheck < 6 * 3600_000L) return;
+        if ((!dialog || BuildConfig.PERSONAL) && cb == null && now - lastCheck < 6 * 3600_000L) return;
         lastCheck = now;
         new Thread(() -> {
             try {
                 // version.txt is a plain file (no API rate limit, which mobile networks often hit); the API is the fallback.
                 String sb;
-                try { sb = get(VER); } catch (Exception e) { sb = get(API); }
+                if (BuildConfig.PERSONAL) {
+                    // A Personal release must explicitly list our APK. Never offer the legacy APK.
+                    try {
+                        org.json.JSONObject release = new org.json.JSONObject(get(API));
+                        org.json.JSONArray assets = release.getJSONArray("assets");
+                        boolean present = false;
+                        for (int n = 0; n < assets.length(); n++) {
+                            org.json.JSONObject asset = assets.getJSONObject(n);
+                            if (APK.equals(asset.optString("browser_download_url")) && asset.optLong("size") > 0) present = true;
+                        }
+                        if (!present || !TAG.equals(release.optString("tag_name"))) throw new java.io.IOException();
+                        sb = release.getString("body");
+                    } catch (java.io.FileNotFoundException notPublished) {
+                        personalAvailable = false;
+                        if (cb != null) cb.done("unpublished");
+                        return;
+                    }
+                } else {
+                    try { sb = get(VER); } catch (Exception e) { sb = get(API); }
+                }
                 Matcher m = Pattern.compile("Build (\\d+)").matcher(sb);
                 if (!m.find()) { if (cb != null) cb.done("error"); return; }
                 long latest = Long.parseLong(m.group(1));
+                if (BuildConfig.PERSONAL) personalAvailable = latest > myBuild(c);
                 if (latest <= myBuild(c)) { if (cb != null) cb.done("latest"); return; }
                 if (cb != null) cb.done("update:" + latest);
                 if (dialog && c instanceof Activity) {
                     Activity a = (Activity) c;
                     a.runOnUiThread(() -> {
-                        if (a.isFinishing()) return;
+                        if (a.isFinishing() || a.isDestroyed()) return;
                         new AlertDialog.Builder(a)
                             .setTitle("Saaz update available")
                             .setMessage("A new version of Saaz is ready. Download it now? After it downloads, tap it and choose Install.")
@@ -70,6 +95,7 @@ final class Updater {
 
     /** Download inside Saaz, then open Android's installer directly (one tap on Install). */
     static void download(Context c) {
+        if (BuildConfig.PERSONAL && !personalAvailable) return;
         try {
             android.app.DownloadManager dm = c.getSystemService(android.app.DownloadManager.class);
             android.app.DownloadManager.Request r = new android.app.DownloadManager.Request(Uri.parse(APK))
@@ -99,12 +125,15 @@ final class Updater {
 
     static String get(String url) throws Exception {
         HttpURLConnection con = (HttpURLConnection) new URL(url + (url.contains("?") ? "&" : "?") + "t=" + System.currentTimeMillis()).openConnection();
-        con.setRequestProperty("Accept", "application/vnd.github+json, text/plain");
+        con.setRequestProperty("Accept", BuildConfig.PERSONAL ? "application/vnd.github+json" : "application/vnd.github+json, text/plain");
         con.setRequestProperty("User-Agent", "Saaz-Android");
         con.setUseCaches(false);
         con.setConnectTimeout(15000); con.setReadTimeout(15000);
         StringBuilder sb = new StringBuilder();
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(con.getInputStream()))) { String l; while ((l = r.readLine()) != null) sb.append(l); }
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(con.getInputStream()))) {
+            String l;
+            while ((l = r.readLine()) != null) sb.append(l);
+        } finally { con.disconnect(); }
         return sb.toString();
     }
 
